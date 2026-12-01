@@ -9,6 +9,7 @@ import { MyProfilePage } from '../pages/MyProfilePage';
 import { UsersPage } from '../pages/UsersPage';
 import { DepartmentsPage } from '../pages/DepartmentsPage';
 import { DesignationsPage } from '../pages/DesignationsPage';
+import { LeavePage } from '../pages/LeavePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
@@ -33,6 +34,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/profile" element={<MyProfilePage />} />
         <Route path="/departments" element={<DepartmentsPage />} />
         <Route path="/designations" element={<DesignationsPage />} />
+        <Route path="/employee/leave" element={<LeavePage />} />
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
@@ -75,7 +77,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/hr/dashboard" element={<DashboardPage />} />
         <Route path="/hr/employees" element={<DashboardPage />} />
         <Route path="/hr/attendance" element={<DashboardPage />} />
-        <Route path="/hr/leave" element={<DashboardPage />} />
+        <Route path="/hr/leave" element={<LeavePage defaultTab="approvals" />} />
       </Route>
 
       {/* ── Recruiter only ────────────────────────────────────────────────── */}
@@ -108,7 +110,7 @@ export const AppRoutes: React.FC = () => {
         }
       >
         <Route path="/manager/team" element={<DashboardPage />} />
-        <Route path="/manager/leave-approvals" element={<DashboardPage />} />
+        <Route path="/manager/leave-approvals" element={<LeavePage defaultTab="approvals" />} />
         <Route path="/manager/kpi" element={<DashboardPage />} />
       </Route>
 
@@ -131,10 +133,9 @@ export const AppRoutes: React.FC = () => {
           />
         }
       >
-        <Route path="/employee/dashboard" element={<DashboardPage />} />
-        <Route path="/employee/leave" element={<DashboardPage />} />
+        <Route path="/employee/dashboard" element={<Navigate to="/dashboard" replace />} />
         <Route path="/employee/payslip" element={<DashboardPage />} />
-        <Route path="/employee/profile" element={<DashboardPage />} />
+        <Route path="/employee/profile" element={<Navigate to="/profile" replace />} />
         <Route path="/employee/timesheet" element={<DashboardPage />} />
       </Route>
 

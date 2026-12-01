@@ -46,8 +46,9 @@ model Department {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  head  User?  @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
-  users User[] @relation("DepartmentUsers")
+  head              User?           @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
+  users             User[]          @relation("DepartmentUsers")
+  approvalRules     ApprovalThresholdRule[]
 
   @@index([headId])
   @@map("departments")
@@ -65,7 +66,8 @@ model Designation {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  users User[]
+  users         User[]
+  leavePolicies LeavePolicy[]
 
   @@map("designations")
 }
@@ -92,9 +94,16 @@ model User {
   manager           User?                @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
   directReports     User[]               @relation("UserManager")
   headedDepartments Department[]         @relation("DepartmentHead")
-  profile           UserProfile?
-  refreshTokens     RefreshToken[]
-  resetTokens       PasswordResetToken[]
+  profile              UserProfile?
+  refreshTokens        RefreshToken[]
+  resetTokens          PasswordResetToken[]
+  leaveBalances        LeaveBalance[]
+  leaveRequests        LeaveRequest[]         @relation("EmployeeLeaveRequests")
+  handoverRequests     LeaveRequest[]         @relation("HandoverEmployee")
+  approvalSteps        LeaveApprovalStep[]    @relation("StepApprover")
+  leaveRevisions       LeaveRequestRevision[]
+  leaveNotifications   LeaveNotification[]
+  ledgerEntries        LeaveBalanceLedger[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -158,4 +167,303 @@ model PasswordResetToken {
   @@index([userId])
   @@index([tokenHash])
   @@map("password_reset_tokens")
+}
+
+// ─── Leave Management System ─────────────────────────────────────────────────
+
+enum AccrualType {
+  UPFRONT
+  MONTHLY
+  QUARTERLY
+}
+
+enum LeaveDurationType {
+  FULL_DAY
+  HALF_DAY_FIRST
+  HALF_DAY_SECOND
+  HOURLY
+}
+
+enum LeaveRequestStatus {
+  SUBMITTED
+  IN_REVIEW
+  RETURNED_FOR_CORRECTION
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum LeaveWorkflowStage {
+  REQUEST_SUBMITTED
+  MANAGER_REVIEW
+  DEPT_HEAD_REVIEW
+  HR_VERIFICATION
+  FINAL_DECISION
+}
+
+enum LeaveApprovalStatus {
+  WAITING
+  PENDING
+  APPROVED
+  REJECTED
+  RETURNED
+  SKIPPED
+}
+
+enum LeaveLedgerChangeType {
+  ALLOCATION
+  ACCRUAL
+  CARRY_FORWARD
+  HOLD
+  RELEASE
+  DEDUCT
+  REFUND
+  ADJUSTMENT
+}
+
+model LeaveYearConfig {
+  id                      String    @id @default(uuid())
+  year                    Int       @unique
+  startDate               DateTime  @db.Date
+  endDate                 DateTime  @db.Date
+  isActive                Boolean   @default(false)
+  isClosed                Boolean   @default(false)
+  carryForwardProcessedAt DateTime?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  @@map("leave_year_configs")
+}
+
+model WorkSchedule {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  workingDays Int[]    // ISO weekday: 1=Mon ... 7=Sun
+  hoursPerDay Decimal  @default(8.0) @db.Decimal(4, 2)
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("work_schedules")
+}
+
+model Holiday {
+  id          String   @id @default(uuid())
+  name        String
+  date        DateTime @db.Date
+  year        Int
+  isOptional  Boolean  @default(false)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([date, name])
+  @@index([year])
+  @@map("holidays")
+}
+
+model LeaveType {
+  id             String   @id @default(uuid())
+  code           String   @unique
+  name           String   @unique
+  description    String?
+  isPaid         Boolean  @default(true)
+  allowHalfDay   Boolean  @default(true)
+  allowHourly    Boolean  @default(false)
+  countsWeekends Boolean  @default(false)
+  countsHolidays Boolean  @default(false)
+  color          String   @default("#3b82f6")
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  policies      LeavePolicy[]
+  balances      LeaveBalance[]
+  requests      LeaveRequest[]
+  approvalRules ApprovalThresholdRule[]
+
+  @@map("leave_types")
+}
+
+model LeavePolicy {
+  id                       String          @id @default(uuid())
+  leaveTypeId              String
+  employmentType           EmploymentType?
+  designationId            String?
+  annualQuota              Decimal         @db.Decimal(6, 2)
+  accrualType              AccrualType     @default(UPFRONT)
+  accrualDayOfMonth        Int             @default(1)
+  prorateOnJoin            Boolean         @default(true)
+  carryForwardAllowed      Boolean         @default(false)
+  maxCarryForwardDays      Decimal         @default(0) @db.Decimal(6, 2)
+  carryForwardExpiryMonths Int?
+  minNoticeDays            Int             @default(0)
+  maxConsecutiveDays       Int?
+  requiresDocAfterDays     Int?
+  allowNegativeBalance     Boolean         @default(false)
+  isActive                 Boolean         @default(true)
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  leaveType   LeaveType    @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  designation Designation? @relation(fields: [designationId], references: [id], onDelete: SetNull)
+
+  @@unique([leaveTypeId, employmentType, designationId])
+  @@index([leaveTypeId])
+  @@map("leave_policies")
+}
+
+model ApprovalThresholdRule {
+  id                      String   @id @default(uuid())
+  name                    String
+  leaveTypeId             String?
+  departmentId            String?
+  requireManagerApproval  Boolean  @default(true)
+  requireDeptHeadAboveDays Decimal? @db.Decimal(6, 2)
+  requireHrVerification   Boolean  @default(true)
+  isActive                Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  leaveType  LeaveType?  @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@index([leaveTypeId])
+  @@index([departmentId])
+  @@map("approval_threshold_rules")
+}
+
+model LeaveBalance {
+  id             String   @id @default(uuid())
+  employeeId     String
+  leaveTypeId    String
+  year           Int
+  entitled       Decimal  @default(0) @db.Decimal(6, 2)
+  carriedForward Decimal  @default(0) @db.Decimal(6, 2)
+  accrued        Decimal  @default(0) @db.Decimal(6, 2)
+  adjusted       Decimal  @default(0) @db.Decimal(6, 2)
+  used           Decimal  @default(0) @db.Decimal(6, 2)
+  pending        Decimal  @default(0) @db.Decimal(6, 2)
+  lastAccrualKey String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  employee  User                 @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType LeaveType            @relation(fields: [leaveTypeId], references: [id], onDelete: Cascade)
+  ledger    LeaveBalanceLedger[]
+
+  @@unique([employeeId, leaveTypeId, year])
+  @@index([employeeId, year])
+  @@map("leave_balances")
+}
+
+model LeaveBalanceLedger {
+  id           String                @id @default(uuid())
+  balanceId    String
+  requestId    String?
+  changeType   LeaveLedgerChangeType
+  daysDelta    Decimal               @db.Decimal(6, 2)
+  balanceAfter Decimal               @db.Decimal(6, 2)
+  note         String?
+  createdById  String?
+  createdAt    DateTime              @default(now())
+
+  balance   LeaveBalance  @relation(fields: [balanceId], references: [id], onDelete: Cascade)
+  request   LeaveRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  createdBy User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([balanceId])
+  @@index([requestId])
+  @@map("leave_balance_ledger")
+}
+
+model LeaveRequest {
+  id                 String             @id @default(uuid())
+  requestNumber      String             @unique
+  employeeId         String
+  leaveTypeId        String
+  year               Int
+  startDate          DateTime           @db.Date
+  endDate            DateTime           @db.Date
+  durationType       LeaveDurationType  @default(FULL_DAY)
+  startTime          String?
+  endTime            String?
+  totalDays          Decimal            @db.Decimal(6, 2)
+  reason             String
+  attachmentUrl      String?
+  attachmentName     String?
+  contactDuringLeave String?
+  handoverEmployeeId String?
+  emergencyContact   String?
+  status             LeaveRequestStatus @default(SUBMITTED)
+  currentStage       LeaveWorkflowStage @default(REQUEST_SUBMITTED)
+  idempotencyKey     String             @unique
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  employee         User                   @relation("EmployeeLeaveRequests", fields: [employeeId], references: [id], onDelete: Cascade)
+  leaveType        LeaveType              @relation(fields: [leaveTypeId], references: [id], onDelete: Restrict)
+  handoverEmployee User?                  @relation("HandoverEmployee", fields: [handoverEmployeeId], references: [id], onDelete: SetNull)
+  approvalSteps    LeaveApprovalStep[]
+  revisions        LeaveRequestRevision[]
+  ledgerEntries    LeaveBalanceLedger[]
+  notifications    LeaveNotification[]
+
+  @@index([employeeId, status])
+  @@index([employeeId, startDate, endDate])
+  @@index([year])
+  @@map("leave_requests")
+}
+
+model LeaveApprovalStep {
+  id         String              @id @default(uuid())
+  requestId  String
+  stage      LeaveWorkflowStage
+  sequence   Int
+  approverId String?
+  status     LeaveApprovalStatus @default(WAITING)
+  comment    String?
+  actedAt    DateTime?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  request  LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  approver User?        @relation("StepApprover", fields: [approverId], references: [id], onDelete: SetNull)
+
+  @@unique([requestId, stage])
+  @@index([approverId, status])
+  @@map("leave_approval_steps")
+}
+
+model LeaveRequestRevision {
+  id          String   @id @default(uuid())
+  requestId   String
+  changedById String
+  changesJson Json
+  note        String?
+  createdAt   DateTime @default(now())
+
+  request   LeaveRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  changedBy User         @relation(fields: [changedById], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@map("leave_request_revisions")
+}
+
+model LeaveNotification {
+  id        String   @id @default(uuid())
+  userId    String
+  requestId String?
+  title     String
+  message   String
+  type      String   @default("INFO")
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request LeaveRequest? @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("leave_notifications")
 }

@@ -1,4 +1,4 @@
-import { PrismaClient, UserRole, EmploymentType } from '@prisma/client';
+import { PrismaClient, UserRole, EmploymentType, AccrualType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -265,7 +265,183 @@ async function main() {
     }
   }
 
-  console.log('\n[Seed] Done! Departments, designations, users, and profiles seeded.');
+  // ── Leave Management Seed ───────────────────────────────────────────────────
+  await prisma.workSchedule.upsert({
+    where: { name: 'Standard Mon-Fri' },
+    update: {},
+    create: {
+      name: 'Standard Mon-Fri',
+      workingDays: [1, 2, 3, 4, 5],
+      hoursPerDay: 8,
+      isDefault: true,
+    },
+  });
+
+  const currentYear = new Date().getUTCFullYear();
+  await prisma.leaveYearConfig.upsert({
+    where: { year: currentYear },
+    update: {},
+    create: {
+      year: currentYear,
+      startDate: new Date(Date.UTC(currentYear, 0, 1)),
+      endDate: new Date(Date.UTC(currentYear, 11, 31)),
+      isActive: true,
+    },
+  });
+
+  const leaveTypesSeed = [
+    {
+      code: 'ANNUAL',
+      name: 'Annual Leave',
+      description: 'Paid vacation and planned time off',
+      isPaid: true,
+      allowHalfDay: true,
+      allowHourly: false,
+      color: '#2563eb',
+      policy: {
+        annualQuota: 18,
+        accrualType: AccrualType.UPFRONT,
+        carryForwardAllowed: true,
+        maxCarryForwardDays: 5,
+        minNoticeDays: 2,
+        maxConsecutiveDays: 15,
+        requiresDocAfterDays: null,
+      },
+    },
+    {
+      code: 'SICK',
+      name: 'Sick Leave',
+      description: 'Paid medical and recovery leave',
+      isPaid: true,
+      allowHalfDay: true,
+      allowHourly: false,
+      color: '#ef4444',
+      policy: {
+        annualQuota: 10,
+        accrualType: AccrualType.UPFRONT,
+        carryForwardAllowed: false,
+        maxCarryForwardDays: 0,
+        minNoticeDays: 0,
+        maxConsecutiveDays: 10,
+        requiresDocAfterDays: 2,
+      },
+    },
+    {
+      code: 'CASUAL',
+      name: 'Casual Leave',
+      description: 'Short-notice personal errands or urgent matters',
+      isPaid: true,
+      allowHalfDay: true,
+      allowHourly: true,
+      color: '#10b981',
+      policy: {
+        annualQuota: 6,
+        accrualType: AccrualType.UPFRONT,
+        carryForwardAllowed: false,
+        maxCarryForwardDays: 0,
+        minNoticeDays: 0,
+        maxConsecutiveDays: 3,
+        requiresDocAfterDays: null,
+      },
+    },
+    {
+      code: 'UNPAID',
+      name: 'Unpaid Leave',
+      description: 'Leave without pay when paid balances are exhausted',
+      isPaid: false,
+      allowHalfDay: true,
+      allowHourly: false,
+      color: '#64748b',
+      policy: {
+        annualQuota: 30,
+        accrualType: AccrualType.UPFRONT,
+        carryForwardAllowed: false,
+        maxCarryForwardDays: 0,
+        minNoticeDays: 1,
+        maxConsecutiveDays: 30,
+        requiresDocAfterDays: null,
+      },
+    },
+  ];
+
+  for (const lt of leaveTypesSeed) {
+    const typeRecord = await prisma.leaveType.upsert({
+      where: { code: lt.code },
+      update: { name: lt.name, color: lt.color, allowHourly: lt.allowHourly },
+      create: {
+        code: lt.code,
+        name: lt.name,
+        description: lt.description,
+        isPaid: lt.isPaid,
+        allowHalfDay: lt.allowHalfDay,
+        allowHourly: lt.allowHourly,
+        color: lt.color,
+      },
+    });
+
+    const existingDefaultPolicy = await prisma.leavePolicy.findFirst({
+      where: {
+        leaveTypeId: typeRecord.id,
+        employmentType: null,
+        designationId: null,
+      },
+    });
+
+    if (!existingDefaultPolicy) {
+      await prisma.leavePolicy.create({
+        data: {
+          leaveTypeId: typeRecord.id,
+          annualQuota: lt.policy.annualQuota,
+          accrualType: lt.policy.accrualType,
+          carryForwardAllowed: lt.policy.carryForwardAllowed,
+          maxCarryForwardDays: lt.policy.maxCarryForwardDays,
+          minNoticeDays: lt.policy.minNoticeDays,
+          maxConsecutiveDays: lt.policy.maxConsecutiveDays,
+          requiresDocAfterDays: lt.policy.requiresDocAfterDays,
+        },
+      });
+    }
+  }
+
+  const existingDefaultRule = await prisma.approvalThresholdRule.findFirst({
+    where: { leaveTypeId: null, departmentId: null },
+  });
+  if (!existingDefaultRule) {
+    await prisma.approvalThresholdRule.create({
+      data: {
+        name: 'Standard Multi-Level Approval',
+        requireManagerApproval: true,
+        requireDeptHeadAboveDays: 5,
+        requireHrVerification: true,
+        isActive: true,
+      },
+    });
+  }
+
+  const holidaysSeed = [
+    { name: "New Year's Day", month: 0, day: 1 },
+    { name: 'Spring Break Holiday', month: 3, day: 10 },
+    { name: 'Labor Day', month: 4, day: 1 },
+    { name: 'Independence Day', month: 6, day: 4 },
+    { name: 'Thanksgiving Day', month: 10, day: 26 },
+    { name: 'Christmas Day', month: 11, day: 25 },
+  ];
+
+  for (const h of holidaysSeed) {
+    const date = new Date(Date.UTC(currentYear, h.month, h.day));
+    await prisma.holiday.upsert({
+      where: { date_name: { date, name: h.name } },
+      update: {},
+      create: {
+        name: h.name,
+        date,
+        year: currentYear,
+        isOptional: false,
+      },
+    });
+  }
+
+  console.log('\n[Seed] Done! Departments, designations, users, profiles, and leave config seeded.');
 }
 
 main()

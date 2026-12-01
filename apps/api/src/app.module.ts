@@ -11,6 +11,7 @@ import { DepartmentsModule } from './departments/departments.module';
 import { DesignationsModule } from './designations/designations.module';
 import { RolesModule } from './roles/roles.module';
 import { UsersModule } from './users/users.module';
+import { LeaveModule } from './leave/leave.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { UsersModule } from './users/users.module';
     DesignationsModule,
     RolesModule,
     UsersModule,
+    LeaveModule,
   ],
   providers: [
     {
