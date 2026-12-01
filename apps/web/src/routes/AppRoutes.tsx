@@ -11,6 +11,9 @@ import { DepartmentsPage } from '../pages/DepartmentsPage';
 import { DesignationsPage } from '../pages/DesignationsPage';
 import { LeavePage } from '../pages/LeavePage';
 import { LeaveManagementPage } from '../pages/LeaveManagementPage';
+import { TimesheetPage } from '../pages/TimesheetPage';
+import { TimesheetManagementPage } from '../pages/TimesheetManagementPage';
+import { HrAttendancePage } from '../pages/HrAttendancePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
@@ -36,6 +39,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/departments" element={<DepartmentsPage />} />
         <Route path="/designations" element={<DesignationsPage />} />
         <Route path="/employee/leave" element={<LeavePage />} />
+        <Route path="/employee/timesheet" element={<TimesheetPage />} />
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
@@ -83,6 +87,7 @@ export const AppRoutes: React.FC = () => {
         }
       >
         <Route path="/leave/manage" element={<LeaveManagementPage />} />
+        <Route path="/timesheet/manage" element={<TimesheetManagementPage />} />
       </Route>
 
       {/* ── HR Routes ─────────────────────────────────────────────────────── */}
@@ -95,7 +100,7 @@ export const AppRoutes: React.FC = () => {
       >
         <Route path="/hr/dashboard" element={<DashboardPage />} />
         <Route path="/hr/employees" element={<DashboardPage />} />
-        <Route path="/hr/attendance" element={<DashboardPage />} />
+        <Route path="/hr/attendance" element={<HrAttendancePage />} />
         <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />
       </Route>
 

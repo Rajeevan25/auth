@@ -83,6 +83,8 @@ model User {
   departmentId      String?
   managerId         String?
   isActive          Boolean              @default(true)
+  requiresAttendance Boolean             @default(true)
+  shiftConfigId     String?
   mustChangePassword Boolean             @default(false)
   failedAttempts    Int                  @default(0)
   lockedUntil       DateTime?
@@ -92,6 +94,7 @@ model User {
   designation       Designation?         @relation(fields: [designationId], references: [id], onDelete: SetNull)
   department        Department?          @relation("DepartmentUsers", fields: [departmentId], references: [id], onDelete: SetNull)
   manager           User?                @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
+  shiftConfig       ShiftConfig?         @relation(fields: [shiftConfigId], references: [id], onDelete: SetNull)
   directReports     User[]               @relation("UserManager")
   headedDepartments Department[]         @relation("DepartmentHead")
   profile              UserProfile?
@@ -104,10 +107,19 @@ model User {
   leaveRevisions       LeaveRequestRevision[]
   leaveNotifications   LeaveNotification[]
   ledgerEntries        LeaveBalanceLedger[]
+  attendanceRecords    AttendanceRecord[]
+  attendanceCorrections AttendanceCorrection[] @relation("EmployeeCorrections")
+  reviewedCorrections   AttendanceCorrection[] @relation("CorrectionReviewer")
+  projectMemberships   ProjectMember[]
+  timesheets           Timesheet[]            @relation("EmployeeTimesheets")
+  approvedTimesheets   Timesheet[]            @relation("TimesheetApprover")
+  timeEntries          TimeEntry[]
+  timesheetApprovalLogs TimesheetApprovalLog[]
 
   @@index([departmentId])
   @@index([designationId])
   @@index([managerId])
+  @@index([shiftConfigId])
   @@map("users")
 }
 
@@ -466,4 +478,264 @@ model LeaveNotification {
 
   @@index([userId, isRead])
   @@map("leave_notifications")
+}
+
+// ─── Timesheet & Attendance System ───────────────────────────────────────────
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  HALF_DAY
+  ON_LEAVE
+  ABSENT
+  HOLIDAY
+  WEEKEND
+}
+
+enum BreakType {
+  LUNCH
+  SHORT
+  OTHER
+}
+
+enum OvertimeStatus {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum AttendanceCorrectionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum TimesheetPeriodType {
+  WEEKLY
+  DAILY
+}
+
+enum TimesheetStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  RETURNED
+}
+
+enum TimesheetApprovalAction {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  RETURNED
+  RESUBMITTED
+}
+
+model ShiftConfig {
+  id                       String   @id @default(uuid())
+  name                     String   @unique
+  startTime                String   // "HH:mm" e.g. "09:00"
+  endTime                  String   // "HH:mm" e.g. "18:00"
+  graceMinutes             Int      @default(15)
+  standardBreakMinutes     Int      @default(60)
+  overtimeThresholdMinutes Int      @default(480)
+  trackLateArrival         Boolean  @default(true)
+  trackOvertime            Boolean  @default(true)
+  timezone                 String   @default("UTC")
+  isDefault                Boolean  @default(false)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  users User[]
+
+  @@map("shift_configs")
+}
+
+model AttendanceRecord {
+  id                    String           @id @default(uuid())
+  userId                String
+  workDate              DateTime         @db.Date
+  clockInAt             DateTime?
+  clockOutAt            DateTime?
+  status                AttendanceStatus @default(PRESENT)
+  totalBreakMinutes     Int              @default(0)
+  totalWorkingMinutes   Int              @default(0)
+  overtimeMinutes       Int              @default(0)
+  lateMinutes           Int              @default(0)
+  earlyDepartureMinutes Int              @default(0)
+  overtimeStatus        OvertimeStatus   @default(NONE)
+  approvedOvertimeMinutes Int            @default(0)
+  notes                 String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  breaks      AttendanceBreak[]
+  corrections AttendanceCorrection[]
+
+  @@unique([userId, workDate])
+  @@index([userId, workDate])
+  @@map("attendance_records")
+}
+
+model AttendanceCorrection {
+  id                  String                     @id @default(uuid())
+  userId              String
+  attendanceId        String?
+  workDate            DateTime                   @db.Date
+  requestedClockInAt  DateTime?
+  requestedClockOutAt DateTime?
+  reason              String
+  status              AttendanceCorrectionStatus @default(PENDING)
+  reviewerId          String?
+  reviewComment       String?
+  reviewedAt          DateTime?
+  createdAt           DateTime                   @default(now())
+  updatedAt           DateTime                   @updatedAt
+
+  user       User              @relation("EmployeeCorrections", fields: [userId], references: [id], onDelete: Cascade)
+  attendance AttendanceRecord? @relation(fields: [attendanceId], references: [id], onDelete: SetNull)
+  reviewer   User?             @relation("CorrectionReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([status, workDate])
+  @@map("attendance_corrections")
+}
+
+model AttendanceBreak {
+  id              String    @id @default(uuid())
+  attendanceId    String
+  startAt         DateTime
+  endAt           DateTime?
+  durationMinutes Int       @default(0)
+  breakType       BreakType @default(SHORT)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  attendance AttendanceRecord @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId])
+  @@map("attendance_breaks")
+}
+
+model Project {
+  id                String    @id @default(uuid())
+  code              String    @unique
+  name              String
+  clientName        String?
+  isBillableDefault Boolean   @default(true)
+  isActive          Boolean   @default(true)
+  startDate         DateTime? @db.Date
+  endDate           DateTime? @db.Date
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tasks       ProjectTask[]
+  members     ProjectMember[]
+  timeEntries TimeEntry[]
+
+  @@map("projects")
+}
+
+model ProjectTask {
+  id         String   @id @default(uuid())
+  projectId  String
+  name       String
+  isBillable Boolean  @default(true)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  timeEntries TimeEntry[]
+
+  @@unique([projectId, name])
+  @@index([projectId])
+  @@map("project_tasks")
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  role      String?
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+model Timesheet {
+  id                 String              @id @default(uuid())
+  userId             String
+  periodType         TimesheetPeriodType @default(WEEKLY)
+  periodStart        DateTime            @db.Date
+  periodEnd          DateTime            @db.Date
+  status             TimesheetStatus     @default(DRAFT)
+  totalMinutes       Int                 @default(0)
+  billableMinutes    Int                 @default(0)
+  nonBillableMinutes Int                 @default(0)
+  breakMinutes       Int                 @default(0)
+  submittedAt        DateTime?
+  approverId         String?
+  decidedAt          DateTime?
+  returnReason       String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  user         User                   @relation("EmployeeTimesheets", fields: [userId], references: [id], onDelete: Cascade)
+  approver     User?                  @relation("TimesheetApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  entries      TimeEntry[]
+  approvalLogs TimesheetApprovalLog[]
+
+  @@unique([userId, periodStart, periodEnd])
+  @@index([userId, status])
+  @@index([approverId, status])
+  @@map("timesheets")
+}
+
+model TimeEntry {
+  id           String   @id @default(uuid())
+  timesheetId  String
+  userId       String
+  projectId    String
+  taskId       String
+  workDate     DateTime @db.Date
+  startTime    String   // "HH:mm"
+  endTime      String   // "HH:mm"
+  breakMinutes Int      @default(0)
+  totalMinutes Int
+  isBillable   Boolean  @default(true)
+  description  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  timesheet Timesheet   @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  task      ProjectTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+
+  @@index([timesheetId])
+  @@index([userId, workDate])
+  @@map("time_entries")
+}
+
+model TimesheetApprovalLog {
+  id          String                  @id @default(uuid())
+  timesheetId String
+  actorId     String
+  action      TimesheetApprovalAction
+  comment     String?
+  createdAt   DateTime                @default(now())
+
+  timesheet Timesheet @relation(fields: [timesheetId], references: [id], onDelete: Cascade)
+  actor     User      @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([timesheetId])
+  @@map("timesheet_approval_logs")
 }

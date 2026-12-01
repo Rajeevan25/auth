@@ -87,6 +87,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     roles: LEAVE_MANAGE_ROLES,
     items: [
       { label: 'Leave Management', to: '/leave/manage', icon: CheckSquare },
+      { label: 'Timesheet Approvals', to: '/timesheet/manage', icon: Clock },
     ],
   },
   {
