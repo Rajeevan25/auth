@@ -340,12 +340,13 @@ export const LeaveCalendarTab: React.FC = () => {
                       {l.leaveTypeName}
                     </div>
                   ))}
-                  {teamLeaves.slice(0, 1).map((tl) => (
+                  {teamLeaves.slice(0, 2).map((tl) => (
                     <div
                       key={tl.id}
+                      title={`${tl.employeeName} — ${tl.leaveTypeName}`}
                       className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 truncate"
                     >
-                      {tl.employeeName}
+                      {tl.employeeName} · {tl.leaveTypeName}
                     </div>
                   ))}
                 </div>
@@ -454,49 +455,76 @@ export const LeaveAnalyticsTab: React.FC<{ year: number }> = ({ year }) => {
     );
   }
 
-  const maxMonthDays = Math.max(...data.monthlyUsage.map((m) => m.days), 1);
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
   return (
     <div className="space-y-6">
-      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-          My Monthly Approved Leave ({data.year})
-        </h3>
-        <div className="grid grid-cols-12 gap-2 items-end h-40 pt-4">
-          {data.monthlyUsage.map((m) => (
-            <div key={m.month} className="flex flex-col items-center gap-1 h-full justify-end">
-              <span className="text-[10px] text-slate-500">{m.days || ''}</span>
-              <div
-                className="w-full max-w-[28px] rounded-t-lg bg-brand-500 transition-all"
-                style={{
-                  height: `${Math.max((m.days / maxMonthDays) * 100, m.days > 0 ? 10 : 3)}%`,
-                  opacity: m.days > 0 ? 1 : 0.2,
-                }}
-              />
-              <span className="text-[10px] text-slate-500">{monthNames[m.month - 1]}</span>
+      <MonthlyUsageChart
+        title={`My Monthly Approved Leave (${data.year})`}
+        monthlyUsage={data.monthlyUsage}
+      />
+      <LeaveTypeBreakdown title="My Approved Leave by Type" byType={data.byType} />
+    </div>
+  );
+};
+
+// ─── Shared chart widgets (used by My Leave and Leave Management) ─────────────
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export const MonthlyUsageChart: React.FC<{
+  title: string;
+  monthlyUsage: Array<{ month: number; days: number }>;
+}> = ({ title, monthlyUsage }) => {
+  const maxMonthDays = Math.max(...monthlyUsage.map((m) => m.days), 1);
+  return (
+    <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+      <h3 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h3>
+      <div className="grid grid-cols-12 gap-2 items-end h-40 pt-4">
+        {monthlyUsage.map((m) => (
+          <div key={m.month} className="flex flex-col items-center gap-1 h-full justify-end">
+            <span className="text-[10px] text-slate-500">{m.days || ''}</span>
+            <div
+              className="w-full max-w-[28px] rounded-t-lg bg-brand-500 transition-all"
+              style={{
+                height: `${Math.max((m.days / maxMonthDays) * 100, m.days > 0 ? 10 : 3)}%`,
+                opacity: m.days > 0 ? 1 : 0.2,
+              }}
+            />
+            <span className="text-[10px] text-slate-500">{MONTH_NAMES[m.month - 1]}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export const LeaveTypeBreakdown: React.FC<{
+  title: string;
+  byType: Array<{ name: string; color: string; days: number }>;
+}> = ({ title, byType }) => {
+  const total = byType.reduce((acc, t) => acc + t.days, 0);
+  return (
+    <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+      <h3 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h3>
+      {byType.length === 0 ? (
+        <p className="text-xs text-slate-500">No approved leave yet.</p>
+      ) : (
+        <div className="space-y-2.5">
+          {byType.map((t) => (
+            <div key={t.name} className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="font-semibold text-slate-800 dark:text-slate-200">{t.name}</span>
+                <span className="text-slate-600 dark:text-slate-300">{t.days} d</span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${total > 0 ? (t.days / total) * 100 : 0}%`,
+                    backgroundColor: t.color,
+                  }}
+                />
+              </div>
             </div>
           ))}
-        </div>
-      </div>
-
-      {data.departmentSummary.length > 0 && (
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-            Department Leave Usage Summary (Management View)
-          </h3>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {data.departmentSummary.map((d) => (
-              <div key={d.departmentName} className="py-2.5 flex justify-between">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {d.departmentName}
-                </span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  {d.requestsCount} approved request(s) · <strong>{d.totalDays} days</strong>
-                </span>
-              </div>
-            ))}
-          </div>
         </div>
       )}
     </div>

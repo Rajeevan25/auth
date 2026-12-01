@@ -51,8 +51,11 @@ export const LeaveApprovalsTab: React.FC<{
     onSuccess: () => {
       setErrorMsg(null);
       queryClient.invalidateQueries({ queryKey: ['leave-approvals-pending'] });
+      queryClient.invalidateQueries({ queryKey: ['leave-approvals-count'] });
       queryClient.invalidateQueries({ queryKey: ['leave-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['leave-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['leave-team-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['leave-team-calendar'] });
     },
     onError: (err: any) => {
       setErrorMsg(err?.response?.data?.message || 'Action failed');

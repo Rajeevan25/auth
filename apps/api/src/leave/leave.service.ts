@@ -341,6 +341,11 @@ export class LeaveService {
     return { leaveTypes, policies, approvalRules, workSchedule: schedule, leaveYears: years };
   }
 
+  /**
+   * Personal calendar: my own leave, company holidays, and peer availability.
+   * Teammates (same department, approved leave only) are always masked as
+   * "Out of Office" here — full team details live in the Leave Management area.
+   */
   async getCalendar(userId: string, fromStr?: string, toStr?: string) {
     const now = new Date();
     const defaultFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
@@ -353,6 +358,16 @@ export class LeaveService {
       where: { id: userId },
       select: { departmentId: true },
     });
+
+    const teamWhere: Prisma.LeaveRequestWhereInput | null = user?.departmentId
+      ? {
+          employeeId: { not: userId },
+          employee: { departmentId: user.departmentId },
+          status: LeaveRequestStatus.APPROVED,
+          startDate: { lte: to },
+          endDate: { gte: from },
+        }
+      : null;
 
     const [myRequests, holidays, teamRequests] = await Promise.all([
       this.prisma.leaveRequest.findMany({
@@ -374,15 +389,9 @@ export class LeaveService {
         where: { date: { gte: from, lte: to } },
         orderBy: { date: 'asc' },
       }),
-      user?.departmentId
+      teamWhere
         ? this.prisma.leaveRequest.findMany({
-            where: {
-              employeeId: { not: userId },
-              employee: { departmentId: user.departmentId },
-              status: LeaveRequestStatus.APPROVED,
-              startDate: { lte: to },
-              endDate: { gte: from },
-            },
+            where: teamWhere,
             include: {
               employee: { select: { id: true, name: true } },
               leaveType: { select: { name: true, color: true } },
@@ -413,8 +422,8 @@ export class LeaveService {
       teamLeaves: teamRequests.map((r) => ({
         id: r.id,
         employeeName: r.employee.name,
-        leaveTypeName: r.leaveType.name,
-        color: r.leaveType.color,
+        leaveTypeName: 'Out of Office',
+        color: '#94a3b8',
         startDate: this.calculator.formatUtcDate(r.startDate),
         endDate: this.calculator.formatUtcDate(r.endDate),
       })),
@@ -1061,7 +1070,7 @@ export class LeaveService {
     });
   }
 
-  async getAnalytics(userId: string, userRole: string, requestedYear?: number) {
+  async getAnalytics(userId: string, requestedYear?: number) {
     const year = await this.resolveActiveYear(requestedYear);
 
     const myRequests = await this.prisma.leaveRequest.findMany({
@@ -1089,38 +1098,11 @@ export class LeaveService {
       byTypeMap.set(r.leaveTypeId, prev);
     }
 
-    const canViewOrg = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.HR_EXECUTIVE,
-        UserRole.MANAGER,
-      ] as string[]
-    ).includes(userRole);
-
-    let departmentSummary: Array<{ departmentName: string; totalDays: number; requestsCount: number }> = [];
-    if (canViewOrg) {
-      const orgRequests = await this.prisma.leaveRequest.findMany({
-        where: { year, status: LeaveRequestStatus.APPROVED },
-        include: { employee: { include: { department: true } } },
-      });
-      const deptMap = new Map<string, { departmentName: string; totalDays: number; requestsCount: number }>();
-      for (const r of orgRequests) {
-        const dName = r.employee.department?.name ?? 'Unassigned';
-        const prev = deptMap.get(dName) ?? { departmentName: dName, totalDays: 0, requestsCount: 0 };
-        prev.totalDays = Number((prev.totalDays + Number(r.totalDays)).toFixed(2));
-        prev.requestsCount += 1;
-        deptMap.set(dName, prev);
-      }
-      departmentSummary = Array.from(deptMap.values());
-    }
-
+    // Personal analytics only — team/org analytics live in LeaveTeamService
     return {
       year,
       monthlyUsage,
       byType: Array.from(byTypeMap.values()),
-      departmentSummary,
     };
   }
 

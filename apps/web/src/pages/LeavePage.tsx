@@ -4,16 +4,13 @@ import {
   BarChart3,
   BookOpen,
   Calendar,
-  CheckSquare,
   FileText,
   LayoutDashboard,
   Plus,
-  Settings,
   Wallet,
 } from 'lucide-react';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
-import { useAuth } from '../hooks/useAuth';
 import { LeaveDashboardTab } from '../components/leave/LeaveDashboardTab';
 import { ApplyLeaveTab } from '../components/leave/ApplyLeaveTab';
 import {
@@ -23,67 +20,41 @@ import {
   LeavePoliciesTab,
   MyRequestsTab,
 } from '../components/leave/LeaveSecondaryTabs';
-import {
-  LeaveAdminSettingsTab,
-  LeaveApprovalsTab,
-} from '../components/leave/LeaveAdminTabs';
 import { RequestTimelineDrawer } from '../components/leave/RequestTimelineDrawer';
 
-type LeaveTabKey =
+type MyLeaveTabKey =
   | 'dashboard'
   | 'apply'
   | 'requests'
   | 'balances'
   | 'calendar'
   | 'policies'
-  | 'analytics'
-  | 'approvals'
-  | 'settings';
+  | 'analytics';
 
-const APPROVER_ROLES = [
-  'SUPER_ADMIN',
-  'ADMIN',
-  'HR_MANAGER',
-  'HR_EXECUTIVE',
-  'MANAGER',
-  'TEAM_LEAD',
-];
-const SETTINGS_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'];
-const ADMIN_ONLY_ROLES = ['SUPER_ADMIN', 'ADMIN'];
-
-export const LeavePage: React.FC<{ defaultTab?: LeaveTabKey }> = ({
+export const LeavePage: React.FC<{ defaultTab?: MyLeaveTabKey }> = ({
   defaultTab = 'dashboard',
 }) => {
-  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedYear, setSelectedYear] = useState(new Date().getUTCFullYear());
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
 
-  const activeTab = (searchParams.get('tab') as LeaveTabKey) || defaultTab;
-  const setTab = (tab: LeaveTabKey) => {
+  const activeTab = (searchParams.get('tab') as MyLeaveTabKey) || defaultTab;
+  const setTab = (tab: MyLeaveTabKey) => {
     setSearchParams({ tab });
   };
 
-  const role = user?.role ?? 'EMPLOYEE';
-  const canApprove = APPROVER_ROLES.includes(role);
-  const canManageSettings = SETTINGS_ROLES.includes(role);
-  const isAdminOrSuperAdmin = ADMIN_ONLY_ROLES.includes(role);
-
   const tabs: Array<{
-    key: LeaveTabKey;
+    key: MyLeaveTabKey;
     label: string;
     icon: React.FC<{ className?: string }>;
-    visible: boolean;
   }> = [
-    { key: 'dashboard', label: 'Leave Dashboard', icon: LayoutDashboard, visible: true },
-    { key: 'apply', label: 'Apply Leave', icon: Plus, visible: true },
-    { key: 'requests', label: 'My Requests', icon: FileText, visible: true },
-    { key: 'balances', label: 'Leave Balances', icon: Wallet, visible: true },
-    { key: 'calendar', label: 'Leave Calendar', icon: Calendar, visible: true },
-    { key: 'policies', label: 'Leave Policies', icon: BookOpen, visible: true },
-    { key: 'analytics', label: 'Reports & Analytics', icon: BarChart3, visible: true },
-    { key: 'approvals', label: 'Approvals', icon: CheckSquare, visible: canApprove },
-    { key: 'settings', label: 'Leave Settings', icon: Settings, visible: canManageSettings },
+    { key: 'dashboard', label: 'Leave Dashboard', icon: LayoutDashboard },
+    { key: 'apply', label: 'Apply Leave', icon: Plus },
+    { key: 'requests', label: 'My Requests', icon: FileText },
+    { key: 'balances', label: 'Leave Balances', icon: Wallet },
+    { key: 'calendar', label: 'My Calendar', icon: Calendar },
+    { key: 'policies', label: 'Leave Policies', icon: BookOpen },
+    { key: 'analytics', label: 'My Analytics', icon: BarChart3 },
   ];
 
   return (
@@ -100,7 +71,7 @@ export const LeavePage: React.FC<{ defaultTab?: LeaveTabKey }> = ({
                   My Leave
                 </h1>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  View entitlements, apply for leave, and track real-time approvals.
+                  View your entitlements, apply for leave, and track approvals in real time.
                 </p>
               </div>
               <div className="flex items-center gap-3">
@@ -127,27 +98,25 @@ export const LeavePage: React.FC<{ defaultTab?: LeaveTabKey }> = ({
 
             {/* Unified Tab Bar */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-slate-800">
-              {tabs
-                .filter((t) => t.visible)
-                .map((t) => {
-                  const Icon = t.icon;
-                  const isActive = activeTab === t.key;
-                  return (
-                    <button
-                      key={t.key}
-                      type="button"
-                      onClick={() => setTab(t.key)}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-t-xl text-xs font-semibold whitespace-nowrap border-b-2 transition ${
-                        isActive
-                          ? 'border-brand-600 text-brand-600 dark:text-brand-400 bg-white dark:bg-slate-900'
-                          : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      {t.label}
-                    </button>
-                  );
-                })}
+              {tabs.map((t) => {
+                const Icon = t.icon;
+                const isActive = activeTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTab(t.key)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-t-xl text-xs font-semibold whitespace-nowrap border-b-2 transition ${
+                      isActive
+                        ? 'border-brand-600 text-brand-600 dark:text-brand-400 bg-white dark:bg-slate-900'
+                        : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {t.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* Tab Content */}
@@ -184,14 +153,6 @@ export const LeavePage: React.FC<{ defaultTab?: LeaveTabKey }> = ({
             {activeTab === 'policies' && <LeavePoliciesTab />}
 
             {activeTab === 'analytics' && <LeaveAnalyticsTab year={selectedYear} />}
-
-            {activeTab === 'approvals' && canApprove && (
-              <LeaveApprovalsTab onSelectRequest={(id) => setSelectedRequestId(id)} />
-            )}
-
-            {activeTab === 'settings' && canManageSettings && (
-              <LeaveAdminSettingsTab isAdminOrSuperAdmin={isAdminOrSuperAdmin} />
-            )}
           </div>
         </main>
       </div>

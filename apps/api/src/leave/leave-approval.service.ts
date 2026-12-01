@@ -26,20 +26,31 @@ export class LeaveApprovalService {
     private readonly calculator: LeaveCalculatorService,
   ) {}
 
-  async listPendingApprovals(approverId: string, approverRole: string) {
+  private pendingWhere(approverId: string, approverRole: string) {
     const isHrOrAdmin = HR_ROLES.includes(approverRole);
-
-    const steps = await this.prisma.leaveApprovalStep.findMany({
-      where: {
-        status: LeaveApprovalStatus.PENDING,
-        request: {
-          status: { in: [LeaveRequestStatus.SUBMITTED, LeaveRequestStatus.IN_REVIEW] },
-        },
-        OR: [
-          { approverId },
-          ...(isHrOrAdmin ? [{ stage: LeaveWorkflowStage.HR_VERIFICATION }] : []),
-        ],
+    return {
+      status: LeaveApprovalStatus.PENDING,
+      request: {
+        status: { in: [LeaveRequestStatus.SUBMITTED, LeaveRequestStatus.IN_REVIEW] },
+        // Approvers never act on their own requests
+        employeeId: { not: approverId },
       },
+      OR: [
+        { approverId },
+        ...(isHrOrAdmin ? [{ stage: LeaveWorkflowStage.HR_VERIFICATION }] : []),
+      ],
+    };
+  }
+
+  async countPendingApprovals(approverId: string, approverRole: string) {
+    return this.prisma.leaveApprovalStep.count({
+      where: this.pendingWhere(approverId, approverRole),
+    });
+  }
+
+  async listPendingApprovals(approverId: string, approverRole: string) {
+    const steps = await this.prisma.leaveApprovalStep.findMany({
+      where: this.pendingWhere(approverId, approverRole),
       include: {
         request: {
           include: {
@@ -91,6 +102,10 @@ export class LeaveApprovalService {
         },
       });
       if (!request) throw new NotFoundError('Leave request not found');
+
+      if (request.employeeId === approverId) {
+        throw new ForbiddenError('You cannot approve or reject your own leave request');
+      }
 
       const activeStep = request.approvalSteps.find(
         (s) => s.status === LeaveApprovalStatus.PENDING,

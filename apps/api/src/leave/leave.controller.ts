@@ -154,11 +154,7 @@ export class LeaveController {
     @Req() req: AuthenticatedRequest,
     @Query('year', new ParseIntPipe({ optional: true })) year?: number,
   ) {
-    const data = await this.leaveService.getAnalytics(
-      req.user!.userId,
-      req.user!.role,
-      year,
-    );
+    const data = await this.leaveService.getAnalytics(req.user!.userId, year);
     return { success: true, ...data };
   }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard,
   User,
@@ -20,6 +21,16 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { getPendingApprovalCount } from '../../lib/leave-api';
+
+const LEAVE_MANAGE_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'HR_MANAGER',
+  'HR_EXECUTIVE',
+  'MANAGER',
+  'TEAM_LEAD',
+];
 
 interface SidebarItem {
   label: string;
@@ -72,6 +83,13 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     ],
   },
   {
+    title: 'Management',
+    roles: LEAVE_MANAGE_ROLES,
+    items: [
+      { label: 'Leave Management', to: '/leave/manage', icon: CheckSquare },
+    ],
+  },
+  {
     title: 'Team Lead',
     roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD'],
     items: [
@@ -83,7 +101,6 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
     items: [
       { label: 'My Team', to: '/manager/team', icon: Users },
-      { label: 'Leave Approvals', to: '/manager/leave-approvals', icon: Calendar },
       { label: 'Team KPIs', to: '/manager/kpi', icon: TrendingUp },
     ],
   },
@@ -107,12 +124,6 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
         label: 'Attendance',
         to: '/hr/attendance',
         icon: Clock,
-        roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
-      },
-      {
-        label: 'Leave Requests',
-        to: '/hr/leave',
-        icon: Calendar,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
       },
       {
@@ -166,6 +177,15 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
   const userRole = user?.role ?? 'EMPLOYEE';
+  const canManageLeave = LEAVE_MANAGE_ROLES.includes(userRole);
+
+  const { data: pendingCountData } = useQuery({
+    queryKey: ['leave-approvals-count'],
+    queryFn: () => getPendingApprovalCount().then((r) => r.data),
+    enabled: canManageLeave,
+    staleTime: 30_000,
+  });
+  const pendingLeaveCount = pendingCountData?.count ?? 0;
 
   const visibleSections = SIDEBAR_SECTIONS.filter(
     (section) => !section.roles || section.roles.includes(userRole),
@@ -202,7 +222,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
                     }
                   >
                     <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate flex-1">{item.label}</span>
+                    {item.to === '/leave/manage' && pendingLeaveCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-500 text-white">
+                        {pendingLeaveCount}
+                      </span>
+                    )}
                   </NavLink>
                 </li>
               );

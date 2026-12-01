@@ -343,12 +343,87 @@ export const getLeaveAnalytics = (year?: number) =>
     year: number;
     monthlyUsage: Array<{ month: number; days: number }>;
     byType: Array<{ name: string; color: string; days: number }>;
+  }>('/leave/analytics', { params: year ? { year } : undefined });
+
+// ─── Team / Organization (Leave Management) ───────────────────────────────────
+
+export type LeaveScope = 'TEAM' | 'ORGANIZATION';
+
+export const listTeamLeaveRequests = (params?: {
+  year?: number;
+  status?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}) =>
+  apiClient.get<{
+    success: boolean;
+    scope: LeaveScope;
+    total: number;
+    page: number;
+    limit: number;
+    requests: Array<{
+      id: string;
+      requestNumber: string;
+      employee: {
+        id: string;
+        name: string;
+        email: string;
+        department?: { name: string } | null;
+      };
+      leaveType: LeaveTypeItem;
+      startDate: string;
+      endDate: string;
+      durationType: LeaveDurationType;
+      totalDays: number;
+      status: LeaveRequestStatus;
+      currentStage: string;
+      createdAt: string;
+    }>;
+  }>('/leave/team/requests', { params });
+
+export const getTeamLeaveCalendar = (from?: string, to?: string) =>
+  apiClient.get<{
+    success: boolean;
+    scope: LeaveScope;
+    from: string;
+    to: string;
+    leaves: Array<{
+      id: string;
+      requestNumber: string;
+      employeeName: string;
+      leaveTypeName: string;
+      color: string;
+      startDate: string;
+      endDate: string;
+      totalDays: number;
+      status: LeaveRequestStatus;
+    }>;
+    holidays: Array<{ id: string; name: string; date: string; isOptional: boolean }>;
+  }>('/leave/team/calendar', { params: { from, to } });
+
+export const getTeamLeaveAnalytics = (year?: number) =>
+  apiClient.get<{
+    success: boolean;
+    scope: LeaveScope;
+    year: number;
+    summary: {
+      approvedRequests: number;
+      approvedDays: number;
+      pendingRequests: number;
+      rejectedRequests: number;
+    };
+    monthlyUsage: Array<{ month: number; days: number }>;
+    byType: Array<{ name: string; color: string; days: number }>;
     departmentSummary: Array<{
       departmentName: string;
       totalDays: number;
       requestsCount: number;
     }>;
-  }>('/leave/analytics', { params: year ? { year } : undefined });
+  }>('/leave/team/analytics', { params: year ? { year } : undefined });
+
+export const getPendingApprovalCount = () =>
+  apiClient.get<{ success: boolean; count: number }>('/leave/approvals/pending/count');
 
 export const markLeaveNotificationRead = (id: string) =>
   apiClient.patch(`/leave/notifications/${id}/read`);

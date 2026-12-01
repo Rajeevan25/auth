@@ -10,6 +10,7 @@ import { UsersPage } from '../pages/UsersPage';
 import { DepartmentsPage } from '../pages/DepartmentsPage';
 import { DesignationsPage } from '../pages/DesignationsPage';
 import { LeavePage } from '../pages/LeavePage';
+import { LeaveManagementPage } from '../pages/LeaveManagementPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
@@ -66,6 +67,24 @@ export const AppRoutes: React.FC = () => {
         <Route path="/admin/dashboard" element={<DashboardPage />} />
       </Route>
 
+      {/* ── Leave Management (Approvers, HR & Admin) ──────────────────────── */}
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={[
+              'SUPER_ADMIN',
+              'ADMIN',
+              'HR_MANAGER',
+              'HR_EXECUTIVE',
+              'MANAGER',
+              'TEAM_LEAD',
+            ]}
+          />
+        }
+      >
+        <Route path="/leave/manage" element={<LeaveManagementPage />} />
+      </Route>
+
       {/* ── HR Routes ─────────────────────────────────────────────────────── */}
       <Route
         element={
@@ -77,7 +96,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/hr/dashboard" element={<DashboardPage />} />
         <Route path="/hr/employees" element={<DashboardPage />} />
         <Route path="/hr/attendance" element={<DashboardPage />} />
-        <Route path="/hr/leave" element={<LeavePage defaultTab="approvals" />} />
+        <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />
       </Route>
 
       {/* ── Recruiter only ────────────────────────────────────────────────── */}
@@ -110,7 +129,7 @@ export const AppRoutes: React.FC = () => {
         }
       >
         <Route path="/manager/team" element={<DashboardPage />} />
-        <Route path="/manager/leave-approvals" element={<LeavePage defaultTab="approvals" />} />
+        <Route path="/manager/leave-approvals" element={<Navigate to="/leave/manage" replace />} />
         <Route path="/manager/kpi" element={<DashboardPage />} />
       </Route>
 

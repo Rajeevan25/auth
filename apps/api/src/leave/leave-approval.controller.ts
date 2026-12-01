@@ -28,6 +28,15 @@ import { LeaveApprovalService } from './leave-approval.service';
 export class LeaveApprovalController {
   constructor(private readonly approvalService: LeaveApprovalService) {}
 
+  @Get('pending/count')
+  async countPending(@Req() req: AuthenticatedRequest) {
+    const count = await this.approvalService.countPendingApprovals(
+      req.user!.userId,
+      req.user!.role,
+    );
+    return { success: true, count };
+  }
+
   @Get('pending')
   async listPending(@Req() req: AuthenticatedRequest) {
     const items = await this.approvalService.listPendingApprovals(
