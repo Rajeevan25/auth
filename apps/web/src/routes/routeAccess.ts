@@ -2,7 +2,7 @@ export const ROLE_REDIRECT: Record<string, string> = {
   SUPER_ADMIN: '/super-admin/dashboard',
   ADMIN: '/admin/dashboard',
   HR_MANAGER: '/hr/dashboard',
-  HR_EXECUTIVE: '/hr/employees',
+  HR_EXECUTIVE: '/users',
   RECRUITER: '/hr/recruitment',
   FINANCE_MANAGER: '/finance/dashboard',
   FINANCE_EXECUTIVE: '/finance/payroll',
@@ -99,7 +99,13 @@ const NON_REDIRECTABLE_PATHS = new Set([
 ]);
 
 export function canRoleAccessPath(role: string, pathname: string): boolean {
-  if (!role || !(pathname in PROTECTED_ROUTE_ROLES)) {
+  if (!role) {
+    return false;
+  }
+  if (pathname.startsWith('/users/')) {
+    return ROUTE_ROLES.usersDirectory.includes(role);
+  }
+  if (!(pathname in PROTECTED_ROUTE_ROLES)) {
     return false;
   }
   const allowedRoles = PROTECTED_ROUTE_ROLES[pathname];

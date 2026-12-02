@@ -62,6 +62,15 @@ export interface UserProfile {
   emergencyContactRelation?: string | null;
 }
 
+export interface UserDirectReport {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  isActive: boolean;
+  designation?: { id: string; name: string; code: string } | null;
+}
+
 export interface User {
   id: string;
   email: string;
@@ -69,10 +78,11 @@ export interface User {
   role: UserRole;
   designation?: { id: string; code: string; name: string; leaveQuota: number } | null;
   department?: { id: string; code: string; name: string } | null;
-  manager?: { id: string; name: string; email: string } | null;
+  manager?: { id: string; name: string; email: string; role?: UserRole } | null;
+  directReports?: UserDirectReport[];
   isActive: boolean;
-  mustChangePassword: boolean;
-  failedAttempts: number;
+  mustChangePassword?: boolean;
+  failedAttempts?: number;
   lockedUntil?: string | null;
   createdAt: string;
   updatedAt?: string;

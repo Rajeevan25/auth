@@ -39,6 +39,51 @@ export const getUsers = (params?: ListUsersParams) =>
 export const getUserById = (id: string) =>
   apiClient.get<{ success: boolean; user: User }>(`/users/${id}`);
 
+export interface UserActivitySummary {
+  leaveBalances: Array<{
+    id: string;
+    year: number;
+    entitled: string | number;
+    carriedForward: string | number;
+    accrued: string | number;
+    adjusted: string | number;
+    used: string | number;
+    pending: string | number;
+    leaveType: { id: string; name: string; code: string };
+  }>;
+  leaveRequests: Array<{
+    id: string;
+    requestNumber: string;
+    startDate: string;
+    endDate: string;
+    totalDays: string | number;
+    status: string;
+    leaveType: { id: string; name: string; code: string };
+  }>;
+  attendanceRecords: Array<{
+    id: string;
+    workDate: string;
+    clockInAt?: string | null;
+    clockOutAt?: string | null;
+    status: string;
+    totalWorkingMinutes: number;
+    overtimeMinutes: number;
+    lateMinutes: number;
+  }>;
+  timesheets: Array<{
+    id: string;
+    periodStart: string;
+    periodEnd: string;
+    status: string;
+    totalMinutes: number;
+    billableMinutes: number;
+    submittedAt?: string | null;
+  }>;
+}
+
+export const getUserActivitySummary = (id: string) =>
+  apiClient.get<{ success: boolean } & UserActivitySummary>(`/users/${id}/activity-summary`);
+
 export const createUser = (data: {
   name: string;
   email: string;

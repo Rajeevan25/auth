@@ -246,6 +246,11 @@ export async function listEmployeeSalaries(status?: string): Promise<SalaryStruc
   return data.structures;
 }
 
+export async function getUserSalaryHistory(userId: string): Promise<SalaryStructureDto[]> {
+  const { data } = await apiClient.get(`/payroll/salaries/${userId}/history`);
+  return data.history ?? data.structures ?? [];
+}
+
 export async function createSalaryStructure(payload: Record<string, unknown>) {
   const { data } = await apiClient.post('/payroll/salaries', payload);
   return data.structure;

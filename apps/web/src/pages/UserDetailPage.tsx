@@ -1,0 +1,656 @@
+import React, { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  Briefcase,
+  Building2,
+  Calendar,
+  Clock,
+  DollarSign,
+  Lock,
+  Mail,
+  MapPin,
+  Phone,
+  ShieldAlert,
+  Unlock,
+  User as UserIcon,
+  UserCheck,
+  Users,
+  UserX,
+} from 'lucide-react';
+import {
+  getUserActivitySummary,
+  getUserById,
+  updateUserStatus,
+} from '../lib/hrm-api';
+import {
+  formatLkr,
+  getUserSalaryHistory,
+  listHrPayslips,
+} from '../lib/payroll-api';
+import { DashboardNavbar } from '../components/layout/DashboardNavbar';
+import { Sidebar } from '../components/layout/Sidebar';
+import { LoadingSpinner } from '../components/common/LoadingSpinner';
+import { useAuth } from '../hooks/useAuth';
+
+const ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER'];
+const HR_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'];
+const ACTIVITY_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'HR_MANAGER',
+  'HR_EXECUTIVE',
+  'MANAGER',
+  'TEAM_LEAD',
+];
+const PAYROLL_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER'];
+
+const ROLE_BADGE: Record<string, string> = {
+  SUPER_ADMIN: 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300',
+  ADMIN: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+  HR_MANAGER: 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300',
+  HR_EXECUTIVE: 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+  RECRUITER: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300',
+  FINANCE_MANAGER: 'bg-green-100 text-green-700 dark:bg-green-950/60 dark:text-green-300',
+  FINANCE_EXECUTIVE: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+  MANAGER: 'bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300',
+  TEAM_LEAD: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+  EMPLOYEE: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+};
+
+type TabKey = 'overview' | 'organization' | 'activity' | 'payroll';
+
+function formatDate(val?: string | null): string {
+  if (!val) return '—';
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+}
+
+function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h}h ${m}m`;
+}
+
+function InfoRow({ label, value }: { label: string; value?: React.ReactNode }) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 py-2 border-b border-slate-100 dark:border-slate-800 last:border-b-0">
+      <span className="text-xs text-slate-500 dark:text-slate-400">{label}</span>
+      <span className="text-xs font-medium text-slate-900 dark:text-slate-100 text-right">
+        {value ?? '—'}
+      </span>
+    </div>
+  );
+}
+
+function SectionCard({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+      <div className="flex items-center gap-2 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <Icon className="w-4 h-4 text-brand-500" />
+        <h2 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h2>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export const UserDetailPage: React.FC = () => {
+  const { id = '' } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
+  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+
+  const actorRole = currentUser?.role ?? '';
+  const isAdmin = ADMIN_ROLES.includes(actorRole);
+  const canSeePersonal = HR_ROLES.includes(actorRole) || currentUser?.id === id;
+  const canSeeEmergency =
+    canSeePersonal || actorRole === 'MANAGER' || actorRole === 'TEAM_LEAD';
+  const canSeeActivity = ACTIVITY_ROLES.includes(actorRole) || currentUser?.id === id;
+  const canSeePayroll = PAYROLL_ROLES.includes(actorRole);
+
+  const {
+    data: user,
+    isLoading,
+    isError,
+    error,
+  } = useQuery({
+    queryKey: ['user-detail', id],
+    queryFn: () => getUserById(id).then((r) => r.data.user),
+    enabled: Boolean(id),
+  });
+
+  const activityQuery = useQuery({
+    queryKey: ['user-activity', id],
+    queryFn: () => getUserActivitySummary(id).then((r) => r.data),
+    enabled: Boolean(id) && canSeeActivity && activeTab === 'activity',
+  });
+
+  const salaryHistoryQuery = useQuery({
+    queryKey: ['user-salary-history', id],
+    queryFn: () => getUserSalaryHistory(id),
+    enabled: Boolean(id) && canSeePayroll && activeTab === 'payroll',
+  });
+
+  const payslipsQuery = useQuery({
+    queryKey: ['user-payslips', id],
+    queryFn: () => listHrPayslips({ userId: id }),
+    enabled: Boolean(id) && canSeePayroll && activeTab === 'payroll',
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: (payload: { isActive?: boolean; unlockAccount?: boolean }) =>
+      updateUserStatus(id, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['user-detail', id] });
+      qc.invalidateQueries({ queryKey: ['users'] });
+    },
+  });
+
+  const tabs: Array<{ key: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { key: 'overview', label: 'Overview', icon: UserIcon },
+    { key: 'organization', label: 'Org & Team', icon: Users },
+    ...(canSeeActivity ? [{ key: 'activity' as const, label: 'Leave & Attendance', icon: Calendar }] : []),
+    ...(canSeePayroll ? [{ key: 'payroll' as const, label: 'Payroll', icon: DollarSign }] : []),
+  ];
+
+  const isLocked = Boolean(user?.lockedUntil && new Date(user.lockedUntil) > new Date());
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <DashboardNavbar />
+      <div className="flex">
+        <Sidebar />
+        <main className="flex-1 p-6 max-w-6xl mx-auto space-y-6">
+          {/* Back Link */}
+          <div className="flex items-center justify-between">
+            <Link
+              to="/users"
+              className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-brand-600 dark:hover:text-brand-400 transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to Users Directory
+            </Link>
+          </div>
+
+          {isLoading ? (
+            <div className="flex items-center justify-center py-24">
+              <LoadingSpinner size="lg" />
+            </div>
+          ) : isError || !user ? (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/50 p-8 text-center space-y-2">
+              <ShieldAlert className="w-8 h-8 text-red-500 mx-auto" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Unable to load user profile
+              </h2>
+              <p className="text-xs text-slate-500">
+                {(error as { response?: { data?: { message?: string } } })?.response?.data
+                  ?.message ?? 'You may not have permission to view this user.'}
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Header Card */}
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-brand-100 dark:bg-brand-950/60 flex items-center justify-center text-brand-600 dark:text-brand-400 text-xl font-bold shrink-0">
+                    {user.name[0]?.toUpperCase()}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h1 className="text-lg font-bold text-slate-900 dark:text-white">
+                        {user.name}
+                      </h1>
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${ROLE_BADGE[user.role] ?? ''}`}
+                      >
+                        {user.role.replace(/_/g, ' ')}
+                      </span>
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          user.isActive
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                        }`}
+                      >
+                        {user.isActive ? 'Active' : 'Inactive'}
+                      </span>
+                      {isLocked && (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                          <Lock className="w-3 h-3" />
+                          Locked
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3.5 h-3.5" />
+                        {user.email}
+                      </span>
+                      {user.profile?.employeeCode && (
+                        <span className="font-mono text-slate-600 dark:text-slate-300">
+                          {user.profile.employeeCode}
+                        </span>
+                      )}
+                      {user.department && (
+                        <span className="inline-flex items-center gap-1">
+                          <Building2 className="w-3.5 h-3.5" />
+                          {user.department.name}
+                        </span>
+                      )}
+                      {user.designation && (
+                        <span className="inline-flex items-center gap-1">
+                          <Briefcase className="w-3.5 h-3.5" />
+                          {user.designation.name}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {isAdmin && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isLocked && (
+                      <button
+                        type="button"
+                        onClick={() => statusMutation.mutate({ unlockAccount: true })}
+                        disabled={statusMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 text-amber-700 dark:text-amber-300 text-xs font-semibold hover:bg-amber-50 dark:hover:bg-amber-950/40 transition"
+                      >
+                        <Unlock className="w-3.5 h-3.5" />
+                        Unlock
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => statusMutation.mutate({ isActive: !user.isActive })}
+                      disabled={statusMutation.isPending}
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                        user.isActive
+                          ? 'border-red-300 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40'
+                          : 'border-emerald-300 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                      }`}
+                    >
+                      {user.isActive ? (
+                        <>
+                          <UserX className="w-3.5 h-3.5" />
+                          Deactivate
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck className="w-3.5 h-3.5" />
+                          Activate
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Tabs */}
+              <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+                {tabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.key;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      onClick={() => setActiveTab(tab.key)}
+                      className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition whitespace-nowrap ${
+                        active
+                          ? 'border-brand-500 text-brand-600 dark:text-brand-400'
+                          : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tab Content */}
+              {activeTab === 'overview' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <SectionCard title="Employment Details" icon={Briefcase}>
+                    <InfoRow label="Employee Code" value={user.profile?.employeeCode} />
+                    <InfoRow
+                      label="Employment Type"
+                      value={user.profile?.employmentType?.replace(/_/g, ' ')}
+                    />
+                    <InfoRow label="Joining Date" value={formatDate(user.profile?.joiningDate)} />
+                    <InfoRow label="Work Location" value={user.profile?.workLocation} />
+                    <InfoRow label="Department" value={user.department?.name} />
+                    <InfoRow label="Designation" value={user.designation?.name} />
+                    <InfoRow label="Account Created" value={formatDate(user.createdAt)} />
+                  </SectionCard>
+
+                  {canSeePersonal && (
+                    <SectionCard title="Personal Information" icon={UserIcon}>
+                      <InfoRow label="Phone" value={user.profile?.phone} />
+                      <InfoRow label="Personal Email" value={user.profile?.personalEmail} />
+                      <InfoRow label="Date of Birth" value={formatDate(user.profile?.dateOfBirth)} />
+                      <InfoRow label="Gender" value={user.profile?.gender?.replace(/_/g, ' ')} />
+                      <InfoRow label="Marital Status" value={user.profile?.maritalStatus} />
+                      {typeof user.failedAttempts === 'number' && (
+                        <InfoRow label="Failed Login Attempts" value={user.failedAttempts} />
+                      )}
+                      {typeof user.mustChangePassword === 'boolean' && (
+                        <InfoRow
+                          label="Must Change Password"
+                          value={user.mustChangePassword ? 'Yes' : 'No'}
+                        />
+                      )}
+                    </SectionCard>
+                  )}
+
+                  {canSeePersonal && (
+                    <SectionCard title="Address" icon={MapPin}>
+                      <InfoRow label="Street Address" value={user.profile?.address} />
+                      <InfoRow label="City" value={user.profile?.city} />
+                      <InfoRow label="State" value={user.profile?.state} />
+                      <InfoRow label="Country" value={user.profile?.country} />
+                      <InfoRow label="Postal Code" value={user.profile?.postalCode} />
+                    </SectionCard>
+                  )}
+
+                  {canSeeEmergency && (
+                    <SectionCard title="Emergency Contact" icon={Phone}>
+                      {!canSeePersonal && user.profile?.phone && (
+                        <InfoRow label="Phone" value={user.profile.phone} />
+                      )}
+                      <InfoRow label="Contact Name" value={user.profile?.emergencyContactName} />
+                      <InfoRow label="Contact Phone" value={user.profile?.emergencyContactPhone} />
+                      <InfoRow
+                        label="Relationship"
+                        value={user.profile?.emergencyContactRelation}
+                      />
+                    </SectionCard>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'organization' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <SectionCard title="Reporting Manager" icon={UserIcon}>
+                    {user.manager ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/users/${user.manager!.id}`)}
+                        className="w-full text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition flex items-center justify-between"
+                      >
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                            {user.manager.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500">{user.manager.email}</p>
+                        </div>
+                        {user.manager.role && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${ROLE_BADGE[user.manager.role] ?? ''}`}
+                          >
+                            {user.manager.role.replace(/_/g, ' ')}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <p className="text-xs text-slate-500">No manager assigned.</p>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard
+                    title={`Direct Reports (${user.directReports?.length ?? 0})`}
+                    icon={Users}
+                  >
+                    {user.directReports && user.directReports.length > 0 ? (
+                      <div className="space-y-2 max-h-80 overflow-y-auto">
+                        {user.directReports.map((rep) => (
+                          <button
+                            key={rep.id}
+                            type="button"
+                            onClick={() => navigate(`/users/${rep.id}`)}
+                            className="w-full text-left p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition flex items-center justify-between"
+                          >
+                            <div>
+                              <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                                {rep.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                {rep.designation?.name ?? rep.email}
+                              </p>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${ROLE_BADGE[rep.role] ?? ''}`}
+                            >
+                              {rep.role.replace(/_/g, ' ')}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">No direct reports.</p>
+                    )}
+                  </SectionCard>
+                </div>
+              )}
+
+              {activeTab === 'activity' && canSeeActivity && (
+                <div className="space-y-6">
+                  {activityQuery.isLoading ? (
+                    <div className="flex justify-center py-12">
+                      <LoadingSpinner size="md" />
+                    </div>
+                  ) : activityQuery.isError ? (
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/50 p-6 text-xs text-red-600">
+                      Unable to load activity summary.
+                    </div>
+                  ) : (
+                    <>
+                      <SectionCard title="Current Year Leave Balances" icon={Calendar}>
+                        {activityQuery.data?.leaveBalances.length ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {activityQuery.data.leaveBalances.map((lb) => {
+                              const available =
+                                Number(lb.entitled) +
+                                Number(lb.carriedForward) +
+                                Number(lb.accrued) +
+                                Number(lb.adjusted) -
+                                Number(lb.used) -
+                                Number(lb.pending);
+                              return (
+                                <div
+                                  key={lb.id}
+                                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30"
+                                >
+                                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                                    {lb.leaveType.name}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 mt-1">
+                                    Available: <strong className="text-slate-900 dark:text-white">{available}</strong> · Used: {lb.used} · Pending: {lb.pending}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">No leave balances for this year.</p>
+                        )}
+                      </SectionCard>
+
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <SectionCard title="Recent Leave Requests" icon={Calendar}>
+                          {activityQuery.data?.leaveRequests.length ? (
+                            <div className="space-y-2">
+                              {activityQuery.data.leaveRequests.map((lr) => (
+                                <div
+                                  key={lr.id}
+                                  className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-b-0 text-xs"
+                                >
+                                  <div>
+                                    <p className="font-semibold text-slate-900 dark:text-white">
+                                      {lr.leaveType.name} ({lr.totalDays}d)
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      {formatDate(lr.startDate)} – {formatDate(lr.endDate)}
+                                    </p>
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                    {lr.status}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-500">No leave requests found.</p>
+                          )}
+                        </SectionCard>
+
+                        <SectionCard title="Recent Timesheets" icon={Clock}>
+                          {activityQuery.data?.timesheets.length ? (
+                            <div className="space-y-2">
+                              {activityQuery.data.timesheets.map((ts) => (
+                                <div
+                                  key={ts.id}
+                                  className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-b-0 text-xs"
+                                >
+                                  <div>
+                                    <p className="font-semibold text-slate-900 dark:text-white">
+                                      {formatDate(ts.periodStart)} – {formatDate(ts.periodEnd)}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      Total: {formatMinutes(ts.totalMinutes)} · Billable:{' '}
+                                      {formatMinutes(ts.billableMinutes)}
+                                    </p>
+                                  </div>
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                                    {ts.status}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-500">No timesheets found.</p>
+                          )}
+                        </SectionCard>
+                      </div>
+
+                      <SectionCard title="Recent Attendance (Last 30 Records)" icon={Clock}>
+                        {activityQuery.data?.attendanceRecords.length ? (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-xs">
+                              <thead>
+                                <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                                  <th className="text-left py-2 pr-4 font-semibold">Date</th>
+                                  <th className="text-left py-2 pr-4 font-semibold">Status</th>
+                                  <th className="text-left py-2 pr-4 font-semibold">Worked</th>
+                                  <th className="text-left py-2 pr-4 font-semibold">Late</th>
+                                  <th className="text-left py-2 font-semibold">Overtime</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                {activityQuery.data.attendanceRecords.map((att) => (
+                                  <tr key={att.id}>
+                                    <td className="py-2 pr-4">{formatDate(att.workDate)}</td>
+                                    <td className="py-2 pr-4 font-semibold">{att.status}</td>
+                                    <td className="py-2 pr-4">
+                                      {formatMinutes(att.totalWorkingMinutes)}
+                                    </td>
+                                    <td className="py-2 pr-4">{att.lateMinutes}m</td>
+                                    <td className="py-2">{att.overtimeMinutes}m</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500">No attendance records found.</p>
+                        )}
+                      </SectionCard>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'payroll' && canSeePayroll && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <SectionCard title="Salary Structure History" icon={DollarSign}>
+                    {salaryHistoryQuery.isLoading ? (
+                      <LoadingSpinner size="sm" />
+                    ) : salaryHistoryQuery.data?.length ? (
+                      <div className="space-y-3">
+                        {salaryHistoryQuery.data.map((s) => (
+                          <div
+                            key={s.id}
+                            className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900 dark:text-white">
+                                Gross: {formatLkr(s.grossSalary)}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800">
+                                {s.status}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              Basic: {formatLkr(s.basicSalary)} · Effective:{' '}
+                              {formatDate(s.effectiveFrom)}
+                            </p>
+                            {s.revisionReason && (
+                              <p className="text-[11px] text-slate-400">{s.revisionReason}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">No salary structures found.</p>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard title="Recent Payslips" icon={DollarSign}>
+                    {payslipsQuery.isLoading ? (
+                      <LoadingSpinner size="sm" />
+                    ) : payslipsQuery.data?.length ? (
+                      <div className="space-y-2">
+                        {payslipsQuery.data.slice(0, 12).map((p) => (
+                          <div
+                            key={p.id}
+                            className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-b-0 text-xs"
+                          >
+                            <div>
+                              <p className="font-semibold text-slate-900 dark:text-white">
+                                {p.payslipNumber}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                Net: {formatLkr(p.netSalary)} · Gross: {formatLkr(p.grossEarnings)}
+                              </p>
+                            </div>
+                            <span className="text-[11px] text-slate-400">
+                              v{p.version}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">No payslips found.</p>
+                    )}
+                  </SectionCard>
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};

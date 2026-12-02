@@ -31,6 +31,10 @@ describe('UsersService', () => {
     designation: { findUnique: fn() },
     user: { findUnique: fn(), count: fn() },
     refreshToken: { updateMany: fn() },
+    leaveBalance: { findMany: fn() },
+    leaveRequest: { findMany: fn() },
+    attendanceRecord: { findMany: fn() },
+    timesheet: { findMany: fn() },
   };
 
   beforeEach(() => {
@@ -272,6 +276,108 @@ describe('UsersService', () => {
       await expect(
         service.updateStatus('hr-1', UserRole.HR_MANAGER, 'missing', { isActive: false }),
       ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe('findById & role-based projection', () => {
+    const fullUser = {
+      id: 'emp-1',
+      email: 'emp@hrm.dev',
+      name: 'Emp One',
+      role: UserRole.EMPLOYEE,
+      managerId: 'mgr-1',
+      failedAttempts: 2,
+      mustChangePassword: false,
+      profile: {
+        employeeCode: 'EMP-001',
+        avatarUrl: null,
+        phone: '+91-9999999999',
+        personalEmail: 'emp.personal@gmail.com',
+        dateOfBirth: '1995-01-01',
+        address: '123 Main St',
+        joiningDate: '2024-01-15',
+        employmentType: 'FULL_TIME',
+        workLocation: 'Bengaluru',
+        emergencyContactName: 'Jane Doe',
+        emergencyContactPhone: '+91-8888888888',
+        emergencyContactRelation: 'Spouse',
+      },
+    };
+
+    it('returns full profile and security fields to HR_MANAGER', async () => {
+      mockRepository.findById.mockResolvedValue(fullUser);
+      const result = (await service.findById('emp-1', {
+        userId: 'hr-1',
+        role: UserRole.HR_MANAGER,
+      })) as unknown as typeof fullUser;
+
+      expect(result.failedAttempts).toBe(2);
+      expect(result.profile?.personalEmail).toBe('emp.personal@gmail.com');
+      expect(result.profile?.address).toBe('123 Main St');
+    });
+
+    it('strips personal/security fields for MANAGER viewing direct report, keeping emergency contact', async () => {
+      mockRepository.findById.mockResolvedValue(fullUser);
+      const result = await service.findById('emp-1', {
+        userId: 'mgr-1',
+        role: UserRole.MANAGER,
+      });
+
+      expect('failedAttempts' in result).toBe(false);
+      expect(result.profile?.emergencyContactName).toBe('Jane Doe');
+      expect(result.profile?.phone).toBe('+91-9999999999');
+      expect('personalEmail' in (result.profile ?? {})).toBe(false);
+      expect('address' in (result.profile ?? {})).toBe(false);
+    });
+
+    it('strips personal, phone, and emergency fields for RECRUITER', async () => {
+      mockRepository.findById.mockResolvedValue(fullUser);
+      const result = await service.findById('emp-1', {
+        userId: 'rec-1',
+        role: UserRole.RECRUITER,
+      });
+
+      expect('failedAttempts' in result).toBe(false);
+      expect(result.profile?.employeeCode).toBe('EMP-001');
+      expect(result.profile?.workLocation).toBe('Bengaluru');
+      expect('phone' in (result.profile ?? {})).toBe(false);
+      expect('emergencyContactName' in (result.profile ?? {})).toBe(false);
+    });
+  });
+
+  describe('getActivitySummary', () => {
+    it('blocks RECRUITER from viewing user activity summary', async () => {
+      mockRepository.findById.mockResolvedValue({ id: 'emp-1', managerId: 'mgr-1' });
+
+      await expect(
+        service.getActivitySummary('emp-1', { userId: 'rec-1', role: UserRole.RECRUITER }),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('blocks MANAGER from viewing non-direct-report activity summary', async () => {
+      mockRepository.findById.mockResolvedValue({ id: 'emp-1', managerId: 'other-mgr' });
+
+      await expect(
+        service.getActivitySummary('emp-1', { userId: 'mgr-1', role: UserRole.MANAGER }),
+      ).rejects.toThrow(ForbiddenError);
+    });
+
+    it('returns leave, attendance, and timesheet summary for authorized manager', async () => {
+      mockRepository.findById.mockResolvedValue({ id: 'emp-1', managerId: 'mgr-1' });
+      mockPrisma.leaveBalance.findMany.mockResolvedValue([{ id: 'lb-1' }]);
+      mockPrisma.leaveRequest.findMany.mockResolvedValue([{ id: 'lr-1' }]);
+      mockPrisma.attendanceRecord.findMany.mockResolvedValue([{ id: 'att-1' }]);
+      mockPrisma.timesheet.findMany.mockResolvedValue([{ id: 'ts-1' }]);
+
+      const result = await service.getActivitySummary('emp-1', {
+        userId: 'mgr-1',
+        role: UserRole.MANAGER,
+      });
+
+      expect(result.leaveBalances).toHaveLength(1);
+      expect(result.leaveRequests).toHaveLength(1);
+      expect(result.attendanceRecords).toHaveLength(1);
+      expect(result.timesheets).toHaveLength(1);
     });
   });
 });

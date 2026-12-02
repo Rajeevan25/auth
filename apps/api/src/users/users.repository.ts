@@ -3,6 +3,41 @@ import { Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { ListUsersQueryDto, UpdateUserOrgDto } from './dto/user.dto';
 
+export const USER_LIST_SELECT = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  departmentId: true,
+  designationId: true,
+  managerId: true,
+  isActive: true,
+  lockedUntil: true,
+  createdAt: true,
+  updatedAt: true,
+  department: {
+    select: { id: true, name: true, code: true },
+  },
+  designation: {
+    select: { id: true, name: true, code: true, level: true, leaveQuota: true },
+  },
+  manager: {
+    select: { id: true, name: true, email: true, role: true },
+  },
+  profile: {
+    select: {
+      employeeCode: true,
+      avatarUrl: true,
+      workLocation: true,
+      employmentType: true,
+      joiningDate: true,
+    },
+  },
+  _count: {
+    select: { directReports: true },
+  },
+} as const;
+
 export const USER_SAFE_SELECT = {
   id: true,
   email: true,
@@ -58,7 +93,7 @@ export class UsersRepository {
     const [users, total] = await Promise.all([
       this.prisma.user.findMany({
         where,
-        select: USER_SAFE_SELECT,
+        select: USER_LIST_SELECT,
         orderBy: [{ createdAt: 'desc' }],
         skip,
         take: query.limit,

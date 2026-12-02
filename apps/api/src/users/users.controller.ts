@@ -111,6 +111,21 @@ export class UsersController {
     return { success: true, user };
   }
 
+  @Get(':id/activity-summary')
+  async getActivitySummary(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!req.user?.userId) {
+      throw new UnauthorizedException('Unauthorized');
+    }
+    const summary = await this.usersService.getActivitySummary(id, {
+      userId: req.user.userId,
+      role: req.user.role,
+    });
+    return { success: true, ...summary };
+  }
+
   @Post()
   @Roles(...ADMIN_HR_ROLES)
   async create(

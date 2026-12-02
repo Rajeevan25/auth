@@ -135,6 +135,64 @@ export class UsersService {
     return this.usersRepository.findAll(query);
   }
 
+  private projectUserForActor<T extends Record<string, any>>(
+    user: T,
+    actor?: { userId: string; role: string },
+  ) {
+    if (!actor || actor.userId === user.id) {
+      return user;
+    }
+
+    const role = actor.role;
+    const isAdminHr =
+      role === UserRole.SUPER_ADMIN ||
+      role === UserRole.ADMIN ||
+      role === UserRole.HR_MANAGER;
+
+    if (isAdminHr) {
+      return user;
+    }
+
+    const { failedAttempts: _fa, mustChangePassword: _mcp, ...withoutSecurity } = user;
+
+    if (role === UserRole.HR_EXECUTIVE) {
+      return withoutSecurity;
+    }
+
+    const profile = user.profile as Record<string, any> | null | undefined;
+    if (!profile) {
+      return withoutSecurity;
+    }
+
+    if (role === UserRole.MANAGER || role === UserRole.TEAM_LEAD) {
+      return {
+        ...withoutSecurity,
+        profile: {
+          employeeCode: profile.employeeCode ?? null,
+          avatarUrl: profile.avatarUrl ?? null,
+          phone: profile.phone ?? null,
+          joiningDate: profile.joiningDate ?? null,
+          employmentType: profile.employmentType ?? null,
+          workLocation: profile.workLocation ?? null,
+          emergencyContactName: profile.emergencyContactName ?? null,
+          emergencyContactPhone: profile.emergencyContactPhone ?? null,
+          emergencyContactRelation: profile.emergencyContactRelation ?? null,
+        },
+      };
+    }
+
+    return {
+      ...withoutSecurity,
+      profile: {
+        employeeCode: profile.employeeCode ?? null,
+        avatarUrl: profile.avatarUrl ?? null,
+        joiningDate: profile.joiningDate ?? null,
+        employmentType: profile.employmentType ?? null,
+        workLocation: profile.workLocation ?? null,
+      },
+    };
+  }
+
   async findById(id: string, actor?: { userId: string; role: string }) {
     const user = await this.usersRepository.findById(id);
     if (!user) {
@@ -150,7 +208,101 @@ export class UsersService {
       throw new ForbiddenError('Managers can only view their own profile or direct reports');
     }
 
-    return user;
+    return this.projectUserForActor(user, actor);
+  }
+
+  async getActivitySummary(id: string, actor: { userId: string; role: string }) {
+    const user = await this.usersRepository.findById(id);
+    if (!user) {
+      throw new NotFoundError('User not found');
+    }
+
+    const isSelf = actor.userId === id;
+    const isHrAdmin =
+      actor.role === UserRole.SUPER_ADMIN ||
+      actor.role === UserRole.ADMIN ||
+      actor.role === UserRole.HR_MANAGER ||
+      actor.role === UserRole.HR_EXECUTIVE;
+    const isManagerOrLead =
+      actor.role === UserRole.MANAGER || actor.role === UserRole.TEAM_LEAD;
+
+    if (!isSelf && !isHrAdmin && !isManagerOrLead) {
+      throw new ForbiddenError('You do not have permission to view this user activity');
+    }
+
+    if (isManagerOrLead && !isSelf && user.managerId !== actor.userId) {
+      throw new ForbiddenError('Managers can only view activity for their own direct reports');
+    }
+
+    const currentYear = new Date().getFullYear();
+
+    const [leaveBalances, leaveRequests, attendanceRecords, timesheets] = await Promise.all([
+      this.prisma.leaveBalance.findMany({
+        where: { employeeId: id, year: currentYear },
+        select: {
+          id: true,
+          year: true,
+          entitled: true,
+          carriedForward: true,
+          accrued: true,
+          adjusted: true,
+          used: true,
+          pending: true,
+          leaveType: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { leaveType: { name: 'asc' } },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: { employeeId: id },
+        select: {
+          id: true,
+          requestNumber: true,
+          startDate: true,
+          endDate: true,
+          totalDays: true,
+          status: true,
+          leaveType: { select: { id: true, name: true, code: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 10,
+      }),
+      this.prisma.attendanceRecord.findMany({
+        where: { userId: id },
+        select: {
+          id: true,
+          workDate: true,
+          clockInAt: true,
+          clockOutAt: true,
+          status: true,
+          totalWorkingMinutes: true,
+          overtimeMinutes: true,
+          lateMinutes: true,
+        },
+        orderBy: { workDate: 'desc' },
+        take: 30,
+      }),
+      this.prisma.timesheet.findMany({
+        where: { userId: id },
+        select: {
+          id: true,
+          periodStart: true,
+          periodEnd: true,
+          status: true,
+          totalMinutes: true,
+          billableMinutes: true,
+          submittedAt: true,
+        },
+        orderBy: { periodStart: 'desc' },
+        take: 10,
+      }),
+    ]);
+
+    return {
+      leaveBalances,
+      leaveRequests,
+      attendanceRecords,
+      timesheets,
+    };
   }
 
   async create(actorRole: string, dto: CreateUserDto) {

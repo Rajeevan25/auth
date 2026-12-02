@@ -117,12 +117,6 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
       },
       {
-        label: 'Employees',
-        to: '/hr/employees',
-        icon: Users,
-        roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
-      },
-      {
         label: 'Attendance',
         to: '/hr/attendance',
         icon: Clock,

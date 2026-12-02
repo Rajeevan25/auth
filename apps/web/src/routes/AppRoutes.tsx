@@ -7,6 +7,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { ChangePasswordPage } from '../pages/ChangePasswordPage';
 import { MyProfilePage } from '../pages/MyProfilePage';
 import { UsersPage } from '../pages/UsersPage';
+import { UserDetailPage } from '../pages/UserDetailPage';
 import { DepartmentsPage } from '../pages/DepartmentsPage';
 import { DesignationsPage } from '../pages/DesignationsPage';
 import { LeavePage } from '../pages/LeavePage';
@@ -50,6 +51,7 @@ export const AppRoutes: React.FC = () => {
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.usersDirectory} />}>
         <Route path="/users" element={<UsersPage />} />
+        <Route path="/users/:id" element={<UserDetailPage />} />
       </Route>
 
       {/* ── Super Admin ───────────────────────────────────────────────────── */}
@@ -71,7 +73,7 @@ export const AppRoutes: React.FC = () => {
       {/* ── HR Routes ─────────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} />}>
         <Route path="/hr/dashboard" element={<DashboardPage />} />
-        <Route path="/hr/employees" element={<DashboardPage />} />
+        <Route path="/hr/employees" element={<Navigate to="/users" replace />} />
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
         <Route path="/hr/payroll" element={<HrPayrollPage />} />
         <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />

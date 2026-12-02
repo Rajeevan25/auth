@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -493,6 +494,7 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export const UsersPage: React.FC = () => {
   const { user: me } = useAuth();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -640,7 +642,11 @@ export const UsersPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {users.map((u) => (
-                      <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                      <tr
+                        key={u.id}
+                        onClick={() => navigate(`/users/${u.id}`)}
+                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                      >
                         <td className="px-5 py-3">
                           <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-brand-100 dark:bg-brand-950/60 flex items-center justify-center text-brand-600 dark:text-brand-400 text-xs font-bold shrink-0">
@@ -685,7 +691,7 @@ export const UsersPage: React.FC = () => {
                           </div>
                         </td>
                         {isAdmin && (
-                          <td className="px-5 py-3 text-right">
+                          <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
