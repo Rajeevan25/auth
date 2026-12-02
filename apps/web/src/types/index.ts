@@ -12,6 +12,34 @@ export type UserRole =
   | 'EMPLOYEE';
 
 // ─── Org entities ─────────────────────────────────────────────────────────────
+export interface OrgMemberProfile {
+  avatarUrl?: string | null;
+  employeeCode?: string | null;
+  employmentType?: 'FULL_TIME' | 'PART_TIME' | 'CONTRACT' | 'INTERN' | null;
+  workLocation?: string | null;
+  joiningDate?: string | null;
+  phone?: string | null;
+  personalEmail?: string | null;
+  city?: string | null;
+  country?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  emergencyContactRelation?: string | null;
+}
+
+export interface OrgMember {
+  id: string;
+  name: string;
+  email: string;
+  role?: UserRole;
+  isActive?: boolean;
+  managerId?: string | null;
+  department?: { id: string; code: string; name: string } | null;
+  designation?: { id: string; code: string; name: string } | null;
+  manager?: { id: string; name: string; email: string } | null;
+  profile?: OrgMemberProfile | null;
+}
+
 export interface Department {
   id: string;
   name: string;
@@ -23,6 +51,7 @@ export interface Department {
   updatedAt: string;
   head?: { id: string; name: string; email: string } | null;
   _count?: { users: number };
+  users?: OrgMember[];
 }
 
 export interface Designation {
@@ -36,6 +65,7 @@ export interface Designation {
   createdAt: string;
   updatedAt: string;
   _count?: { users: number };
+  users?: OrgMember[];
 }
 
 // ─── User / Profile ───────────────────────────────────────────────────────────

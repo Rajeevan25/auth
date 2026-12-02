@@ -8,10 +8,11 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
-import { AuthGuard } from '../auth/auth.guard';
+import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
 import { Roles, RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { DepartmentsService } from './departments.service';
@@ -38,8 +39,14 @@ export class DepartmentsController {
   }
 
   @Get(':id')
-  async findById(@Param('id', ParseUUIDPipe) id: string) {
-    const department = await this.departmentsService.findById(id);
+  async findById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const department = await this.departmentsService.findById(id, {
+      userId: req.user?.userId,
+      role: req.user?.role,
+    });
     return { success: true, department };
   }
 

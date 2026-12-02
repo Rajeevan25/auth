@@ -155,6 +155,9 @@ export const getDesignations = (params?: { search?: string; isActive?: boolean; 
     { params },
   );
 
+export const getDesignationById = (id: string) =>
+  apiClient.get<{ success: boolean; designation: Designation }>(`/designations/${id}`);
+
 export const createDesignation = (data: {
   name: string;
   code: string;

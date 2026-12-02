@@ -105,6 +105,9 @@ export function canRoleAccessPath(role: string, pathname: string): boolean {
   if (pathname.startsWith('/users/')) {
     return ROUTE_ROLES.usersDirectory.includes(role);
   }
+  if (pathname.startsWith('/departments/') || pathname.startsWith('/designations/')) {
+    return true;
+  }
   if (!(pathname in PROTECTED_ROUTE_ROLES)) {
     return false;
   }

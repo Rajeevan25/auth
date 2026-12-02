@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  filterOrgMembersForViewer,
+  ViewerContext,
+} from '../common/utils/org-member-filter';
 import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors';
 import { DepartmentsRepository } from './departments.repository';
@@ -32,10 +36,16 @@ export class DepartmentsService {
     return this.departmentsRepository.findAll(query);
   }
 
-  async findById(id: string) {
+  async findById(id: string, viewer?: ViewerContext) {
     const department = await this.departmentsRepository.findById(id);
     if (!department) {
       throw new NotFoundError('Department not found');
+    }
+    if (viewer && Array.isArray((department as any).users)) {
+      return {
+        ...department,
+        users: filterOrgMembersForViewer((department as any).users, viewer),
+      };
     }
     return department;
   }

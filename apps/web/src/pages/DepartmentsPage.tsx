@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -61,15 +62,24 @@ function DeptFormModal({
   const qc = useQueryClient();
   const isEdit = Boolean(dept);
 
-  const { data: activeUsers } = useQuery({
+  const { data: activeUsers, isLoading: isLoadingUsers } = useQuery({
     queryKey: ['users-active'],
-    queryFn: () => getUsers({ isActive: true, limit: 200 }).then((r) => r.data.users ?? []),
+    queryFn: () => getUsers({ isActive: true, limit: 100 }).then((r) => r.data.users ?? []),
+    enabled: isEdit,
   });
+
+  const deptMembers = (activeUsers ?? []).filter(
+    (u) => u.departmentId === dept?.id || u.department?.id === dept?.id,
+  );
+  const otherUsers = (activeUsers ?? []).filter(
+    (u) => u.departmentId !== dept?.id && u.department?.id !== dept?.id,
+  );
 
   const {
     register,
     handleSubmit,
-    formState: { errors, isSubmitting },
+    setValue,
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<DeptForm>({
     resolver: zodResolver(deptSchema),
     defaultValues: {
@@ -80,11 +90,17 @@ function DeptFormModal({
     },
   });
 
+  useEffect(() => {
+    if (isEdit && activeUsers && dept?.headId && !isDirty) {
+      setValue('headId', dept.headId);
+    }
+  }, [isEdit, activeUsers, dept?.headId, isDirty, setValue]);
+
   const mutation = useMutation({
     mutationFn: (data: DeptForm) =>
       isEdit
         ? updateDepartment(dept!.id, { ...data, headId: data.headId || null })
-        : createDepartment({ ...data, headId: data.headId || null }),
+        : createDepartment({ ...data, headId: null }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['departments'] });
       onClose();
@@ -108,16 +124,36 @@ function DeptFormModal({
         <FormField label="Description">
           <textarea rows={2} className={inputClass} {...register('description')} placeholder="Optional description" />
         </FormField>
-        <FormField label="Department Head">
-          <select className={inputClass} {...register('headId')}>
-            <option value="">— None —</option>
-            {activeUsers?.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name} ({u.email})
-              </option>
-            ))}
-          </select>
-        </FormField>
+        {isEdit && (
+          <FormField label="Department Head">
+            <select className={inputClass} {...register('headId')}>
+              <option value="">— None —</option>
+              {isLoadingUsers && (
+                <option value="" disabled>
+                  Loading employees…
+                </option>
+              )}
+              {deptMembers.length > 0 && (
+                <optgroup label="Department Members">
+                  {deptMembers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.email})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {otherUsers.length > 0 && (
+                <optgroup label="Other Active Users">
+                  {otherUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name} ({u.email})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </FormField>
+        )}
         <div className="flex gap-3 pt-2">
           <button
             type="submit"
@@ -136,6 +172,7 @@ function DeptFormModal({
 }
 
 export const DepartmentsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { user: me } = useAuth();
   const qc = useQueryClient();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -219,7 +256,11 @@ export const DepartmentsPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {depts.map((d) => (
-                      <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                      <tr
+                        key={d.id}
+                        onClick={() => navigate(`/departments/${d.id}`)}
+                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                      >
                         <td className="px-5 py-3 font-semibold text-slate-900 dark:text-white text-xs">
                           {d.name}
                         </td>
@@ -251,7 +292,10 @@ export const DepartmentsPage: React.FC = () => {
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
-                                onClick={() => setModalDept(d)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setModalDept(d);
+                                }}
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-950/60 transition"
                                 title="Edit"
                               >
@@ -260,7 +304,10 @@ export const DepartmentsPage: React.FC = () => {
                               {d.isActive && (
                                 <button
                                   type="button"
-                                  onClick={() => setDeactivateTarget(d)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeactivateTarget(d);
+                                  }}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/60 transition"
                                   title="Deactivate"
                                 >

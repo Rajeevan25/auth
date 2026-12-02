@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ORG_MEMBER_SELECT } from '../common/utils/org-member-filter';
 import { PrismaService } from '../prisma/prisma.service';
 
 const DESIGNATION_SELECT = {
@@ -43,7 +44,13 @@ export class DesignationsRepository {
   async findById(id: string) {
     return this.prisma.designation.findUnique({
       where: { id },
-      select: DESIGNATION_SELECT,
+      select: {
+        ...DESIGNATION_SELECT,
+        users: {
+          select: ORG_MEMBER_SELECT,
+          orderBy: { name: 'asc' },
+        },
+      },
     });
   }
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -117,6 +118,7 @@ function DesigFormModal({ desig, onClose }: { desig?: Designation | null; onClos
 }
 
 export const DesignationsPage: React.FC = () => {
+  const navigate = useNavigate();
   const { user: me } = useAuth();
   const qc = useQueryClient();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -198,7 +200,11 @@ export const DesignationsPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {desigs.map((d) => (
-                      <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition">
+                      <tr
+                        key={d.id}
+                        onClick={() => navigate(`/designations/${d.id}`)}
+                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition cursor-pointer"
+                      >
                         <td className="px-5 py-3 font-semibold text-slate-900 dark:text-white text-xs">{d.name}</td>
                         <td className="px-5 py-3">
                           <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
@@ -230,7 +236,10 @@ export const DesignationsPage: React.FC = () => {
                             <div className="flex items-center justify-end gap-1">
                               <button
                                 type="button"
-                                onClick={() => setModalDesig(d)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setModalDesig(d);
+                                }}
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-950/60 transition"
                                 title="Edit"
                               >
@@ -239,7 +248,10 @@ export const DesignationsPage: React.FC = () => {
                               {d.isActive && (
                                 <button
                                   type="button"
-                                  onClick={() => setDeactivateTarget(d)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeactivateTarget(d);
+                                  }}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/60 transition"
                                   title="Deactivate"
                                 >

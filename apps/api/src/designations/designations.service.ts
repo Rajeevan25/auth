@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  filterOrgMembersForViewer,
+  ViewerContext,
+} from '../common/utils/org-member-filter';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors';
 import { DesignationsRepository } from './designations.repository';
 import {
@@ -15,10 +19,16 @@ export class DesignationsService {
     return this.designationsRepository.findAll(query);
   }
 
-  async findById(id: string) {
+  async findById(id: string, viewer?: ViewerContext) {
     const designation = await this.designationsRepository.findById(id);
     if (!designation) {
       throw new NotFoundError('Designation not found');
+    }
+    if (viewer && Array.isArray((designation as any).users)) {
+      return {
+        ...designation,
+        users: filterOrgMembersForViewer((designation as any).users, viewer),
+      };
     }
     return designation;
   }

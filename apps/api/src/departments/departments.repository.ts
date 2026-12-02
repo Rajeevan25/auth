@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ORG_MEMBER_SELECT } from '../common/utils/org-member-filter';
 import { PrismaService } from '../prisma/prisma.service';
 
 const DEPARTMENT_SELECT = {
@@ -48,14 +49,7 @@ export class DepartmentsRepository {
       select: {
         ...DEPARTMENT_SELECT,
         users: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-            role: true,
-            isActive: true,
-            designation: { select: { id: true, code: true, name: true } },
-          },
+          select: ORG_MEMBER_SELECT,
           orderBy: { name: 'asc' },
         },
       },

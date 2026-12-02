@@ -24,9 +24,135 @@ describe('DesignationsService', () => {
   });
 
   describe('findById', () => {
+    const sampleUsers = [
+      {
+        id: 'u-1',
+        name: 'Alice Report',
+        email: 'alice@co.com',
+        role: 'EMPLOYEE',
+        isActive: true,
+        managerId: 'mgr-1',
+        department: { id: 'dept-1', code: 'ENG', name: 'Engineering' },
+        designation: { id: 'desig-1', code: 'SENIOR', name: 'Senior' },
+        manager: { id: 'mgr-1', name: 'Bob Manager', email: 'bob@co.com' },
+        profile: {
+          avatarUrl: 'https://img/alice.png',
+          employeeCode: 'EMP001',
+          employmentType: 'FULL_TIME',
+          workLocation: 'Remote',
+          joiningDate: '2024-01-10T00:00:00.000Z',
+          phone: '+1-555-0101',
+          personalEmail: 'alice@gmail.com',
+          city: 'Austin',
+          country: 'USA',
+          emergencyContactName: 'Jane',
+          emergencyContactPhone: '+1-555-0199',
+          emergencyContactRelation: 'Spouse',
+        },
+      },
+      {
+        id: 'u-2',
+        name: 'Charlie Inactive',
+        email: 'charlie@co.com',
+        role: 'TEAM_LEAD',
+        isActive: false,
+        managerId: 'mgr-other',
+        department: { id: 'dept-1', code: 'ENG', name: 'Engineering' },
+        designation: { id: 'desig-1', code: 'SENIOR', name: 'Senior' },
+        manager: { id: 'mgr-other', name: 'Other Mgr', email: 'other@co.com' },
+        profile: {
+          avatarUrl: null,
+          employeeCode: 'EMP002',
+          employmentType: 'CONTRACT',
+          workLocation: 'NYC',
+          joiningDate: '2023-05-01T00:00:00.000Z',
+          phone: '+1-555-0202',
+          personalEmail: 'charlie@gmail.com',
+          city: 'New York',
+          country: 'USA',
+          emergencyContactName: 'Sam',
+          emergencyContactPhone: '+1-555-0299',
+          emergencyContactRelation: 'Sibling',
+        },
+      },
+    ];
+
     it('throws NotFoundError when designation does not exist', async () => {
       mockRepository.findById.mockResolvedValue(null);
       await expect(service.findById('missing')).rejects.toThrow(NotFoundError);
+    });
+
+    it('returns full member details including inactive users for HR_MANAGER', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        users: sampleUsers,
+      });
+
+      const result = await service.findById('desig-1', { userId: 'hr-1', role: 'HR_MANAGER' });
+      expect((result as any).users).toHaveLength(2);
+      expect((result as any).users[0].profile.phone).toBe('+1-555-0101');
+      expect((result as any).users[0].profile.personalEmail).toBe('alice@gmail.com');
+      expect((result as any).users[1].isActive).toBe(false);
+    });
+
+    it('returns full details for direct reports and work-only details for others for MANAGER', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        users: sampleUsers,
+      });
+
+      const result = await service.findById('desig-1', { userId: 'mgr-1', role: 'MANAGER' });
+      const users = (result as any).users;
+      expect(users).toHaveLength(2);
+      expect(users[0].profile.phone).toBe('+1-555-0101');
+      expect(users[1].profile.employeeCode).toBe('EMP002');
+      expect(users[1].profile.phone).toBeUndefined();
+      expect(users[1].profile.personalEmail).toBeUndefined();
+    });
+
+    it('returns work-only details for FINANCE_MANAGER', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        users: sampleUsers,
+      });
+
+      const result = await service.findById('desig-1', { userId: 'fin-1', role: 'FINANCE_MANAGER' });
+      const users = (result as any).users;
+      expect(users).toHaveLength(2);
+      expect(users[0].role).toBe('EMPLOYEE');
+      expect(users[0].profile.employeeCode).toBe('EMP001');
+      expect(users[0].profile.joiningDate).toBe('2024-01-10T00:00:00.000Z');
+      expect(users[0].profile.phone).toBeUndefined();
+    });
+
+    it('returns only active users with basic directory fields for EMPLOYEE', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        users: sampleUsers,
+      });
+
+      const result = await service.findById('desig-1', { userId: 'emp-1', role: 'EMPLOYEE' });
+      const users = (result as any).users;
+      expect(users).toHaveLength(1);
+      expect(users[0]).toEqual({
+        id: 'u-1',
+        name: 'Alice Report',
+        email: 'alice@co.com',
+        department: { id: 'dept-1', code: 'ENG', name: 'Engineering' },
+        designation: { id: 'desig-1', code: 'SENIOR', name: 'Senior' },
+        manager: { id: 'mgr-1', name: 'Bob Manager', email: 'bob@co.com' },
+        profile: { avatarUrl: 'https://img/alice.png' },
+      });
+      expect(users[0].role).toBeUndefined();
+      expect(users[0].isActive).toBeUndefined();
     });
   });
 
