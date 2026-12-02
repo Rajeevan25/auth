@@ -12,15 +12,11 @@ import {
 } from 'lucide-react';
 import {
   BreakType,
-  clockInToday,
-  clockOutToday,
-  endAttendanceBreak,
   getAttendanceHistory,
   getMyAttendanceCorrections,
-  getTodayAttendance,
   requestAttendanceCorrection,
-  startAttendanceBreak,
 } from '../../lib/attendance-api';
+import { useAttendancePunch } from '../../hooks/useAttendancePunch';
 
 function formatMinutes(totalMins: number): string {
   const mins = Math.max(0, Math.round(totalMins));
@@ -53,14 +49,30 @@ const STATUS_BADGE: Record<string, string> = {
 
 export const AttendanceTab: React.FC = () => {
   const queryClient = useQueryClient();
-  const [breakType, setBreakType] = useState<BreakType>('SHORT');
   const [notes, setNotes] = useState('');
-  const [actionError, setActionError] = useState<string | null>(null);
   const [showCorrectionForm, setShowCorrectionForm] = useState(false);
   const [corrDate, setCorrDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [corrClockIn, setCorrClockIn] = useState('09:00');
   const [corrClockOut, setCorrClockOut] = useState('18:00');
   const [corrReason, setCorrReason] = useState('');
+
+  const {
+    todayQuery,
+    today,
+    record,
+    isClockedIn,
+    isClockedOut,
+    onBreak,
+    busy,
+    breakType,
+    setBreakType,
+    actionError,
+    setActionError,
+    clockInMutation,
+    clockOutMutation,
+    startBreakMutation,
+    endBreakMutation,
+  } = useAttendancePunch(() => setNotes(''));
 
   const correctionsQuery = useQuery({
     queryKey: ['attendance-my-corrections'],
@@ -89,65 +101,9 @@ export const AttendanceTab: React.FC = () => {
     },
   });
 
-  const todayQuery = useQuery({
-    queryKey: ['attendance-today'],
-    queryFn: () => getTodayAttendance().then((r) => r.data),
-    refetchInterval: 15_000,
-  });
-
   const historyQuery = useQuery({
     queryKey: ['attendance-history'],
     queryFn: () => getAttendanceHistory({ limit: 30 }).then((r) => r.data),
-  });
-
-  const refreshAll = () => {
-    queryClient.invalidateQueries({ queryKey: ['attendance-today'] });
-    queryClient.invalidateQueries({ queryKey: ['attendance-history'] });
-  };
-
-  const extractError = (err: unknown) => {
-    const msg =
-      (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-      'Unable to complete attendance action';
-    setActionError(msg);
-  };
-
-  const clockInMutation = useMutation({
-    mutationFn: () => clockInToday(notes || undefined),
-    onSuccess: () => {
-      setActionError(null);
-      setNotes('');
-      refreshAll();
-    },
-    onError: extractError,
-  });
-
-  const clockOutMutation = useMutation({
-    mutationFn: () => clockOutToday(notes || undefined),
-    onSuccess: () => {
-      setActionError(null);
-      setNotes('');
-      refreshAll();
-    },
-    onError: extractError,
-  });
-
-  const startBreakMutation = useMutation({
-    mutationFn: () => startAttendanceBreak(breakType),
-    onSuccess: () => {
-      setActionError(null);
-      refreshAll();
-    },
-    onError: extractError,
-  });
-
-  const endBreakMutation = useMutation({
-    mutationFn: () => endAttendanceBreak(),
-    onSuccess: () => {
-      setActionError(null);
-      refreshAll();
-    },
-    onError: extractError,
   });
 
   if (todayQuery.isLoading) {
@@ -158,7 +114,6 @@ export const AttendanceTab: React.FC = () => {
     );
   }
 
-  const today = todayQuery.data;
   if (!today?.eligible) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 flex items-start gap-4">
@@ -177,16 +132,6 @@ export const AttendanceTab: React.FC = () => {
       </div>
     );
   }
-
-  const record = today.record;
-  const isClockedIn = Boolean(record?.clockInAt && !record?.clockOutAt);
-  const isClockedOut = Boolean(record?.clockOutAt);
-  const onBreak = Boolean(today.activeBreak);
-  const busy =
-    clockInMutation.isPending ||
-    clockOutMutation.isPending ||
-    startBreakMutation.isPending ||
-    endBreakMutation.isPending;
 
   const summary = historyQuery.data?.summary;
   const records = historyQuery.data?.records ?? [];
@@ -229,7 +174,7 @@ export const AttendanceTab: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => clockInMutation.mutate()}
+                onClick={() => clockInMutation.mutate(notes)}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
               >
                 <LogIn className="w-4 h-4" />
@@ -276,7 +221,7 @@ export const AttendanceTab: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => clockOutMutation.mutate()}
+                onClick={() => clockOutMutation.mutate(notes)}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
               >
                 <LogOut className="w-4 h-4" />

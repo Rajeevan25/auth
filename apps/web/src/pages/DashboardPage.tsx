@@ -1,17 +1,44 @@
 import React, { useState } from 'react';
-import { ShieldCheck, User, Calendar, CheckCircle, RefreshCw } from 'lucide-react';
+import {
+  ShieldCheck,
+  User,
+  Calendar,
+  CheckCircle,
+  LogIn,
+  LogOut,
+  Coffee,
+  Timer,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { useAttendancePunch } from '../hooks/useAttendancePunch';
+import { BreakType } from '../lib/attendance-api';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { RoleWidgets, getLeaveQuota } from '../components/dashboard/RoleWidgets';
-import { apiClient } from '../lib/api';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
-  const [testResult, setTestResult] = useState<string | null>(null);
-  const [isTesting, setIsTesting] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const {
+    todayQuery,
+    today,
+    record,
+    isClockedIn,
+    isClockedOut,
+    onBreak,
+    busy,
+    breakType,
+    setBreakType,
+    actionError,
+    setActionError,
+    clockInMutation,
+    clockOutMutation,
+    startBreakMutation,
+    endBreakMutation,
+  } = useAttendancePunch();
 
   const formattedDate = user?.createdAt
     ? new Date(user.createdAt).toLocaleDateString('en-US', {
@@ -20,19 +47,6 @@ export const DashboardPage: React.FC = () => {
         day: 'numeric',
       })
     : 'Recently';
-
-  const handleTestApi = async () => {
-    setIsTesting(true);
-    setTestResult(null);
-    try {
-      const response = await apiClient.get('/auth/me');
-      setTestResult(`Success 200 OK: ${JSON.stringify(response.data, null, 2)}`);
-    } catch (err) {
-      setTestResult(`Error: ${(err as Error).message}`);
-    } finally {
-      setIsTesting(false);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -43,7 +57,7 @@ export const DashboardPage: React.FC = () => {
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 space-y-6 animate-fade-in">
         {/* Welcome Banner */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-700 to-cyan-800 text-white shadow-xl shadow-brand-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+        <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-700 to-cyan-800 text-white shadow-xl shadow-brand-500/10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/20">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
@@ -56,24 +70,98 @@ export const DashboardPage: React.FC = () => {
               Manage your team, track attendance, and handle leave requests from your central HR workspace.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleTestApi}
-            disabled={isTesting}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-brand-900 text-xs font-bold hover:bg-brand-50 shadow-sm transition-all focus-ring shrink-0"
-          >
-            {isTesting ? <LoadingSpinner size="sm" /> : <RefreshCw className="w-3.5 h-3.5 text-brand-700" />}
-            <span>Refresh Employee Profile</span>
-          </button>
+
+          {todayQuery.isLoading ? (
+            <div className="shrink-0 px-3 py-2">
+              <LoadingSpinner size="sm" />
+            </div>
+          ) : (
+            today?.eligible && (
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {!record?.clockInAt && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => clockInMutation.mutate()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-emerald-900 text-xs font-bold hover:bg-emerald-50 disabled:opacity-60 shadow-sm transition-all focus-ring"
+                  >
+                    <LogIn className="w-4 h-4 text-emerald-700" />
+                    <span>Clock In</span>
+                  </button>
+                )}
+
+                {isClockedIn && !onBreak && (
+                  <>
+                    <select
+                      aria-label="Break type"
+                      value={breakType}
+                      onChange={(e) => setBreakType(e.target.value as BreakType)}
+                      className="px-3 py-2.5 rounded-xl bg-white/15 text-white border border-white/25 text-xs font-semibold backdrop-blur-md focus-ring [&>option]:text-slate-900"
+                    >
+                      <option value="SHORT">Short Break</option>
+                      <option value="LUNCH">Lunch Break</option>
+                      <option value="OTHER">Other Break</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => startBreakMutation.mutate()}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 text-xs font-bold shadow-sm transition-all focus-ring"
+                    >
+                      <Coffee className="w-4 h-4" />
+                      <span>Start Break</span>
+                    </button>
+                  </>
+                )}
+
+                {isClockedIn && onBreak && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => endBreakMutation.mutate()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-indigo-900 hover:bg-indigo-50 disabled:opacity-60 text-xs font-bold shadow-sm transition-all focus-ring"
+                  >
+                    <Timer className="w-4 h-4 text-indigo-700" />
+                    <span>End Break</span>
+                  </button>
+                )}
+
+                {isClockedIn && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => clockOutMutation.mutate()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition-all focus-ring"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Clock Out</span>
+                  </button>
+                )}
+
+                {isClockedOut && (
+                  <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 text-white text-xs font-semibold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+                    <span>Completed for today</span>
+                  </span>
+                )}
+              </div>
+            )
+          )}
         </div>
 
-        {/* Test Result Output Box */}
-        {testResult && (
-          <div className="p-4 rounded-xl bg-slate-900 text-emerald-400 font-mono text-xs overflow-x-auto border border-slate-800 shadow-md">
-            <div className="text-slate-400 font-sans mb-1 text-[11px] font-semibold">
-              Employee Profile API Response:
+        {actionError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{actionError}</span>
             </div>
-            <pre>{testResult}</pre>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="text-xs font-semibold underline hover:no-underline"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
