@@ -41,9 +41,10 @@ import { Sidebar } from '../components/layout/Sidebar';
 import { ProjectDocumentsTab } from '../components/projects/ProjectDocumentsTab';
 import { ProjectFormModal } from '../components/projects/ProjectFormModal';
 import { ProjectMilestonesTab } from '../components/projects/ProjectMilestonesTab';
+import { TaskBoardPanel } from '../components/tasks/TaskBoardPanel';
 import { useAuth } from '../hooks/useAuth';
 
-type ProjectTabKey = 'overview' | 'milestones' | 'documents' | 'teams' | 'audit';
+type ProjectTabKey = 'overview' | 'tasks' | 'milestones' | 'documents' | 'teams' | 'audit';
 
 const LIFECYCLE_STEPS: ProjectStatus[] = [
   'DRAFT',
@@ -195,6 +196,11 @@ export const ProjectDetailPage: React.FC = () => {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { key: 'overview', label: 'Overview & Departments', icon: LayoutDashboard },
+    {
+      key: 'tasks',
+      label: `Tasks (${project?.taskSummary.totalTasks ?? 0})`,
+      icon: CheckCircle2,
+    },
     {
       key: 'milestones',
       label: `Milestones (${project?.milestones.length ?? 0})`,
@@ -500,6 +506,13 @@ export const ProjectDetailPage: React.FC = () => {
                     )}
                   </div>
                 </div>
+              )}
+
+              {activeTab === 'tasks' && (
+                <TaskBoardPanel
+                  projectId={project.id}
+                  canCreate={project.permissions.canManage}
+                />
               )}
 
               {activeTab === 'milestones' && (

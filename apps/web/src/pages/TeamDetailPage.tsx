@@ -42,9 +42,10 @@ import {
 } from '../components/departments/department-ui.utils';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
+import { TaskBoardPanel } from '../components/tasks/TaskBoardPanel';
 import { TeamFormModal } from '../components/teams/TeamFormModal';
 
-type TeamTabKey = 'members' | 'workload' | 'timesheets' | 'reports' | 'activity';
+type TeamTabKey = 'members' | 'tasks' | 'workload' | 'timesheets' | 'reports' | 'activity';
 
 const inputClass =
   'w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-brand-500';
@@ -202,6 +203,7 @@ export const TeamDetailPage: React.FC = () => {
     icon: React.ComponentType<{ className?: string }>;
   }> = [
     { key: 'members', label: `Members (${team?.members.length ?? 0})`, icon: Users },
+    { key: 'tasks', label: 'Tasks & Review', icon: CheckCircle2 },
     { key: 'workload', label: 'Workload & Performance', icon: BarChart3 },
     { key: 'timesheets', label: 'Team Timesheets', icon: Clock },
     { key: 'reports', label: 'Progress Reports', icon: FileSpreadsheet },
@@ -449,6 +451,15 @@ export const TeamDetailPage: React.FC = () => {
                     </div>
                   )}
                 </div>
+              )}
+
+              {/* Tasks & Review Tab */}
+              {activeTab === 'tasks' && (
+                <TaskBoardPanel
+                  projectId={team.projectId}
+                  teamId={team.id}
+                  canCreate={team.permissions.isTeamHead || team.permissions.canManageProject}
+                />
               )}
 
               {/* Workload & Performance Tab */}

@@ -143,6 +143,18 @@ export class TimesheetService {
     });
   }
 
+  private async recalculateTaskActualHours(tx: Prisma.TransactionClient, taskId: string) {
+    const agg = await tx.timeEntry.aggregate({
+      where: { taskId },
+      _sum: { totalMinutes: true },
+    });
+    const totalMinutes = agg._sum.totalMinutes ?? 0;
+    await tx.projectTask.update({
+      where: { id: taskId },
+      data: { actualHours: Number((totalMinutes / 60).toFixed(2)) },
+    });
+  }
+
   async getMyProjects(userId: string) {
     await this.ensureStarterProjectsForUser(userId);
 
@@ -351,6 +363,7 @@ export class TimesheetService {
       });
 
       const updatedTimesheet = await this.recalculateTimesheetTotals(tx, timesheet.id);
+      await this.recalculateTaskActualHours(tx, dto.taskId);
       return { entry, timesheet: updatedTimesheet };
     });
 
@@ -448,6 +461,10 @@ export class TimesheetService {
       if (targetTimesheet.id !== existing.timesheetId) {
         await this.recalculateTimesheetTotals(tx, existing.timesheetId);
       }
+      await this.recalculateTaskActualHours(tx, taskId);
+      if (taskId !== existing.taskId) {
+        await this.recalculateTaskActualHours(tx, existing.taskId);
+      }
 
       return { entry };
     });
@@ -473,6 +490,7 @@ export class TimesheetService {
     await this.prisma.$transaction(async (tx) => {
       await tx.timeEntry.delete({ where: { id: entryId } });
       await this.recalculateTimesheetTotals(tx, existing.timesheetId);
+      await this.recalculateTaskActualHours(tx, existing.taskId);
     });
 
     return { deletedId: entryId };

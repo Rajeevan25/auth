@@ -18,6 +18,7 @@ import { PayrollModule } from './payroll/payroll.module';
 import { WorkAccessModule } from './work-access/work-access.module';
 import { ProjectsModule } from './projects/projects.module';
 import { TeamsModule } from './teams/teams.module';
+import { TasksModule } from './tasks/tasks.module';
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { TeamsModule } from './teams/teams.module';
     PayrollModule,
     ProjectsModule,
     TeamsModule,
+    TasksModule,
   ],
   providers: [
     {

@@ -654,6 +654,179 @@ export interface TeamActivityLogItem {
   createdAt: string;
 }
 
+// ─── Tasks Module (Phase 5) ───────────────────────────────────────────────────
+export type TaskStatus =
+  | 'BACKLOG'
+  | 'TO_DO'
+  | 'IN_PROGRESS'
+  | 'BLOCKED'
+  | 'IN_REVIEW'
+  | 'REWORK_REQUIRED'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type TaskDependencyType = 'BLOCKS' | 'RELATES_TO' | 'DUPLICATES';
+export type RecurrenceFrequency = 'DAILY' | 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY';
+
+export interface WorkLabelItem {
+  id: string;
+  projectId?: string | null;
+  name: string;
+  color: string;
+}
+
+export interface TaskListItem {
+  id: string;
+  projectId: string;
+  teamId?: string | null;
+  parentTaskId?: string | null;
+  taskCode?: string | null;
+  name: string;
+  description?: string | null;
+  assigneeId?: string | null;
+  reporterId?: string | null;
+  reviewerId?: string | null;
+  priority: WorkPriority;
+  status: TaskStatus;
+  startDate?: string | null;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  estimatedHours?: number | null;
+  actualHours: number;
+  progressPercent: number;
+  isBillable: boolean;
+  isOverdue: boolean;
+  project: { id: string; code: string; name: string };
+  team?: { id: string; code: string; name: string } | null;
+  assignee?: { id: string; name: string; email: string } | null;
+  reviewer?: { id: string; name: string; email: string } | null;
+  reporter?: { id: string; name: string; email: string } | null;
+  parentTask?: { id: string; taskCode?: string | null; name: string } | null;
+  labels: WorkLabelItem[];
+  _count: {
+    subtasks: number;
+    comments: number;
+    attachments: number;
+    dependencies: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskDetail {
+  id: string;
+  projectId: string;
+  teamId?: string | null;
+  parentTaskId?: string | null;
+  taskCode?: string | null;
+  name: string;
+  description?: string | null;
+  assigneeId?: string | null;
+  reporterId?: string | null;
+  reviewerId?: string | null;
+  priority: WorkPriority;
+  status: TaskStatus;
+  startDate?: string | null;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  estimatedHours?: number | null;
+  actualHours: number;
+  progressPercent: number;
+  blockedReason?: string | null;
+  cancellationReason?: string | null;
+  isBillable: boolean;
+  project: { id: string; code: string; name: string };
+  team?: { id: string; code: string; name: string; headId?: string | null } | null;
+  parentTask?: { id: string; taskCode?: string | null; name: string; status: TaskStatus } | null;
+  subtasks: Array<{
+    id: string;
+    taskCode?: string | null;
+    name: string;
+    status: TaskStatus;
+    priority: WorkPriority;
+    dueDate?: string | null;
+    progressPercent: number;
+    assignee?: { id: string; name: string; email: string } | null;
+    reviewer?: { id: string; name: string; email: string } | null;
+  }>;
+  assignee?: { id: string; name: string; email: string } | null;
+  reporter?: { id: string; name: string; email: string } | null;
+  reviewer?: { id: string; name: string; email: string } | null;
+  collaborators: Array<{ id: string; name: string; email: string }>;
+  watchers: Array<{ id: string; name: string; email: string }>;
+  labels: WorkLabelItem[];
+  dependencies: Array<{
+    id: string;
+    dependsOnTaskId: string;
+    type: TaskDependencyType;
+    dependsOnTask: {
+      id: string;
+      taskCode?: string | null;
+      name: string;
+      status: TaskStatus;
+      priority: WorkPriority;
+    };
+  }>;
+  dependents: Array<{
+    id: string;
+    taskId: string;
+    type: TaskDependencyType;
+    task: {
+      id: string;
+      taskCode?: string | null;
+      name: string;
+      status: TaskStatus;
+      priority: WorkPriority;
+    };
+  }>;
+  templateRecurrenceRule?: {
+    id: string;
+    frequency: RecurrenceFrequency;
+    interval: number;
+    daysOfWeek: number[];
+    dayOfMonth?: number | null;
+    endDate?: string | null;
+    maxOccurrences?: number | null;
+    occurrencesCreated: number;
+    isActive: boolean;
+  } | null;
+  comments: Array<{
+    id: string;
+    authorId: string;
+    body: string;
+    isReviewNote: boolean;
+    author?: { id: string; name: string; email: string } | null;
+    createdAt: string;
+  }>;
+  attachments: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    uploadedById: string;
+    uploadedBy?: { id: string; name: string; email: string } | null;
+    createdAt: string;
+  }>;
+  auditLogs: Array<{
+    id: string;
+    action: string;
+    fromValueJson?: Record<string, unknown> | null;
+    toValueJson?: Record<string, unknown> | null;
+    comment?: string | null;
+    actor?: { id: string; name: string; email: string } | null;
+    createdAt: string;
+  }>;
+  permissions: {
+    actorRoles: string[];
+    canAssign: boolean;
+    canEdit: boolean;
+    canReview: boolean;
+    allowedTransitions: TaskStatus[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Designation {
   id: string;
   name: string;
