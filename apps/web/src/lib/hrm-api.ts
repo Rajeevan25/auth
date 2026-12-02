@@ -133,16 +133,25 @@ export const getDepartments = (params?: { search?: string; isActive?: boolean; p
 export const getDepartmentById = (id: string) =>
   apiClient.get<{ success: boolean; department: Department }>(`/departments/${id}`);
 
-export const createDepartment = (data: {
+export interface DepartmentMutationPayload {
   name: string;
   code: string;
-  description?: string;
+  description?: string | null;
   headId?: string | null;
-}) => apiClient.post<{ success: boolean; department: Department }>('/departments', data);
+  parentDepartmentId?: string | null;
+  budget?: number | null;
+  budgetCurrency?: string;
+  branchLocation?: string | null;
+  costCenter?: string | null;
+  objectivesSummary?: string | null;
+}
+
+export const createDepartment = (data: DepartmentMutationPayload) =>
+  apiClient.post<{ success: boolean; department: Department }>('/departments', data);
 
 export const updateDepartment = (
   id: string,
-  data: { name?: string; code?: string; description?: string; headId?: string | null; isActive?: boolean },
+  data: Partial<DepartmentMutationPayload> & { isActive?: boolean },
 ) => apiClient.patch<{ success: boolean; department: Department }>(`/departments/${id}`, data);
 
 export const deactivateDepartment = (id: string) =>

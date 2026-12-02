@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors';
+import { WorkAccessService } from '../work-access/work-access.service';
 import { DepartmentsRepository } from './departments.repository';
 import { DepartmentsService } from './departments.service';
 
@@ -11,23 +12,36 @@ describe('DepartmentsService', () => {
 
   const mockRepository = {
     findAll: fn(),
+    findAllForTree: fn(),
     findById: fn(),
+    findParentId: fn(),
     findConflict: fn(),
     create: fn(),
     update: fn(),
     countActiveUsers: fn(),
+    countActiveSubDepartments: fn(),
+    countActiveOwnedProjects: fn(),
   };
 
   const mockPrisma = {
     user: {
       findUnique: fn(),
     },
+    department: {
+      findUnique: fn(),
+    },
+  };
+
+  const mockWorkAccess = {
+    detectHierarchyCycle: fn(),
   };
 
   beforeEach(() => {
+    jest.clearAllMocks();
     service = new DepartmentsService(
       mockRepository as unknown as DepartmentsRepository,
       mockPrisma as unknown as PrismaService,
+      mockWorkAccess as unknown as WorkAccessService,
     );
   });
 
@@ -86,7 +100,7 @@ describe('DepartmentsService', () => {
     ];
 
     it('returns department when found', async () => {
-      const dept = { id: 'dept-1', name: 'Engineering', code: 'ENG' };
+      const dept = { id: 'dept-1', name: 'Engineering', code: 'ENG', budget: 5000000 };
       mockRepository.findById.mockResolvedValue(dept);
 
       await expect(service.findById('dept-1')).resolves.toEqual(dept);
@@ -180,15 +194,28 @@ describe('DepartmentsService', () => {
   });
 
   describe('create', () => {
-    it('creates department when name and code are unique', async () => {
+    it('creates department with extended metadata when name and code are unique', async () => {
       mockRepository.findConflict.mockResolvedValue(null);
-      const created = { id: 'dept-1', name: 'Engineering', code: 'ENG' };
+      mockPrisma.department.findUnique.mockResolvedValue({ id: 'parent-1', isActive: true });
+      const created = {
+        id: 'dept-1',
+        name: 'Engineering',
+        code: 'ENG',
+        budget: 5000000,
+        costCenter: 'CC-ENG-050',
+        branchLocation: 'HQ - Floor 4',
+      };
       mockRepository.create.mockResolvedValue(created);
 
       const result = await service.create({
         name: 'Engineering',
         code: 'ENG',
         description: 'Software Engineering',
+        parentDepartmentId: 'parent-1',
+        budget: 5000000,
+        budgetCurrency: 'LKR',
+        branchLocation: 'HQ - Floor 4',
+        costCenter: 'CC-ENG-050',
       });
 
       expect(result).toEqual(created);
@@ -197,6 +224,11 @@ describe('DepartmentsService', () => {
         code: 'ENG',
         description: 'Software Engineering',
         headId: null,
+        parentDepartmentId: 'parent-1',
+        budget: 5000000,
+        budgetCurrency: 'LKR',
+        branchLocation: 'HQ - Floor 4',
+        costCenter: 'CC-ENG-050',
       });
     });
 
@@ -225,24 +257,78 @@ describe('DepartmentsService', () => {
         service.create({ name: 'Engineering', code: 'ENG', headId: 'user-1' }),
       ).rejects.toThrow(BadRequestError);
     });
+
+    it('throws NotFoundError when parentDepartmentId does not exist', async () => {
+      mockRepository.findConflict.mockResolvedValue(null);
+      mockPrisma.department.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create({ name: 'Engineering', code: 'ENG', parentDepartmentId: 'missing-parent' }),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it('throws BadRequestError when parentDepartmentId is inactive', async () => {
+      mockRepository.findConflict.mockResolvedValue(null);
+      mockPrisma.department.findUnique.mockResolvedValue({ id: 'parent-1', isActive: false });
+
+      await expect(
+        service.create({ name: 'Engineering', code: 'ENG', parentDepartmentId: 'parent-1' }),
+      ).rejects.toThrow(BadRequestError);
+    });
+  });
+
+  describe('update', () => {
+    it('rejects circular parentDepartmentId hierarchy', async () => {
+      mockRepository.findById.mockResolvedValue({ id: 'dept-1', name: 'ENG', code: 'ENG' });
+      mockPrisma.department.findUnique.mockResolvedValue({ id: 'dept-2', isActive: true });
+      mockWorkAccess.detectHierarchyCycle.mockResolvedValue(true);
+
+      await expect(
+        service.update('dept-1', { parentDepartmentId: 'dept-2' }),
+      ).rejects.toThrow(BadRequestError);
+    });
   });
 
   describe('deactivate', () => {
     it('blocks deactivation when active users belong to the department', async () => {
       mockRepository.findById.mockResolvedValue({ id: 'dept-1', name: 'Engineering', code: 'ENG' });
       mockRepository.countActiveUsers.mockResolvedValue(3);
+      mockRepository.countActiveSubDepartments.mockResolvedValue(0);
+      mockRepository.countActiveOwnedProjects.mockResolvedValue(0);
 
       await expect(service.deactivate('dept-1')).rejects.toThrow(BadRequestError);
       expect(mockRepository.update).not.toHaveBeenCalled();
     });
 
-    it('deactivates department when no active users belong to it', async () => {
+    it('blocks deactivation when active sub-departments exist', async () => {
+      mockRepository.findById.mockResolvedValue({ id: 'dept-1', name: 'Platform', code: 'PLAT' });
+      mockRepository.countActiveUsers.mockResolvedValue(0);
+      mockRepository.countActiveSubDepartments.mockResolvedValue(2);
+      mockRepository.countActiveOwnedProjects.mockResolvedValue(0);
+
+      await expect(service.deactivate('dept-1')).rejects.toThrow(BadRequestError);
+      expect(mockRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('blocks deactivation when active owned projects exist', async () => {
       mockRepository.findById.mockResolvedValue({ id: 'dept-1', name: 'Engineering', code: 'ENG' });
       mockRepository.countActiveUsers.mockResolvedValue(0);
+      mockRepository.countActiveSubDepartments.mockResolvedValue(0);
+      mockRepository.countActiveOwnedProjects.mockResolvedValue(1);
+
+      await expect(service.deactivate('dept-1')).rejects.toThrow(BadRequestError);
+      expect(mockRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('deactivates department when no active users, sub-departments, or owned projects exist', async () => {
+      mockRepository.findById.mockResolvedValue({ id: 'dept-1', name: 'Engineering', code: 'ENG' });
+      mockRepository.countActiveUsers.mockResolvedValue(0);
+      mockRepository.countActiveSubDepartments.mockResolvedValue(0);
+      mockRepository.countActiveOwnedProjects.mockResolvedValue(0);
       mockRepository.update.mockResolvedValue({ id: 'dept-1', isActive: false });
 
       const result = await service.deactivate('dept-1');
-      expect(result).toEqual({ id: 'dept-1', isActive: false });
+      expect(result).toEqual({ id: 'dept-1', isActive: false, budget: null });
       expect(mockRepository.update).toHaveBeenCalledWith('dept-1', { isActive: false });
     });
   });

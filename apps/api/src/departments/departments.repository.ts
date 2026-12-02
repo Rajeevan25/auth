@@ -1,22 +1,36 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, ProjectStatus } from '@prisma/client';
 import { ORG_MEMBER_SELECT } from '../common/utils/org-member-filter';
 import { PrismaService } from '../prisma/prisma.service';
 
-const DEPARTMENT_SELECT = {
+export const DEPARTMENT_SELECT = {
   id: true,
   name: true,
   code: true,
   description: true,
   headId: true,
+  parentDepartmentId: true,
+  budget: true,
+  budgetCurrency: true,
+  branchLocation: true,
+  costCenter: true,
+  objectivesSummary: true,
   isActive: true,
   createdAt: true,
   updatedAt: true,
   head: {
     select: { id: true, name: true, email: true, role: true },
   },
+  parentDepartment: {
+    select: { id: true, name: true, code: true },
+  },
   _count: {
-    select: { users: true },
+    select: {
+      users: true,
+      ownedProjects: true,
+      subDepartments: true,
+      objectives: true,
+    },
   },
 } as const;
 
@@ -33,6 +47,8 @@ export class DepartmentsRepository {
       where.OR = [
         { name: { contains: filters.search, mode: 'insensitive' } },
         { code: { contains: filters.search, mode: 'insensitive' } },
+        { costCenter: { contains: filters.search, mode: 'insensitive' } },
+        { branchLocation: { contains: filters.search, mode: 'insensitive' } },
       ];
     }
 
@@ -43,17 +59,71 @@ export class DepartmentsRepository {
     });
   }
 
+  async findAllForTree() {
+    return this.prisma.department.findMany({
+      select: {
+        id: true,
+        name: true,
+        code: true,
+        description: true,
+        parentDepartmentId: true,
+        headId: true,
+        budget: true,
+        budgetCurrency: true,
+        branchLocation: true,
+        costCenter: true,
+        isActive: true,
+        createdAt: true,
+        head: {
+          select: { id: true, name: true, email: true, role: true },
+        },
+        _count: {
+          select: {
+            users: true,
+            ownedProjects: true,
+            subDepartments: true,
+            objectives: true,
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+
   async findById(id: string) {
     return this.prisma.department.findUnique({
       where: { id },
       select: {
         ...DEPARTMENT_SELECT,
+        subDepartments: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            isActive: true,
+            head: {
+              select: { id: true, name: true, email: true },
+            },
+            _count: {
+              select: { users: true, ownedProjects: true },
+            },
+          },
+          orderBy: { name: 'asc' },
+        },
         users: {
           select: ORG_MEMBER_SELECT,
           orderBy: { name: 'asc' },
         },
       },
     });
+  }
+
+  async findParentId(id: string): Promise<string | null> {
+    const row = await this.prisma.department.findUnique({
+      where: { id },
+      select: { parentDepartmentId: true },
+    });
+    return row?.parentDepartmentId ?? null;
   }
 
   async findConflict(name?: string, code?: string, excludeId?: string) {
@@ -76,6 +146,12 @@ export class DepartmentsRepository {
     code: string;
     description?: string | null;
     headId?: string | null;
+    parentDepartmentId?: string | null;
+    budget?: number | null;
+    budgetCurrency?: string;
+    branchLocation?: string | null;
+    costCenter?: string | null;
+    objectivesSummary?: string | null;
   }) {
     return this.prisma.department.create({
       data,
@@ -90,6 +166,12 @@ export class DepartmentsRepository {
       code?: string;
       description?: string | null;
       headId?: string | null;
+      parentDepartmentId?: string | null;
+      budget?: number | null;
+      budgetCurrency?: string;
+      branchLocation?: string | null;
+      costCenter?: string | null;
+      objectivesSummary?: string | null;
       isActive?: boolean;
     },
   ) {
@@ -103,6 +185,28 @@ export class DepartmentsRepository {
   async countActiveUsers(departmentId: string): Promise<number> {
     return this.prisma.user.count({
       where: { departmentId, isActive: true },
+    });
+  }
+
+  async countActiveSubDepartments(departmentId: string): Promise<number> {
+    return this.prisma.department.count({
+      where: { parentDepartmentId: departmentId, isActive: true },
+    });
+  }
+
+  async countActiveOwnedProjects(departmentId: string): Promise<number> {
+    return this.prisma.project.count({
+      where: {
+        owningDepartmentId: departmentId,
+        status: {
+          notIn: [
+            ProjectStatus.COMPLETED,
+            ProjectStatus.ARCHIVED,
+            ProjectStatus.CANCELLED,
+            ProjectStatus.REJECTED,
+          ],
+        },
+      },
     });
   }
 }

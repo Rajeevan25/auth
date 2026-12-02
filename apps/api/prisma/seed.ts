@@ -1,16 +1,121 @@
-import { PrismaClient, UserRole, EmploymentType, AccrualType } from '@prisma/client';
+import {
+  AccrualType,
+  DepartmentObjectiveStatus,
+  DepartmentRequestStatus,
+  DepartmentRequestType,
+  EmploymentType,
+  MilestoneStatus,
+  PrismaClient,
+  ProjectStatus,
+  RagStatus,
+  TaskDependencyType,
+  TaskParticipantRole,
+  TaskStatus,
+  TeamStatus,
+  UserRole,
+  WorkflowScope,
+  WorkPriority,
+} from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { DEFAULT_TASK_WORKFLOW_TRANSITIONS } from '../src/work-access/workflow-engine.service';
 
 const prisma = new PrismaClient();
 
 const SALT_ROUNDS = 12;
 
-const SEED_DEPARTMENTS = [
-  { name: 'Platform', code: 'PLAT', description: 'Platform & Infrastructure' },
-  { name: 'Administration', code: 'ADMIN', description: 'General Administration' },
-  { name: 'Human Resources', code: 'HR', description: 'People Operations & Talent' },
-  { name: 'Finance', code: 'FIN', description: 'Finance & Payroll' },
-  { name: 'Engineering', code: 'ENG', description: 'Software Engineering' },
+const SEED_DEPARTMENTS: Array<{
+  name: string;
+  code: string;
+  description: string;
+  budget: number;
+  budgetCurrency: string;
+  branchLocation: string;
+  costCenter: string;
+  objectivesSummary: string;
+  parentCode?: string;
+}> = [
+  {
+    name: 'Platform',
+    code: 'PLAT',
+    description: 'Platform & Infrastructure',
+    budget: 5000000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 4',
+    costCenter: 'CC-PLAT-010',
+    objectivesSummary: 'Maintain 99.95% platform uptime and shared engineering foundations.',
+  },
+  {
+    name: 'Administration',
+    code: 'ADMIN',
+    description: 'General Administration',
+    budget: 2200000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 1',
+    costCenter: 'CC-ADMIN-020',
+    objectivesSummary: 'Ensure workplace governance, compliance, and facility operations.',
+  },
+  {
+    name: 'Human Resources',
+    code: 'HR',
+    description: 'People Operations & Talent',
+    budget: 2800000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 2',
+    costCenter: 'CC-HR-030',
+    objectivesSummary: 'Streamline hiring, onboarding automation, and employee engagement.',
+  },
+  {
+    name: 'Finance',
+    code: 'FIN',
+    description: 'Finance & Payroll',
+    budget: 3000000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 2',
+    costCenter: 'CC-FIN-040',
+    objectivesSummary: 'Deliver accurate statutory payroll, budgeting, and financial controls.',
+  },
+  {
+    name: 'Engineering',
+    code: 'ENG',
+    description: 'Software Engineering',
+    budget: 6500000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 4',
+    costCenter: 'CC-ENG-050',
+    objectivesSummary: 'Ship core enterprise product modules with high reliability and velocity.',
+    parentCode: 'PLAT',
+  },
+  {
+    name: 'Information Technology',
+    code: 'IT',
+    description: 'Enterprise IT, Security & Cloud Operations',
+    budget: 4500000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 3',
+    costCenter: 'CC-IT-100',
+    objectivesSummary: 'Enforce zero-trust security, endpoint readiness, and cloud resilience.',
+    parentCode: 'PLAT',
+  },
+  {
+    name: 'Marketing',
+    code: 'MKT',
+    description: 'Brand, Digital Growth & Demand Generation',
+    budget: 3200000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'HQ - Floor 2',
+    costCenter: 'CC-MKT-200',
+    objectivesSummary: 'Expand qualified pipeline and brand visibility across digital channels.',
+  },
+  {
+    name: 'Operations',
+    code: 'OPS',
+    description: 'Business Operations & Service Delivery',
+    budget: 3800000,
+    budgetCurrency: 'LKR',
+    branchLocation: 'Operations Hub',
+    costCenter: 'CC-OPS-300',
+    objectivesSummary: 'Optimize cross-functional delivery SLAs and operational readiness.',
+  },
 ];
 
 const SEED_DESIGNATIONS = [
@@ -156,10 +261,43 @@ async function main() {
   for (const dept of SEED_DEPARTMENTS) {
     const record = await prisma.department.upsert({
       where: { code: dept.code },
-      update: { name: dept.name, description: dept.description, isActive: true },
-      create: dept,
+      update: {
+        name: dept.name,
+        description: dept.description,
+        budget: dept.budget,
+        budgetCurrency: dept.budgetCurrency,
+        branchLocation: dept.branchLocation,
+        costCenter: dept.costCenter,
+        objectivesSummary: dept.objectivesSummary,
+        isActive: true,
+      },
+      create: {
+        name: dept.name,
+        code: dept.code,
+        description: dept.description,
+        budget: dept.budget,
+        budgetCurrency: dept.budgetCurrency,
+        branchLocation: dept.branchLocation,
+        costCenter: dept.costCenter,
+        objectivesSummary: dept.objectivesSummary,
+        isActive: true,
+      },
     });
     departmentByCode.set(dept.code, record.id);
+  }
+
+  // Link parent departments after all departments exist
+  for (const dept of SEED_DEPARTMENTS) {
+    if (dept.parentCode) {
+      const deptId = departmentByCode.get(dept.code);
+      const parentId = departmentByCode.get(dept.parentCode);
+      if (deptId && parentId) {
+        await prisma.department.update({
+          where: { id: deptId },
+          data: { parentDepartmentId: parentId },
+        });
+      }
+    }
   }
 
   console.log('[Seed] Seeding designations...');
@@ -252,6 +390,9 @@ async function main() {
     { code: 'HR', email: 'hr.manager@hrm.dev' },
     { code: 'FIN', email: 'finance.manager@hrm.dev' },
     { code: 'ENG', email: 'manager@hrm.dev' },
+    { code: 'IT', email: 'superadmin@hrm.dev' },
+    { code: 'MKT', email: 'hr.manager@hrm.dev' },
+    { code: 'OPS', email: 'admin@hrm.dev' },
   ];
 
   for (const head of departmentHeads) {
@@ -677,7 +818,1011 @@ async function main() {
     }
   }
 
-  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, and payroll config seeded.');
+  console.log('\n[Seed] Seeding Organizational Work Management...');
+
+  const superAdminId = userIdByEmail.get('superadmin@hrm.dev')!;
+  const adminId = userIdByEmail.get('admin@hrm.dev')!;
+  const hrManagerId = userIdByEmail.get('hr.manager@hrm.dev')!;
+  const financeManagerId = userIdByEmail.get('finance.manager@hrm.dev')!;
+  const managerId = userIdByEmail.get('manager@hrm.dev')!;
+  const teamLeadId = userIdByEmail.get('teamlead@hrm.dev')!;
+  const seniorId = userIdByEmail.get('senior@hrm.dev')!;
+  const juniorId = userIdByEmail.get('junior@hrm.dev')!;
+  const associateId = userIdByEmail.get('associate@hrm.dev')!;
+  const traineeId = userIdByEmail.get('trainee@hrm.dev')!;
+
+  // 1. Department Objectives (2 each for ENG, IT, HR, FIN, MKT, OPS)
+  const deptObjectivesSeed: Array<{
+    deptCode: string;
+    title: string;
+    description: string;
+    status: DepartmentObjectiveStatus;
+    progressPercent: number;
+    ownerId: string;
+  }> = [
+    {
+      deptCode: 'ENG',
+      title: 'Deliver Enterprise Work Management v1',
+      description: 'Roll out department, project, team, and task management modules.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 65,
+      ownerId: managerId,
+    },
+    {
+      deptCode: 'ENG',
+      title: 'Reduce Critical Production Defect Rate',
+      description: 'Achieve <1% post-release regression rate across core services.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 80,
+      ownerId: teamLeadId,
+    },
+    {
+      deptCode: 'IT',
+      title: 'Zero-Trust Access Hardening',
+      description: 'Roll out SSO enforcement and service-to-service mTLS.',
+      status: DepartmentObjectiveStatus.AT_RISK,
+      progressPercent: 40,
+      ownerId: superAdminId,
+    },
+    {
+      deptCode: 'IT',
+      title: 'Automated Endpoint Compliance',
+      description: 'Ensure 100% laptop encryption and automated patching across HQ.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 75,
+      ownerId: superAdminId,
+    },
+    {
+      deptCode: 'HR',
+      title: 'Digital Onboarding Workflow',
+      description: 'Automate Day-1 provisioning and induction checklists.',
+      status: DepartmentObjectiveStatus.COMPLETED,
+      progressPercent: 100,
+      ownerId: hrManagerId,
+    },
+    {
+      deptCode: 'HR',
+      title: 'Quarterly Performance Review Readiness',
+      description: 'Align department KPIs and team velocity benchmarks.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 55,
+      ownerId: hrManagerId,
+    },
+    {
+      deptCode: 'FIN',
+      title: 'Project Budget Variance Tracking',
+      description: 'Monitor department and project burn rates within 5% variance.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 70,
+      ownerId: financeManagerId,
+    },
+    {
+      deptCode: 'FIN',
+      title: 'Monthly Statutory Payroll SLA',
+      description: 'Close payroll reconciliation by the 25th of every month.',
+      status: DepartmentObjectiveStatus.COMPLETED,
+      progressPercent: 100,
+      ownerId: financeManagerId,
+    },
+    {
+      deptCode: 'MKT',
+      title: 'Q4 Enterprise Lead Generation',
+      description: 'Generate 400 qualified enterprise leads via targeted campaigns.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 45,
+      ownerId: hrManagerId,
+    },
+    {
+      deptCode: 'MKT',
+      title: 'Product Launch Collateral Refresh',
+      description: 'Publish case studies and interactive product tour assets.',
+      status: DepartmentObjectiveStatus.NOT_STARTED,
+      progressPercent: 10,
+      ownerId: hrManagerId,
+    },
+    {
+      deptCode: 'OPS',
+      title: 'Cross-Department Delivery Playbook',
+      description: 'Standardize handoffs between Engineering, IT, and Operations.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 60,
+      ownerId: adminId,
+    },
+    {
+      deptCode: 'OPS',
+      title: 'Incident Escalation SLA < 30m',
+      description: 'Maintain sub-30-minute triage across operational queues.',
+      status: DepartmentObjectiveStatus.ON_TRACK,
+      progressPercent: 85,
+      ownerId: adminId,
+    },
+  ];
+
+  for (const obj of deptObjectivesSeed) {
+    const departmentId = departmentByCode.get(obj.deptCode);
+    if (!departmentId) continue;
+    const existing = await prisma.departmentObjective.findFirst({
+      where: { departmentId, title: obj.title },
+    });
+    if (!existing) {
+      await prisma.departmentObjective.create({
+        data: {
+          departmentId,
+          title: obj.title,
+          description: obj.description,
+          status: obj.status,
+          progressPercent: obj.progressPercent,
+          targetDate: new Date('2026-12-31T00:00:00.000Z'),
+          ownerId: obj.ownerId,
+        },
+      });
+    }
+  }
+
+  // 2. Global Default Workflow Transition Rules
+  for (const rule of DEFAULT_TASK_WORKFLOW_TRANSITIONS) {
+    await prisma.workflowTransitionRule.upsert({
+      where: {
+        scope_scopeId_fromStatus_toStatus: {
+          scope: WorkflowScope.GLOBAL,
+          scopeId: 'GLOBAL',
+          fromStatus: rule.fromStatus,
+          toStatus: rule.toStatus,
+        },
+      },
+      update: {
+        allowedActors: rule.allowedActors,
+        requiresComment: rule.requiresComment,
+        requiresReviewer: rule.requiresReviewer,
+        isActive: true,
+      },
+      create: {
+        scope: WorkflowScope.GLOBAL,
+        scopeId: 'GLOBAL',
+        fromStatus: rule.fromStatus,
+        toStatus: rule.toStatus,
+        allowedActors: rule.allowedActors,
+        requiresComment: rule.requiresComment,
+        requiresReviewer: rule.requiresReviewer,
+        isActive: true,
+      },
+    });
+  }
+
+  // 3. Sample Projects
+  const engDeptId = departmentByCode.get('ENG')!;
+  const itDeptId = departmentByCode.get('IT')!;
+  const hrDeptId = departmentByCode.get('HR')!;
+  const finDeptId = departmentByCode.get('FIN')!;
+  const mktDeptId = departmentByCode.get('MKT')!;
+  const opsDeptId = departmentByCode.get('OPS')!;
+
+  const erpProject = await prisma.project.upsert({
+    where: { code: 'ERP-2026' },
+    update: {
+      name: 'Enterprise Work Platform Rollout',
+      description:
+        'Organization-wide work management platform connecting departments, projects, teams, and task execution.',
+      owningDepartmentId: engDeptId,
+      projectManagerId: managerId,
+      sponsorId: superAdminId,
+      approvedById: managerId,
+      approvedAt: new Date('2026-09-15T10:00:00.000Z'),
+      startDate: new Date('2026-09-20T00:00:00.000Z'),
+      targetDate: new Date('2026-12-30T00:00:00.000Z'),
+      priority: WorkPriority.HIGH,
+      status: ProjectStatus.IN_PROGRESS,
+      budget: 2500000,
+      spentBudget: 820000,
+      isActive: true,
+      isBillableDefault: true,
+    },
+    create: {
+      code: 'ERP-2026',
+      name: 'Enterprise Work Platform Rollout',
+      description:
+        'Organization-wide work management platform connecting departments, projects, teams, and task execution.',
+      clientName: 'Internal Enterprise',
+      owningDepartmentId: engDeptId,
+      projectManagerId: managerId,
+      sponsorId: superAdminId,
+      approvedById: managerId,
+      approvedAt: new Date('2026-09-15T10:00:00.000Z'),
+      startDate: new Date('2026-09-20T00:00:00.000Z'),
+      targetDate: new Date('2026-12-30T00:00:00.000Z'),
+      priority: WorkPriority.HIGH,
+      status: ProjectStatus.IN_PROGRESS,
+      budget: 2500000,
+      spentBudget: 820000,
+      isActive: true,
+      isBillableDefault: true,
+    },
+  });
+
+  const itSecProject = await prisma.project.upsert({
+    where: { code: 'IT-SEC-01' },
+    update: {
+      name: 'Zero-Trust Infrastructure Upgrade',
+      description: 'Upgrade identity perimeter, VPNless access, and secret rotation.',
+      owningDepartmentId: itDeptId,
+      projectManagerId: managerId,
+      sponsorId: superAdminId,
+      startDate: new Date('2026-12-10T00:00:00.000Z'),
+      targetDate: new Date('2027-03-31T00:00:00.000Z'),
+      priority: WorkPriority.CRITICAL,
+      status: ProjectStatus.PENDING_APPROVAL,
+      budget: 1800000,
+      spentBudget: 0,
+      isActive: true,
+      isBillableDefault: false,
+    },
+    create: {
+      code: 'IT-SEC-01',
+      name: 'Zero-Trust Infrastructure Upgrade',
+      description: 'Upgrade identity perimeter, VPNless access, and secret rotation.',
+      clientName: 'Internal IT Security',
+      owningDepartmentId: itDeptId,
+      projectManagerId: managerId,
+      sponsorId: superAdminId,
+      startDate: new Date('2026-12-10T00:00:00.000Z'),
+      targetDate: new Date('2027-03-31T00:00:00.000Z'),
+      priority: WorkPriority.CRITICAL,
+      status: ProjectStatus.PENDING_APPROVAL,
+      budget: 1800000,
+      spentBudget: 0,
+      isActive: true,
+      isBillableDefault: false,
+    },
+  });
+
+  const mktProject = await prisma.project.upsert({
+    where: { code: 'MKT-Q4' },
+    update: {
+      name: 'Q4 Digital Growth Campaign',
+      description: 'Multi-channel demand generation and product launch campaign.',
+      owningDepartmentId: mktDeptId,
+      projectManagerId: teamLeadId,
+      sponsorId: adminId,
+      startDate: new Date('2026-12-01T00:00:00.000Z'),
+      targetDate: new Date('2027-01-31T00:00:00.000Z'),
+      priority: WorkPriority.MEDIUM,
+      status: ProjectStatus.PLANNING,
+      budget: 950000,
+      spentBudget: 50000,
+      isActive: true,
+      isBillableDefault: false,
+    },
+    create: {
+      code: 'MKT-Q4',
+      name: 'Q4 Digital Growth Campaign',
+      description: 'Multi-channel demand generation and product launch campaign.',
+      clientName: 'Growth & Marketing',
+      owningDepartmentId: mktDeptId,
+      projectManagerId: teamLeadId,
+      sponsorId: adminId,
+      startDate: new Date('2026-12-01T00:00:00.000Z'),
+      targetDate: new Date('2027-01-31T00:00:00.000Z'),
+      priority: WorkPriority.MEDIUM,
+      status: ProjectStatus.PLANNING,
+      budget: 950000,
+      spentBudget: 50000,
+      isActive: true,
+      isBillableDefault: false,
+    },
+  });
+
+  const hrProject = await prisma.project.upsert({
+    where: { code: 'HR-ONB-26' },
+    update: {
+      name: 'Employee Onboarding Automation',
+      description: 'Automated Day-1 employee provisioning, checklists, and policy sign-off.',
+      owningDepartmentId: hrDeptId,
+      projectManagerId: hrManagerId,
+      sponsorId: adminId,
+      approvedById: adminId,
+      approvedAt: new Date('2026-06-05T09:00:00.000Z'),
+      startDate: new Date('2026-06-10T00:00:00.000Z'),
+      targetDate: new Date('2026-10-15T00:00:00.000Z'),
+      actualCompletionDate: new Date('2026-10-12T00:00:00.000Z'),
+      priority: WorkPriority.MEDIUM,
+      status: ProjectStatus.COMPLETED,
+      budget: 600000,
+      spentBudget: 575000,
+      isActive: true,
+      isBillableDefault: false,
+    },
+    create: {
+      code: 'HR-ONB-26',
+      name: 'Employee Onboarding Automation',
+      description: 'Automated Day-1 employee provisioning, checklists, and policy sign-off.',
+      clientName: 'People Operations',
+      owningDepartmentId: hrDeptId,
+      projectManagerId: hrManagerId,
+      sponsorId: adminId,
+      approvedById: adminId,
+      approvedAt: new Date('2026-06-05T09:00:00.000Z'),
+      startDate: new Date('2026-06-10T00:00:00.000Z'),
+      targetDate: new Date('2026-10-15T00:00:00.000Z'),
+      actualCompletionDate: new Date('2026-10-12T00:00:00.000Z'),
+      priority: WorkPriority.MEDIUM,
+      status: ProjectStatus.COMPLETED,
+      budget: 600000,
+      spentBudget: 575000,
+      isActive: true,
+      isBillableDefault: false,
+    },
+  });
+
+  // Participating Departments
+  const participatingLinks = [
+    { projectId: erpProject.id, departmentId: itDeptId, role: 'INFRASTRUCTURE' },
+    { projectId: erpProject.id, departmentId: opsDeptId, role: 'ROLLOUT_SUPPORT' },
+    { projectId: itSecProject.id, departmentId: engDeptId, role: 'CONTRIBUTING' },
+    { projectId: mktProject.id, departmentId: finDeptId, role: 'BUDGET_CONTROL' },
+    { projectId: hrProject.id, departmentId: itDeptId, role: 'IT_PROVISIONING' },
+  ];
+  for (const link of participatingLinks) {
+    await prisma.projectDepartment.upsert({
+      where: {
+        projectId_departmentId: {
+          projectId: link.projectId,
+          departmentId: link.departmentId,
+        },
+      },
+      update: { role: link.role },
+      create: link,
+    });
+  }
+
+  // Department Requests
+  const deptRequestsSeed = [
+    {
+      departmentId: engDeptId,
+      projectId: erpProject.id,
+      requestedById: teamLeadId,
+      type: DepartmentRequestType.BUDGET_CHANGE,
+      title: 'Additional QA Automation Tooling Budget',
+      description: 'Requesting LKR 250,000 for automated end-to-end test runners.',
+      requestedAmount: 250000,
+      status: DepartmentRequestStatus.PENDING,
+    },
+    {
+      departmentId: itDeptId,
+      projectId: itSecProject.id,
+      requestedById: managerId,
+      type: DepartmentRequestType.CROSS_DEPT_SUPPORT,
+      title: 'Zero-Trust Security Review Sign-off',
+      description: 'Cross-department support from Engineering for SSO migration testing.',
+      requestedAmount: null,
+      status: DepartmentRequestStatus.APPROVED,
+      reviewerId: superAdminId,
+      reviewComment: 'Approved for Q1 rollout window.',
+      reviewedAt: new Date('2026-11-28T10:00:00.000Z'),
+    },
+  ];
+  for (const reqSeed of deptRequestsSeed) {
+    const existing = await prisma.departmentRequest.findFirst({
+      where: { departmentId: reqSeed.departmentId, title: reqSeed.title },
+    });
+    if (!existing) {
+      await prisma.departmentRequest.create({ data: reqSeed });
+    }
+  }
+
+  // Milestones
+  const milestonesSeed = [
+    {
+      projectId: erpProject.id,
+      title: 'Domain Schema & Policy Foundation',
+      description: 'Finalize database models, RBAC policies, and workflow engine.',
+      dueDate: new Date('2026-10-15T00:00:00.000Z'),
+      completedAt: new Date('2026-10-14T16:00:00.000Z'),
+      status: MilestoneStatus.COMPLETED,
+      ownerId: teamLeadId,
+      orderIndex: 1,
+    },
+    {
+      projectId: erpProject.id,
+      title: 'Department & Project Governance APIs',
+      description: 'Complete lifecycle approval, budget tracking, and document management.',
+      dueDate: new Date('2026-12-12T00:00:00.000Z'),
+      status: MilestoneStatus.IN_PROGRESS,
+      ownerId: managerId,
+      orderIndex: 2,
+    },
+    {
+      projectId: erpProject.id,
+      title: 'Employee Workspace & UAT Sign-off',
+      description: 'Full organization rollout and user acceptance sign-off.',
+      dueDate: new Date('2026-12-28T00:00:00.000Z'),
+      status: MilestoneStatus.PENDING,
+      ownerId: seniorId,
+      orderIndex: 3,
+    },
+    {
+      projectId: hrProject.id,
+      title: 'Automated Provisioning Live',
+      description: 'All new hires provisioned automatically on Day 1.',
+      dueDate: new Date('2026-10-10T00:00:00.000Z'),
+      completedAt: new Date('2026-10-10T12:00:00.000Z'),
+      status: MilestoneStatus.COMPLETED,
+      ownerId: hrManagerId,
+      orderIndex: 1,
+    },
+  ];
+  for (const ms of milestonesSeed) {
+    const existing = await prisma.projectMilestone.findFirst({
+      where: { projectId: ms.projectId, title: ms.title },
+    });
+    if (!existing) {
+      await prisma.projectMilestone.create({ data: ms });
+    }
+  }
+
+  // Project Audit Logs
+  const projectAuditSeed = [
+    {
+      projectId: erpProject.id,
+      actorId: managerId,
+      action: 'PROJECT_CREATED',
+      fromStatus: null,
+      toStatus: ProjectStatus.DRAFT,
+      reason: 'Initial project charter drafted',
+    },
+    {
+      projectId: erpProject.id,
+      actorId: managerId,
+      action: 'STATUS_CHANGED',
+      fromStatus: ProjectStatus.PENDING_APPROVAL,
+      toStatus: ProjectStatus.ACTIVE,
+      reason: 'Approved by Engineering Department Head',
+    },
+    {
+      projectId: itSecProject.id,
+      actorId: managerId,
+      action: 'STATUS_CHANGED',
+      fromStatus: ProjectStatus.DRAFT,
+      toStatus: ProjectStatus.PLANNING,
+      reason: 'Security scope and milestones defined',
+    },
+    {
+      projectId: itSecProject.id,
+      actorId: managerId,
+      action: 'SUBMITTED_FOR_APPROVAL',
+      fromStatus: ProjectStatus.PLANNING,
+      toStatus: ProjectStatus.PENDING_APPROVAL,
+      reason: 'Submitted to IT Department Head and Sponsor for approval',
+    },
+    {
+      projectId: hrProject.id,
+      actorId: hrManagerId,
+      action: 'PROJECT_COMPLETED',
+      fromStatus: ProjectStatus.TESTING_REVIEW,
+      toStatus: ProjectStatus.COMPLETED,
+      reason: 'All onboarding automation milestones verified in production',
+    },
+  ];
+  for (const log of projectAuditSeed) {
+    const existing = await prisma.projectAuditLog.findFirst({
+      where: {
+        projectId: log.projectId,
+        action: log.action,
+        toStatus: log.toStatus,
+      },
+    });
+    if (!existing) {
+      await prisma.projectAuditLog.create({ data: log });
+    }
+  }
+
+  // 4. Project Teams & Members
+  const coreApiTeam = await prisma.projectTeam.upsert({
+    where: { projectId_code: { projectId: erpProject.id, code: 'CORE-API' } },
+    update: {
+      name: 'Core API & Workflow Team',
+      description: 'Backend APIs, Prisma data layer, and workflow enforcement.',
+      headId: teamLeadId,
+      status: TeamStatus.ACTIVE,
+      objectives: 'Deliver secure, well-tested REST endpoints and RBAC policies.',
+      weeklyCapacityHours: 120,
+    },
+    create: {
+      projectId: erpProject.id,
+      name: 'Core API & Workflow Team',
+      code: 'CORE-API',
+      description: 'Backend APIs, Prisma data layer, and workflow enforcement.',
+      headId: teamLeadId,
+      status: TeamStatus.ACTIVE,
+      objectives: 'Deliver secure, well-tested REST endpoints and RBAC policies.',
+      weeklyCapacityHours: 120,
+    },
+  });
+
+  const webUiTeam = await prisma.projectTeam.upsert({
+    where: { projectId_code: { projectId: erpProject.id, code: 'WEB-UI' } },
+    update: {
+      name: 'Web Workspace UI Team',
+      description: 'React dashboards, Kanban boards, and employee workspace.',
+      headId: seniorId,
+      status: TeamStatus.ACTIVE,
+      objectives: 'Ship responsive, accessible interfaces across all work views.',
+      weeklyCapacityHours: 100,
+    },
+    create: {
+      projectId: erpProject.id,
+      name: 'Web Workspace UI Team',
+      code: 'WEB-UI',
+      description: 'React dashboards, Kanban boards, and employee workspace.',
+      headId: seniorId,
+      status: TeamStatus.ACTIVE,
+      objectives: 'Ship responsive, accessible interfaces across all work views.',
+      weeklyCapacityHours: 100,
+    },
+  });
+
+  const growthTeam = await prisma.projectTeam.upsert({
+    where: { projectId_code: { projectId: mktProject.id, code: 'GROWTH-OPS' } },
+    update: {
+      name: 'Growth Operations Team',
+      description: 'Campaign execution, analytics, and launch assets.',
+      headId: teamLeadId,
+      status: TeamStatus.ACTIVE,
+      objectives: 'Prepare Q4 campaign landing pages and attribution tracking.',
+      weeklyCapacityHours: 60,
+    },
+    create: {
+      projectId: mktProject.id,
+      name: 'Growth Operations Team',
+      code: 'GROWTH-OPS',
+      description: 'Campaign execution, analytics, and launch assets.',
+      headId: teamLeadId,
+      status: TeamStatus.ACTIVE,
+      objectives: 'Prepare Q4 campaign landing pages and attribution tracking.',
+      weeklyCapacityHours: 60,
+    },
+  });
+
+  const teamMembersSeed = [
+    { teamId: coreApiTeam.id, projectId: erpProject.id, userId: teamLeadId, roleInTeam: 'TEAM_HEAD', allocationPercent: 60, weeklyCapacityHours: 24 },
+    { teamId: coreApiTeam.id, projectId: erpProject.id, userId: seniorId, roleInTeam: 'BACKEND_LEAD', allocationPercent: 50, weeklyCapacityHours: 20 },
+    { teamId: coreApiTeam.id, projectId: erpProject.id, userId: juniorId, roleInTeam: 'ENGINEER', allocationPercent: 80, weeklyCapacityHours: 32 },
+    { teamId: webUiTeam.id, projectId: erpProject.id, userId: seniorId, roleInTeam: 'TEAM_HEAD', allocationPercent: 50, weeklyCapacityHours: 20 },
+    { teamId: webUiTeam.id, projectId: erpProject.id, userId: associateId, roleInTeam: 'FRONTEND_DEV', allocationPercent: 100, weeklyCapacityHours: 40 },
+    { teamId: webUiTeam.id, projectId: erpProject.id, userId: traineeId, roleInTeam: 'TRAINEE_DEV', allocationPercent: 75, weeklyCapacityHours: 30 },
+    { teamId: growthTeam.id, projectId: mktProject.id, userId: teamLeadId, roleInTeam: 'TEAM_HEAD', allocationPercent: 25, weeklyCapacityHours: 10 },
+    { teamId: growthTeam.id, projectId: mktProject.id, userId: associateId, roleInTeam: 'CONTENT_SUPPORT', allocationPercent: 20, weeklyCapacityHours: 8 },
+  ];
+
+  for (const tm of teamMembersSeed) {
+    await prisma.projectTeamMember.upsert({
+      where: { teamId_userId: { teamId: tm.teamId, userId: tm.userId } },
+      update: {
+        roleInTeam: tm.roleInTeam,
+        allocationPercent: tm.allocationPercent,
+        weeklyCapacityHours: tm.weeklyCapacityHours,
+        isActive: true,
+      },
+      create: {
+        teamId: tm.teamId,
+        userId: tm.userId,
+        roleInTeam: tm.roleInTeam,
+        allocationPercent: tm.allocationPercent,
+        weeklyCapacityHours: tm.weeklyCapacityHours,
+        isActive: true,
+      },
+    });
+
+    await prisma.projectMember.upsert({
+      where: { projectId_userId: { projectId: tm.projectId, userId: tm.userId } },
+      update: { role: tm.roleInTeam },
+      create: { projectId: tm.projectId, userId: tm.userId, role: tm.roleInTeam },
+    });
+  }
+
+  // Labels
+  const labelsSeed = [
+    { projectId: erpProject.id, name: 'Backend', color: '#2563eb' },
+    { projectId: erpProject.id, name: 'Frontend', color: '#8b5cf6' },
+    { projectId: erpProject.id, name: 'Security', color: '#dc2626' },
+    { projectId: erpProject.id, name: 'UX Polish', color: '#10b981' },
+  ];
+  const labelMap = new Map<string, string>();
+  for (const lbl of labelsSeed) {
+    let existing = await prisma.workLabel.findFirst({
+      where: { projectId: lbl.projectId, name: lbl.name },
+    });
+    if (!existing) {
+      existing = await prisma.workLabel.create({ data: lbl });
+    }
+    labelMap.set(lbl.name, existing.id);
+  }
+
+  // 5. Tasks & Subtasks
+  const erpTasksSeed = [
+    {
+      taskCode: 'ERP-101',
+      name: 'Implement Project Lifecycle Approval API',
+      description: 'Enforce Draft -> Planning -> Approval -> Active state transitions and audit records.',
+      teamId: coreApiTeam.id,
+      assigneeId: seniorId,
+      reporterId: teamLeadId,
+      reviewerId: teamLeadId,
+      priority: WorkPriority.HIGH,
+      status: TaskStatus.COMPLETED,
+      startDate: new Date('2026-11-10T00:00:00.000Z'),
+      dueDate: new Date('2026-11-25T00:00:00.000Z'),
+      completedAt: new Date('2026-11-24T15:30:00.000Z'),
+      estimatedHours: 16,
+      actualHours: 14.5,
+      progressPercent: 100,
+    },
+    {
+      taskCode: 'ERP-102',
+      name: 'Build Team Workload & Capacity Aggregator',
+      description: 'Calculate per-member capacity vs assigned task hours and surface over-allocation.',
+      teamId: coreApiTeam.id,
+      assigneeId: juniorId,
+      reporterId: teamLeadId,
+      reviewerId: seniorId,
+      priority: WorkPriority.CRITICAL,
+      status: TaskStatus.IN_PROGRESS,
+      startDate: new Date('2026-11-26T00:00:00.000Z'),
+      dueDate: new Date('2026-12-06T00:00:00.000Z'),
+      estimatedHours: 20,
+      actualHours: 9.5,
+      progressPercent: 50,
+    },
+    {
+      taskCode: 'ERP-103',
+      name: 'Design Personal Workspace Dashboard',
+      description: 'Employee dashboard with My Tasks, My Subtasks, My Projects, and My Teams.',
+      teamId: webUiTeam.id,
+      assigneeId: associateId,
+      reporterId: seniorId,
+      reviewerId: seniorId,
+      priority: WorkPriority.HIGH,
+      status: TaskStatus.IN_REVIEW,
+      startDate: new Date('2026-11-22T00:00:00.000Z'),
+      dueDate: new Date('2026-12-03T00:00:00.000Z'),
+      estimatedHours: 14,
+      actualHours: 13,
+      progressPercent: 90,
+    },
+    {
+      taskCode: 'ERP-104',
+      name: 'Configure SSO Callback Redirect Rules',
+      description: 'Wait on IT perimeter certificate renewal before completing OAuth test run.',
+      teamId: coreApiTeam.id,
+      assigneeId: juniorId,
+      reporterId: managerId,
+      reviewerId: teamLeadId,
+      priority: WorkPriority.MEDIUM,
+      status: TaskStatus.BLOCKED,
+      blockedReason: 'Waiting on IT Security approval for IT-SEC-01 sandbox certificate.',
+      startDate: new Date('2026-11-28T00:00:00.000Z'),
+      dueDate: new Date('2026-12-01T00:00:00.000Z'),
+      estimatedHours: 8,
+      actualHours: 2,
+      progressPercent: 20,
+    },
+    {
+      taskCode: 'ERP-105',
+      name: 'Create Kanban Drag-and-Drop Column Cards',
+      description: 'Build accessible task cards with priority badges and due date indicators.',
+      teamId: webUiTeam.id,
+      assigneeId: traineeId,
+      reporterId: seniorId,
+      reviewerId: associateId,
+      priority: WorkPriority.MEDIUM,
+      status: TaskStatus.TO_DO,
+      startDate: new Date('2026-12-03T00:00:00.000Z'),
+      dueDate: new Date('2026-12-10T00:00:00.000Z'),
+      estimatedHours: 10,
+      actualHours: 0,
+      progressPercent: 0,
+    },
+    {
+      taskCode: 'ERP-106',
+      name: 'Export Department & Project CSV Reports',
+      description: 'Add printable summary and CSV export for Department Heads and PMs.',
+      teamId: webUiTeam.id,
+      assigneeId: associateId,
+      reporterId: managerId,
+      reviewerId: seniorId,
+      priority: WorkPriority.LOW,
+      status: TaskStatus.BACKLOG,
+      startDate: new Date('2026-12-12T00:00:00.000Z'),
+      dueDate: new Date('2026-12-20T00:00:00.000Z'),
+      estimatedHours: 6,
+      actualHours: 0,
+      progressPercent: 0,
+    },
+  ];
+
+  const taskByCode = new Map<string, string>();
+  for (const t of erpTasksSeed) {
+    const taskRecord = await prisma.projectTask.upsert({
+      where: { projectId_taskCode: { projectId: erpProject.id, taskCode: t.taskCode } },
+      update: {
+        name: t.name,
+        description: t.description,
+        teamId: t.teamId,
+        assigneeId: t.assigneeId,
+        reporterId: t.reporterId,
+        reviewerId: t.reviewerId,
+        priority: t.priority,
+        status: t.status,
+        blockedReason: t.blockedReason ?? null,
+        startDate: t.startDate,
+        dueDate: t.dueDate,
+        completedAt: t.completedAt ?? null,
+        estimatedHours: t.estimatedHours,
+        actualHours: t.actualHours,
+        progressPercent: t.progressPercent,
+        isBillable: true,
+        isActive: true,
+      },
+      create: {
+        projectId: erpProject.id,
+        taskCode: t.taskCode,
+        name: t.name,
+        description: t.description,
+        teamId: t.teamId,
+        assigneeId: t.assigneeId,
+        reporterId: t.reporterId,
+        reviewerId: t.reviewerId,
+        priority: t.priority,
+        status: t.status,
+        blockedReason: t.blockedReason ?? null,
+        startDate: t.startDate,
+        dueDate: t.dueDate,
+        completedAt: t.completedAt ?? null,
+        estimatedHours: t.estimatedHours,
+        actualHours: t.actualHours,
+        progressPercent: t.progressPercent,
+        isBillable: true,
+        isActive: true,
+      },
+    });
+    taskByCode.set(t.taskCode, taskRecord.id);
+  }
+
+  // Subtasks under ERP-102
+  const erp102Id = taskByCode.get('ERP-102')!;
+  const erp101Id = taskByCode.get('ERP-101')!;
+  const erp103Id = taskByCode.get('ERP-103')!;
+
+  const subtasksSeed = [
+    {
+      taskCode: 'ERP-102-A',
+      parentTaskId: erp102Id,
+      name: 'Query active allocation percentages across projects',
+      teamId: coreApiTeam.id,
+      assigneeId: juniorId,
+      reporterId: teamLeadId,
+      reviewerId: seniorId,
+      priority: WorkPriority.HIGH,
+      status: TaskStatus.COMPLETED,
+      dueDate: new Date('2026-12-01T00:00:00.000Z'),
+      completedAt: new Date('2026-11-30T17:00:00.000Z'),
+      estimatedHours: 8,
+      actualHours: 6.5,
+      progressPercent: 100,
+    },
+    {
+      taskCode: 'ERP-102-B',
+      parentTaskId: erp102Id,
+      name: 'Compute overdue & remaining hours per team member',
+      teamId: coreApiTeam.id,
+      assigneeId: juniorId,
+      reporterId: teamLeadId,
+      reviewerId: seniorId,
+      priority: WorkPriority.HIGH,
+      status: TaskStatus.IN_PROGRESS,
+      dueDate: new Date('2026-12-05T00:00:00.000Z'),
+      estimatedHours: 12,
+      actualHours: 3,
+      progressPercent: 25,
+    },
+  ];
+  for (const sub of subtasksSeed) {
+    await prisma.projectTask.upsert({
+      where: { projectId_taskCode: { projectId: erpProject.id, taskCode: sub.taskCode } },
+      update: {
+        parentTaskId: sub.parentTaskId,
+        name: sub.name,
+        teamId: sub.teamId,
+        assigneeId: sub.assigneeId,
+        reporterId: sub.reporterId,
+        reviewerId: sub.reviewerId,
+        priority: sub.priority,
+        status: sub.status,
+        dueDate: sub.dueDate,
+        completedAt: sub.completedAt ?? null,
+        estimatedHours: sub.estimatedHours,
+        actualHours: sub.actualHours,
+        progressPercent: sub.progressPercent,
+        isBillable: true,
+        isActive: true,
+      },
+      create: {
+        projectId: erpProject.id,
+        parentTaskId: sub.parentTaskId,
+        taskCode: sub.taskCode,
+        name: sub.name,
+        teamId: sub.teamId,
+        assigneeId: sub.assigneeId,
+        reporterId: sub.reporterId,
+        reviewerId: sub.reviewerId,
+        priority: sub.priority,
+        status: sub.status,
+        dueDate: sub.dueDate,
+        completedAt: sub.completedAt ?? null,
+        estimatedHours: sub.estimatedHours,
+        actualHours: sub.actualHours,
+        progressPercent: sub.progressPercent,
+        isBillable: true,
+        isActive: true,
+      },
+    });
+  }
+
+  // Planning tasks in MKT-Q4 & Completed task in HR-ONB-26
+  await prisma.projectTask.upsert({
+    where: { projectId_taskCode: { projectId: mktProject.id, taskCode: 'MKT-101' } },
+    update: {},
+    create: {
+      projectId: mktProject.id,
+      teamId: growthTeam.id,
+      taskCode: 'MKT-101',
+      name: 'Finalize Q4 Campaign Messaging Brief',
+      assigneeId: associateId,
+      reporterId: teamLeadId,
+      reviewerId: hrManagerId,
+      priority: WorkPriority.MEDIUM,
+      status: TaskStatus.TO_DO,
+      dueDate: new Date('2026-12-15T00:00:00.000Z'),
+      estimatedHours: 8,
+      isBillable: false,
+    },
+  });
+
+  await prisma.projectTask.upsert({
+    where: { projectId_taskCode: { projectId: hrProject.id, taskCode: 'HR-101' } },
+    update: {},
+    create: {
+      projectId: hrProject.id,
+      taskCode: 'HR-101',
+      name: 'Publish Automated Welcome Kit Workflow',
+      assigneeId: hrManagerId,
+      reporterId: adminId,
+      reviewerId: adminId,
+      priority: WorkPriority.MEDIUM,
+      status: TaskStatus.COMPLETED,
+      completedAt: new Date('2026-10-10T11:00:00.000Z'),
+      estimatedHours: 12,
+      actualHours: 11,
+      progressPercent: 100,
+      isBillable: false,
+    },
+  });
+
+  // Dependency: ERP-103 depends on ERP-101 (completed)
+  await prisma.taskDependency.upsert({
+    where: {
+      taskId_dependsOnTaskId: { taskId: erp103Id, dependsOnTaskId: erp101Id },
+    },
+    update: { type: TaskDependencyType.BLOCKS },
+    create: {
+      taskId: erp103Id,
+      dependsOnTaskId: erp101Id,
+      type: TaskDependencyType.BLOCKS,
+    },
+  });
+
+  // Task Participants (Collaborator & Watcher)
+  const participantSeeds = [
+    { taskId: erp102Id, userId: seniorId, role: TaskParticipantRole.COLLABORATOR, addedById: teamLeadId },
+    { taskId: erp102Id, userId: managerId, role: TaskParticipantRole.WATCHER, addedById: teamLeadId },
+    { taskId: erp103Id, userId: traineeId, role: TaskParticipantRole.COLLABORATOR, addedById: seniorId },
+  ];
+  for (const p of participantSeeds) {
+    await prisma.taskParticipant.upsert({
+      where: { taskId_userId_role: { taskId: p.taskId, userId: p.userId, role: p.role } },
+      update: {},
+      create: p,
+    });
+  }
+
+  // Task Labels
+  const backendLabelId = labelMap.get('Backend');
+  const frontendLabelId = labelMap.get('Frontend');
+  if (backendLabelId) {
+    await prisma.taskLabel.upsert({
+      where: { taskId_labelId: { taskId: erp102Id, labelId: backendLabelId } },
+      update: {},
+      create: { taskId: erp102Id, labelId: backendLabelId },
+    });
+  }
+  if (frontendLabelId) {
+    await prisma.taskLabel.upsert({
+      where: { taskId_labelId: { taskId: erp103Id, labelId: frontendLabelId } },
+      update: {},
+      create: { taskId: erp103Id, labelId: frontendLabelId },
+    });
+  }
+
+  // Task Comment & Audit Log
+  const existingComment = await prisma.taskComment.findFirst({
+    where: { taskId: erp103Id, authorId: associateId },
+  });
+  if (!existingComment) {
+    await prisma.taskComment.create({
+      data: {
+        taskId: erp103Id,
+        authorId: associateId,
+        body: 'Personal workspace KPI cards and task filters are ready for review.',
+        isReviewNote: true,
+      },
+    });
+  }
+
+  const existingTaskAudit = await prisma.taskAuditLog.findFirst({
+    where: { taskId: erp101Id, action: 'STATUS_CHANGED' },
+  });
+  if (!existingTaskAudit) {
+    await prisma.taskAuditLog.create({
+      data: {
+        taskId: erp101Id,
+        actorId: teamLeadId,
+        action: 'STATUS_CHANGED',
+        fromValueJson: { status: TaskStatus.IN_REVIEW },
+        toValueJson: { status: TaskStatus.COMPLETED },
+        comment: 'Approved lifecycle transition tests and audit logging.',
+      },
+    });
+  }
+
+  // Team Progress Report & Activity Log
+  const existingReport = await prisma.teamProgressReport.findFirst({
+    where: {
+      teamId: coreApiTeam.id,
+      periodStart: new Date('2026-11-24T00:00:00.000Z'),
+    },
+  });
+  if (!existingReport) {
+    await prisma.teamProgressReport.create({
+      data: {
+        teamId: coreApiTeam.id,
+        projectId: erpProject.id,
+        submittedById: teamLeadId,
+        periodStart: new Date('2026-11-24T00:00:00.000Z'),
+        periodEnd: new Date('2026-11-30T00:00:00.000Z'),
+        ragStatus: RagStatus.AMBER,
+        summary: 'Lifecycle API shipped; workload aggregator is 50% complete. One SSO task blocked on IT cert.',
+        accomplishments: 'Completed ERP-101 with full unit test coverage.',
+        blockers: 'ERP-104 waiting on IT-SEC-01 approval.',
+        nextSteps: 'Finish ERP-102-B and verify team timesheet metrics.',
+        snapshotMetricsJson: { completedTasks: 2, inProgressTasks: 2, blockedTasks: 1 },
+      },
+    });
+  }
+
+  const existingTeamActivity = await prisma.teamActivityLog.findFirst({
+    where: { teamId: coreApiTeam.id, action: 'TEAM_CREATED' },
+  });
+  if (!existingTeamActivity) {
+    await prisma.teamActivityLog.create({
+      data: {
+        teamId: coreApiTeam.id,
+        actorId: managerId,
+        action: 'TEAM_CREATED',
+        detailsJson: { teamCode: 'CORE-API', headId: teamLeadId },
+      },
+    });
+  }
+
+  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, payroll, and work management seeded.');
 }
 
 main()

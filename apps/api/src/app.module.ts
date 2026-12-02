@@ -15,6 +15,7 @@ import { LeaveModule } from './leave/leave.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { TimesheetModule } from './timesheet/timesheet.module';
 import { PayrollModule } from './payroll/payroll.module';
+import { WorkAccessModule } from './work-access/work-access.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { PayrollModule } from './payroll/payroll.module';
       },
     ]),
     PrismaModule,
+    WorkAccessModule,
     MailModule,
     HealthModule,
     AuthModule,

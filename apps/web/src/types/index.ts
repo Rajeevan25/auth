@@ -40,18 +40,281 @@ export interface OrgMember {
   profile?: OrgMemberProfile | null;
 }
 
+export interface DepartmentSubSummary {
+  id: string;
+  name: string;
+  code: string;
+  isActive: boolean;
+  head?: { id: string; name: string; email: string } | null;
+  _count?: { users: number; ownedProjects?: number };
+}
+
 export interface Department {
   id: string;
   name: string;
   code: string;
   description?: string | null;
   headId?: string | null;
+  parentDepartmentId?: string | null;
+  budget?: number | null;
+  budgetCurrency?: string;
+  branchLocation?: string | null;
+  costCenter?: string | null;
+  objectivesSummary?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  head?: { id: string; name: string; email: string } | null;
-  _count?: { users: number };
+  head?: { id: string; name: string; email: string; role?: UserRole } | null;
+  parentDepartment?: { id: string; name: string; code: string } | null;
+  subDepartments?: DepartmentSubSummary[];
+  _count?: {
+    users: number;
+    ownedProjects?: number;
+    subDepartments?: number;
+    objectives?: number;
+  };
   users?: OrgMember[];
+}
+
+export type DepartmentObjectiveStatus =
+  | 'NOT_STARTED'
+  | 'ON_TRACK'
+  | 'AT_RISK'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export interface DepartmentObjective {
+  id: string;
+  departmentId: string;
+  title: string;
+  description?: string | null;
+  status: DepartmentObjectiveStatus;
+  progressPercent: number;
+  targetDate?: string | null;
+  ownerId?: string | null;
+  owner?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DepartmentRequestType =
+  | 'PROJECT_APPROVAL'
+  | 'BUDGET_CHANGE'
+  | 'RESOURCE_ALLOCATION'
+  | 'CROSS_DEPT_SUPPORT'
+  | 'GENERAL';
+
+export type DepartmentRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface DepartmentRequest {
+  id: string;
+  departmentId: string;
+  projectId?: string | null;
+  requestedById: string;
+  type: DepartmentRequestType;
+  title: string;
+  description?: string | null;
+  requestedAmount?: number | null;
+  status: DepartmentRequestStatus;
+  reviewerId?: string | null;
+  reviewComment?: string | null;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  project?: { id: string; code: string; name: string; status: string } | null;
+  requestedBy?: { id: string; name: string; email: string } | null;
+  reviewer?: { id: string; name: string; email: string } | null;
+}
+
+export interface DepartmentTreeNode {
+  id: string;
+  name: string;
+  code: string;
+  description?: string | null;
+  parentDepartmentId?: string | null;
+  headId?: string | null;
+  budget?: number | null;
+  budgetCurrency: string;
+  branchLocation?: string | null;
+  costCenter?: string | null;
+  isActive: boolean;
+  createdAt: string;
+  head?: { id: string; name: string; email: string; role?: UserRole } | null;
+  _count: {
+    users: number;
+    ownedProjects: number;
+    subDepartments: number;
+    objectives: number;
+  };
+  children: DepartmentTreeNode[];
+}
+
+export type WorkPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+
+export type ProjectStatus =
+  | 'DRAFT'
+  | 'PLANNING'
+  | 'PENDING_APPROVAL'
+  | 'ACTIVE'
+  | 'IN_PROGRESS'
+  | 'ON_HOLD'
+  | 'TESTING_REVIEW'
+  | 'COMPLETED'
+  | 'ARCHIVED'
+  | 'CANCELLED'
+  | 'REJECTED';
+
+export interface DepartmentProjectItem {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  priority: WorkPriority;
+  status: ProjectStatus;
+  startDate?: string | null;
+  targetDate?: string | null;
+  actualCompletionDate?: string | null;
+  budget?: number | null;
+  spentBudget: number;
+  budgetUtilizationPercent?: number | null;
+  owningDepartment?: { id: string; name: string; code: string } | null;
+  projectManager?: { id: string; name: string; email: string } | null;
+  sponsor?: { id: string; name: string; email: string } | null;
+  participatingDepartments: Array<{
+    departmentId: string;
+    role: string;
+    department: { id: string; name: string; code: string };
+  }>;
+  teamCount: number;
+  totalTasks: number;
+  completedTasks: number;
+  overdueTasks: number;
+  taskCompletionPercent: number;
+  totalMilestones: number;
+  completedMilestones: number;
+  relationship: 'OWNING' | 'PARTICIPATING';
+}
+
+export interface DepartmentBudgetSummary {
+  departmentBudget: number | null;
+  budgetCurrency: string;
+  allocatedToOwnedProjects: number;
+  spentAcrossOwnedProjects: number;
+  remainingDepartmentBudget: number | null;
+  unallocatedBudget: number | null;
+}
+
+export interface DepartmentProjectsResponse {
+  budgetSummary: DepartmentBudgetSummary;
+  ownedProjects: DepartmentProjectItem[];
+  participatingProjects: DepartmentProjectItem[];
+  projects: DepartmentProjectItem[];
+}
+
+export interface DepartmentEmployeeWorkload {
+  userId: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  designation?: { id: string; name: string; code: string } | null;
+  totalAllocationPercent: number;
+  isOverAllocated: boolean;
+  weeklyCapacityHours: number;
+  assignedEstimatedHours: number;
+  openTaskCount: number;
+  inProgressCount: number;
+  overdueTaskCount: number;
+  projectAllocations: Array<{
+    projectId: string;
+    projectCode: string;
+    projectName: string;
+    teamId: string;
+    teamName: string;
+    roleInTeam: string;
+    allocationPercent: number;
+  }>;
+}
+
+export interface DepartmentWorkloadResponse {
+  summary: {
+    totalEmployees: number;
+    overAllocatedEmployees: number;
+    totalWeeklyCapacityHours: number;
+    totalOpenTaskHours: number;
+    totalOpenTasks: number;
+    totalOverdueTasks: number;
+    averageAllocationPercent: number;
+  };
+  employees: DepartmentEmployeeWorkload[];
+}
+
+export interface DepartmentTeamPerformanceItem {
+  teamId: string;
+  teamCode: string;
+  teamName: string;
+  status: string;
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  head?: { id: string; name: string; email: string } | null;
+  memberCount: number;
+  weeklyCapacityHours: number;
+  totalTasks: number;
+  completedTasks: number;
+  inProgressTasks: number;
+  blockedTasks: number;
+  reworkTasks: number;
+  overdueTasks: number;
+  completionRate: number;
+  onTimeCompletionRate: number | null;
+  estimatedHours: number;
+  actualHours: number;
+  hoursVariance: number;
+  latestRagStatus: 'GREEN' | 'AMBER' | 'RED' | null;
+}
+
+export interface DepartmentPerformanceResponse {
+  summary: {
+    overallCompletionRate: number;
+    overallOnTimeRate: number | null;
+    totalTeams: number;
+    activeProjectsCount: number;
+    completedProjectsCount: number;
+    pendingApprovalCount: number;
+    objectivesCount: number;
+    objectivesAverageProgress: number;
+  };
+  teams: DepartmentTeamPerformanceItem[];
+}
+
+export interface PendingProjectApprovalItem {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  priority: WorkPriority;
+  budget?: number | null;
+  startDate?: string | null;
+  targetDate?: string | null;
+  createdAt: string;
+  projectManager?: { id: string; name: string; email: string } | null;
+  sponsor?: { id: string; name: string; email: string } | null;
+}
+
+export interface DepartmentReportResponse {
+  generatedAt: string;
+  department: Department;
+  budgetSummary: DepartmentBudgetSummary;
+  projectStatusBreakdown: Record<string, number>;
+  ownedProjectsCount: number;
+  participatingProjectsCount: number;
+  objectives: DepartmentObjective[];
+  workloadSummary: DepartmentWorkloadResponse['summary'];
+  performanceSummary: DepartmentPerformanceResponse['summary'];
+  teams: DepartmentTeamPerformanceItem[];
+  ownedProjects: DepartmentProjectItem[];
+  pendingRequestsCount: number;
+  pendingProjectApprovalsCount: number;
 }
 
 export interface Designation {

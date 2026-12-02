@@ -9,6 +9,7 @@ import { MyProfilePage } from '../pages/MyProfilePage';
 import { UsersPage } from '../pages/UsersPage';
 import { UserDetailPage } from '../pages/UserDetailPage';
 import { DepartmentsPage } from '../pages/DepartmentsPage';
+import { DepartmentDetailPage } from '../pages/DepartmentDetailPage';
 import { DesignationsPage } from '../pages/DesignationsPage';
 import { OrgDetailPage } from '../pages/OrgDetailPage';
 import { LeavePage } from '../pages/LeavePage';
@@ -43,7 +44,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/profile" element={<MyProfilePage />} />
         <Route path="/departments" element={<DepartmentsPage />} />
-        <Route path="/departments/:id" element={<OrgDetailPage type="department" />} />
+        <Route path="/departments/:id" element={<DepartmentDetailPage />} />
         <Route path="/designations" element={<DesignationsPage />} />
         <Route path="/designations/:id" element={<OrgDetailPage type="designation" />} />
         <Route path="/employee/leave" element={<LeavePage />} />
