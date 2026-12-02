@@ -81,6 +81,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       },
       { label: 'Departments', to: '/departments', icon: Building2 },
       { label: 'Projects', to: '/projects', icon: FolderKanban },
+      { label: 'Teams', to: '/teams', icon: Users },
       { label: 'Designations', to: '/designations', icon: Award },
     ],
   },

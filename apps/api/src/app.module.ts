@@ -17,6 +17,7 @@ import { TimesheetModule } from './timesheet/timesheet.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { WorkAccessModule } from './work-access/work-access.module';
 import { ProjectsModule } from './projects/projects.module';
+import { TeamsModule } from './teams/teams.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { ProjectsModule } from './projects/projects.module';
     TimesheetModule,
     PayrollModule,
     ProjectsModule,
+    TeamsModule,
   ],
   providers: [
     {

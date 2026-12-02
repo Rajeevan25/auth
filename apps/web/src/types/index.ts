@@ -479,6 +479,181 @@ export interface ProjectDetail {
   updatedAt: string;
 }
 
+// ─── Teams Module (Phase 4) ───────────────────────────────────────────────────
+export type TeamStatus = 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'DISBANDED';
+export type RagStatus = 'GREEN' | 'AMBER' | 'RED';
+
+export interface TeamListItem {
+  id: string;
+  projectId: string;
+  name: string;
+  code: string;
+  description?: string | null;
+  headId?: string | null;
+  head?: { id: string; name: string; email: string; role?: UserRole } | null;
+  status: TeamStatus;
+  objectives?: string | null;
+  weeklyCapacityHours: number;
+  project: {
+    id: string;
+    code: string;
+    name: string;
+    status: ProjectStatus;
+    owningDepartment?: { id: string; name: string; code: string } | null;
+  };
+  memberCount: number;
+  totalTasks: number;
+  completedTasks: number;
+  completionRate: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamMemberItem {
+  id: string;
+  teamId: string;
+  userId: string;
+  roleInTeam: string;
+  allocationPercent: number;
+  weeklyCapacityHours?: number | null;
+  isActive: boolean;
+  joinedAt: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+    designation?: { id: string; name: string; code: string } | null;
+    department?: { id: string; name: string; code: string } | null;
+  };
+}
+
+export interface TeamDetail {
+  id: string;
+  projectId: string;
+  name: string;
+  code: string;
+  description?: string | null;
+  headId?: string | null;
+  head?: { id: string; name: string; email: string; role?: UserRole } | null;
+  status: TeamStatus;
+  objectives?: string | null;
+  weeklyCapacityHours: number;
+  project: {
+    id: string;
+    code: string;
+    name: string;
+    status: ProjectStatus;
+    owningDepartmentId?: string | null;
+    projectManagerId?: string | null;
+    sponsorId?: string | null;
+    owningDepartment?: { id: string; name: string; code: string } | null;
+    projectManager?: { id: string; name: string; email: string; role?: UserRole } | null;
+  };
+  members: TeamMemberItem[];
+  permissions: {
+    canManageProject: boolean;
+    canManageMembers: boolean;
+    canAssignHead: boolean;
+    isTeamHead: boolean;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TeamWorkloadResponse {
+  summary: {
+    teamCapacityHours: number;
+    allocatedMemberHours: number;
+    openEstimatedHours: number;
+    totalOpenTasks: number;
+    unassignedOpenTasks: number;
+    overdueTasks: number;
+    overAllocatedMembers: number;
+  };
+  members: Array<{
+    userId: string;
+    name: string;
+    email: string;
+    designation?: { id: string; name: string; code: string } | null;
+    roleInTeam: string;
+    allocationPercent: number;
+    totalOrgAllocationPercent: number;
+    isOverAllocated: boolean;
+    weeklyCapacityHours: number;
+    assignedEstimatedHours: number;
+    utilizationPercent: number;
+    openTaskCount: number;
+    inProgressCount: number;
+    blockedCount: number;
+    overdueCount: number;
+  }>;
+}
+
+export interface TeamPerformanceResponse {
+  totalTasks: number;
+  completedTasks: number;
+  inProgressTasks: number;
+  inReviewTasks: number;
+  blockedTasks: number;
+  reworkTasks: number;
+  overdueTasks: number;
+  completionRate: number;
+  onTimeCompletionRate: number | null;
+  estimatedHours: number;
+  actualHours: number;
+  hoursVariance: number;
+  latestRagStatus: RagStatus | null;
+}
+
+export interface TeamTimesheetsResponse {
+  weekStart: string;
+  weekEnd: string;
+  project: { id: string; code: string; name: string };
+  totalProjectHours: number;
+  members: Array<{
+    userId: string;
+    name: string;
+    email: string;
+    roleInTeam: string;
+    timesheetStatus: string;
+    totalWeeklyHours: number;
+    projectHours: number;
+    projectBillableHours: number;
+    entryCount: number;
+  }>;
+}
+
+export interface TeamProgressReportItem {
+  id: string;
+  teamId: string;
+  projectId: string;
+  submittedById: string;
+  periodStart: string;
+  periodEnd: string;
+  ragStatus: RagStatus;
+  summary: string;
+  accomplishments?: string | null;
+  blockers?: string | null;
+  nextSteps?: string | null;
+  snapshotMetricsJson?: Record<string, unknown> | null;
+  acknowledgedById?: string | null;
+  acknowledgedAt?: string | null;
+  submittedBy?: { id: string; name: string; email: string } | null;
+  acknowledgedBy?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+}
+
+export interface TeamActivityLogItem {
+  id: string;
+  teamId: string;
+  actorId: string;
+  action: string;
+  detailsJson?: Record<string, unknown> | null;
+  actor?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+}
+
 export interface Designation {
   id: string;
   name: string;

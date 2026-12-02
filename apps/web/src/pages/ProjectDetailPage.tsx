@@ -529,32 +529,33 @@ export const ProjectDetailPage: React.FC = () => {
                       No project teams created yet. Team management will be expanded in Phase 4.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {project.teams.map((t) => (
-                        <div
-                          key={t.id}
-                          className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-slate-900 dark:text-white">
-                              {t.name}
-                            </span>
-                            <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
-                              {t.code}
-                            </span>
-                          </div>
-                          {t.description && (
-                            <p className="text-xs text-slate-500">{t.description}</p>
-                          )}
-                          <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-4 flex-wrap pt-1">
-                            <span>Head: {t.head?.name ?? 'Unassigned'}</span>
-                            <span>{t._count?.members ?? 0} members</span>
-                            <span>{t._count?.tasks ?? 0} active tasks</span>
-                            <span>Capacity: {t.weeklyCapacityHours}h/wk</span>
-                          </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {project.teams.map((t) => (
+                      <Link
+                        key={t.id}
+                        to={`/teams/${t.id}`}
+                        className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5 hover:border-brand-400 dark:hover:border-brand-600 transition block"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-slate-900 dark:text-white">
+                            {t.name}
+                          </span>
+                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
+                            {t.code}
+                          </span>
                         </div>
-                      ))}
-                    </div>
+                        {t.description && (
+                          <p className="text-xs text-slate-500">{t.description}</p>
+                        )}
+                        <div className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-4 flex-wrap pt-1">
+                          <span>Head: {t.head?.name ?? 'Unassigned'}</span>
+                          <span>{t._count?.members ?? 0} members</span>
+                          <span>{t._count?.tasks ?? 0} active tasks</span>
+                          <span>Capacity: {t.weeklyCapacityHours}h/wk</span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
                   )}
                 </div>
               )}

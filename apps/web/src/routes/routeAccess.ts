@@ -54,6 +54,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/departments': null,
   '/designations': null,
   '/projects': null,
+  '/teams': null,
   '/employee/leave': null,
   '/employee/timesheet': null,
   '/employee/payslip': null,
@@ -109,7 +110,8 @@ export function canRoleAccessPath(role: string, pathname: string): boolean {
   if (
     pathname.startsWith('/departments/') ||
     pathname.startsWith('/designations/') ||
-    pathname.startsWith('/projects/')
+    pathname.startsWith('/projects/') ||
+    pathname.startsWith('/teams/')
   ) {
     return true;
   }
