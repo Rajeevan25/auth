@@ -1,0 +1,131 @@
+export const ROLE_REDIRECT: Record<string, string> = {
+  SUPER_ADMIN: '/super-admin/dashboard',
+  ADMIN: '/admin/dashboard',
+  HR_MANAGER: '/hr/dashboard',
+  HR_EXECUTIVE: '/hr/employees',
+  RECRUITER: '/hr/recruitment',
+  FINANCE_MANAGER: '/finance/dashboard',
+  FINANCE_EXECUTIVE: '/finance/payroll',
+  MANAGER: '/manager/team',
+  TEAM_LEAD: '/team-lead/tasks',
+  EMPLOYEE: '/employee/dashboard',
+};
+
+export function getRoleRedirect(role: string): string {
+  return ROLE_REDIRECT[role] ?? '/dashboard';
+}
+
+export const ROUTE_ROLES = {
+  usersDirectory: [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'HR_MANAGER',
+    'HR_EXECUTIVE',
+    'RECRUITER',
+    'MANAGER',
+    'TEAM_LEAD',
+  ],
+  superAdmin: ['SUPER_ADMIN'],
+  admin: ['SUPER_ADMIN', 'ADMIN'],
+  leaveAndTimesheetManage: [
+    'SUPER_ADMIN',
+    'ADMIN',
+    'HR_MANAGER',
+    'HR_EXECUTIVE',
+    'MANAGER',
+    'TEAM_LEAD',
+  ],
+  hr: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'RECRUITER'],
+  recruiter: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'RECRUITER'],
+  finance: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE'],
+  manager: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+  teamLead: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD'],
+  employee: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE'],
+};
+
+/**
+ * Maps every known protected route pathname to its allowed roles.
+ * `null` means any authenticated user can access the route.
+ */
+const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
+  '/dashboard': null,
+  '/change-password': null,
+  '/profile': null,
+  '/departments': null,
+  '/designations': null,
+  '/employee/leave': null,
+  '/employee/timesheet': null,
+  '/employee/payslip': null,
+
+  '/users': ROUTE_ROLES.usersDirectory,
+
+  '/super-admin/dashboard': ROUTE_ROLES.superAdmin,
+  '/admin/dashboard': ROUTE_ROLES.admin,
+
+  '/leave/manage': ROUTE_ROLES.leaveAndTimesheetManage,
+  '/timesheet/manage': ROUTE_ROLES.leaveAndTimesheetManage,
+
+  '/hr/dashboard': ROUTE_ROLES.hr,
+  '/hr/employees': ROUTE_ROLES.hr,
+  '/hr/attendance': ROUTE_ROLES.hr,
+  '/hr/payroll': ROUTE_ROLES.hr,
+  '/hr/leave': ROUTE_ROLES.hr,
+
+  '/hr/recruitment': ROUTE_ROLES.recruiter,
+  '/hr/candidates': ROUTE_ROLES.recruiter,
+
+  '/finance/dashboard': ROUTE_ROLES.finance,
+  '/finance/payroll': ROUTE_ROLES.finance,
+  '/finance/expenses': ROUTE_ROLES.finance,
+
+  '/manager/team': ROUTE_ROLES.manager,
+  '/manager/leave-approvals': ROUTE_ROLES.manager,
+  '/manager/payroll-verification': ROUTE_ROLES.manager,
+  '/manager/kpi': ROUTE_ROLES.manager,
+
+  '/team-lead/tasks': ROUTE_ROLES.teamLead,
+
+  '/employee/dashboard': ROUTE_ROLES.employee,
+  '/employee/profile': ROUTE_ROLES.employee,
+};
+
+const NON_REDIRECTABLE_PATHS = new Set([
+  '/',
+  '/login',
+  '/forgot-password',
+  '/reset-password',
+  '/unauthorized',
+  '/change-password',
+]);
+
+export function canRoleAccessPath(role: string, pathname: string): boolean {
+  if (!role || !(pathname in PROTECTED_ROUTE_ROLES)) {
+    return false;
+  }
+  const allowedRoles = PROTECTED_ROUTE_ROLES[pathname];
+  if (allowedRoles === null) {
+    return true;
+  }
+  return allowedRoles.includes(role);
+}
+
+/**
+ * Validates a post-login `from` target against safe internal paths and the
+ * logged-in user's role, falling back to their role-specific dashboard.
+ */
+export function resolvePostLoginRedirect(
+  from: string | null | undefined,
+  role: string,
+): string {
+  const fallback = getRoleRedirect(role);
+  if (!from || !from.startsWith('/') || from.startsWith('//')) {
+    return fallback;
+  }
+
+  const pathname = from.split('?')[0].split('#')[0];
+  if (NON_REDIRECTABLE_PATHS.has(pathname)) {
+    return fallback;
+  }
+
+  return canRoleAccessPath(role, pathname) ? from : fallback;
+}

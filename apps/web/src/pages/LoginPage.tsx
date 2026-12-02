@@ -2,33 +2,16 @@ import React, { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, ArrowRight } from 'lucide-react';
 import { AxiosError } from 'axios';
 import { useAuth } from '../hooks/useAuth';
+import { resolvePostLoginRedirect } from '../routes/routeAccess';
 import { AuthLayout } from '../components/layout/AuthLayout';
 import { ErrorBanner } from '../components/common/ErrorBanner';
 import { CapsLockWarning } from '../components/common/CapsLockWarning';
 import { CountdownTimer } from '../components/common/CountdownTimer';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
-
-// ─── Role → default dashboard path ───────────────────────────────────────────
-const ROLE_REDIRECT: Record<string, string> = {
-  SUPER_ADMIN:       '/super-admin/dashboard',
-  ADMIN:             '/admin/dashboard',
-  HR_MANAGER:        '/hr/dashboard',
-  HR_EXECUTIVE:      '/hr/employees',
-  RECRUITER:         '/hr/recruitment',
-  FINANCE_MANAGER:   '/finance/dashboard',
-  FINANCE_EXECUTIVE: '/finance/payroll',
-  MANAGER:           '/manager/team',
-  TEAM_LEAD:         '/team-lead/tasks',
-  EMPLOYEE:          '/employee/dashboard',
-};
-
-function getRoleRedirect(role: string): string {
-  return ROLE_REDIRECT[role] ?? '/dashboard';
-}
 
 // Schema with real-time validation rules
 const loginSchema = z.object({
@@ -49,6 +32,7 @@ export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
 
   const [showPassword, setShowPassword] = useState(false);
   const [capsLockActive, setCapsLockActive] = useState(false);
@@ -81,10 +65,11 @@ export const LoginPage: React.FC = () => {
 
     try {
       const loggedInUser = await login(data);
-      // If user was redirected from a protected route → go back there
-      // Otherwise → go to their role-specific default dashboard
-      const from = (location.state as { from?: { pathname?: string } })?.from?.pathname;
-      const destination = from || getRoleRedirect(loggedInUser.role);
+      // Validate `from` (from route state or session-expired query) against the user's role;
+      // fall back to their role-specific dashboard if missing or unauthorized.
+      const stateFrom = (location.state as { from?: { pathname?: string } })?.from?.pathname;
+      const queryFrom = searchParams.get('from');
+      const destination = resolvePostLoginRedirect(stateFrom ?? queryFrom, loggedInUser.role);
       navigate(destination, { replace: true });
     } catch (err) {
       setIsShaking(true);

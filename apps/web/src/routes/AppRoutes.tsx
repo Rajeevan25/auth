@@ -20,6 +20,7 @@ import { MyPayrollPage } from '../pages/MyPayrollPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
+import { ROUTE_ROLES } from './routeAccess';
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -47,61 +48,28 @@ export const AppRoutes: React.FC = () => {
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute
-            allowedRoles={[
-              'SUPER_ADMIN',
-              'ADMIN',
-              'HR_MANAGER',
-              'HR_EXECUTIVE',
-              'RECRUITER',
-              'MANAGER',
-              'TEAM_LEAD',
-            ]}
-          />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.usersDirectory} />}>
         <Route path="/users" element={<UsersPage />} />
       </Route>
 
       {/* ── Super Admin ───────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']} />}>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.superAdmin} />}>
         <Route path="/super-admin/dashboard" element={<DashboardPage />} />
       </Route>
 
       {/* ── Admin ─────────────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN']} />}>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.admin} />}>
         <Route path="/admin/dashboard" element={<DashboardPage />} />
       </Route>
 
       {/* ── Leave Management (Approvers, HR & Admin) ──────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute
-            allowedRoles={[
-              'SUPER_ADMIN',
-              'ADMIN',
-              'HR_MANAGER',
-              'HR_EXECUTIVE',
-              'MANAGER',
-              'TEAM_LEAD',
-            ]}
-          />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.leaveAndTimesheetManage} />}>
         <Route path="/leave/manage" element={<LeaveManagementPage />} />
         <Route path="/timesheet/manage" element={<TimesheetManagementPage />} />
       </Route>
 
       {/* ── HR Routes ─────────────────────────────────────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute
-            allowedRoles={['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'RECRUITER']}
-          />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} />}>
         <Route path="/hr/dashboard" element={<DashboardPage />} />
         <Route path="/hr/employees" element={<DashboardPage />} />
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
@@ -110,34 +78,20 @@ export const AppRoutes: React.FC = () => {
       </Route>
 
       {/* ── Recruiter only ────────────────────────────────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'RECRUITER']} />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.recruiter} />}>
         <Route path="/hr/recruitment" element={<DashboardPage />} />
         <Route path="/hr/candidates" element={<DashboardPage />} />
       </Route>
 
       {/* ── Finance Routes ────────────────────────────────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute
-            allowedRoles={['SUPER_ADMIN', 'ADMIN', 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE']}
-          />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.finance} />}>
         <Route path="/finance/dashboard" element={<DashboardPage />} />
         <Route path="/finance/payroll" element={<HrPayrollPage defaultTab="payments" />} />
         <Route path="/finance/expenses" element={<DashboardPage />} />
       </Route>
 
       {/* ── Manager Routes ────────────────────────────────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN', 'MANAGER']} />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.manager} />}>
         <Route path="/manager/team" element={<DashboardPage />} />
         <Route path="/manager/leave-approvals" element={<Navigate to="/leave/manage" replace />} />
         <Route path="/manager/payroll-verification" element={<ManagerPayrollVerificationPage />} />
@@ -145,24 +99,12 @@ export const AppRoutes: React.FC = () => {
       </Route>
 
       {/* ── Team Lead Routes ──────────────────────────────────────────────── */}
-      <Route
-        element={
-          <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD']} />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.teamLead} />}>
         <Route path="/team-lead/tasks" element={<DashboardPage />} />
       </Route>
 
       {/* ── Employee Routes (all designations: SENIOR/JUNIOR/ASSOCIATE/TRAINEE) */}
-      <Route
-        element={
-          <ProtectedRoute
-            allowedRoles={[
-              'SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD', 'EMPLOYEE',
-            ]}
-          />
-        }
-      >
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.employee} />}>
         <Route path="/employee/dashboard" element={<Navigate to="/dashboard" replace />} />
         <Route path="/employee/profile" element={<Navigate to="/profile" replace />} />
         <Route path="/employee/timesheet" element={<DashboardPage />} />

@@ -1,0 +1,71 @@
+import { describe, it, expect } from 'vitest';
+import {
+  getRoleRedirect,
+  canRoleAccessPath,
+  resolvePostLoginRedirect,
+} from './routeAccess';
+
+describe('routeAccess', () => {
+  describe('getRoleRedirect', () => {
+    it('returns role-specific dashboard for known roles', () => {
+      expect(getRoleRedirect('SUPER_ADMIN')).toBe('/super-admin/dashboard');
+      expect(getRoleRedirect('ADMIN')).toBe('/admin/dashboard');
+      expect(getRoleRedirect('HR_MANAGER')).toBe('/hr/dashboard');
+      expect(getRoleRedirect('FINANCE_MANAGER')).toBe('/finance/dashboard');
+      expect(getRoleRedirect('EMPLOYEE')).toBe('/employee/dashboard');
+    });
+
+    it('falls back to /dashboard for unknown roles', () => {
+      expect(getRoleRedirect('UNKNOWN_ROLE')).toBe('/dashboard');
+    });
+  });
+
+  describe('canRoleAccessPath', () => {
+    it('allows any authenticated role on general protected routes', () => {
+      expect(canRoleAccessPath('EMPLOYEE', '/profile')).toBe(true);
+      expect(canRoleAccessPath('FINANCE_EXECUTIVE', '/employee/leave')).toBe(true);
+    });
+
+    it('enforces role restrictions on role-specific routes', () => {
+      expect(canRoleAccessPath('EMPLOYEE', '/admin/dashboard')).toBe(false);
+      expect(canRoleAccessPath('ADMIN', '/admin/dashboard')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/super-admin/dashboard')).toBe(false);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/dashboard')).toBe(true);
+      expect(canRoleAccessPath('HR_EXECUTIVE', '/hr/payroll')).toBe(true);
+      expect(canRoleAccessPath('HR_EXECUTIVE', '/hr/recruitment')).toBe(false);
+    });
+
+    it('returns false for unknown or public-only paths', () => {
+      expect(canRoleAccessPath('ADMIN', '/nonexistent')).toBe(false);
+      expect(canRoleAccessPath('ADMIN', '/unauthorized')).toBe(false);
+      expect(canRoleAccessPath('ADMIN', '/login')).toBe(false);
+    });
+  });
+
+  describe('resolvePostLoginRedirect', () => {
+    it('falls back to role dashboard when from is missing', () => {
+      expect(resolvePostLoginRedirect(undefined, 'HR_MANAGER')).toBe('/hr/dashboard');
+      expect(resolvePostLoginRedirect(null, 'EMPLOYEE')).toBe('/employee/dashboard');
+    });
+
+    it('redirects to from when the user role is authorized for that path', () => {
+      expect(resolvePostLoginRedirect('/hr/payroll', 'HR_MANAGER')).toBe('/hr/payroll');
+      expect(resolvePostLoginRedirect('/profile', 'EMPLOYEE')).toBe('/profile');
+      expect(resolvePostLoginRedirect('/hr/payroll?tab=run', 'ADMIN')).toBe('/hr/payroll?tab=run');
+    });
+
+    it('falls back to role dashboard when from is unauthorized for the logged-in role', () => {
+      expect(resolvePostLoginRedirect('/admin/dashboard', 'EMPLOYEE')).toBe('/employee/dashboard');
+      expect(resolvePostLoginRedirect('/super-admin/dashboard', 'ADMIN')).toBe('/admin/dashboard');
+      expect(resolvePostLoginRedirect('/finance/payroll', 'RECRUITER')).toBe('/hr/recruitment');
+    });
+
+    it('ignores unsafe, auth, error, or unknown paths', () => {
+      expect(resolvePostLoginRedirect('https://evil.com', 'ADMIN')).toBe('/admin/dashboard');
+      expect(resolvePostLoginRedirect('//evil.com', 'ADMIN')).toBe('/admin/dashboard');
+      expect(resolvePostLoginRedirect('/unauthorized', 'EMPLOYEE')).toBe('/employee/dashboard');
+      expect(resolvePostLoginRedirect('/login', 'ADMIN')).toBe('/admin/dashboard');
+      expect(resolvePostLoginRedirect('/does-not-exist', 'MANAGER')).toBe('/manager/team');
+    });
+  });
+});
