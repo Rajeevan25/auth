@@ -14,6 +14,7 @@ import { UsersModule } from './users/users.module';
 import { LeaveModule } from './leave/leave.module';
 import { AttendanceModule } from './attendance/attendance.module';
 import { TimesheetModule } from './timesheet/timesheet.module';
+import { PayrollModule } from './payroll/payroll.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { TimesheetModule } from './timesheet/timesheet.module';
     LeaveModule,
     AttendanceModule,
     TimesheetModule,
+    PayrollModule,
   ],
   providers: [
     {

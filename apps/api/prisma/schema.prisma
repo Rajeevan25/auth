@@ -68,6 +68,7 @@ model Designation {
 
   users         User[]
   leavePolicies LeavePolicy[]
+  salaryGrades  SalaryGrade[]
 
   @@map("designations")
 }
@@ -115,6 +116,14 @@ model User {
   approvedTimesheets   Timesheet[]            @relation("TimesheetApprover")
   timeEntries          TimeEntry[]
   timesheetApprovalLogs TimesheetApprovalLog[]
+  payrollProfile       EmployeePayrollProfile?
+  salaryStructures     EmployeeSalaryStructure[] @relation("EmployeeSalaryStructures")
+  createdSalaryStructures EmployeeSalaryStructure[] @relation("SalaryStructureCreator")
+  approvedSalaryStructures EmployeeSalaryStructure[] @relation("SalaryStructureApprover")
+  payslips             Payslip[]
+  payrollAdjustments   PayrollAdjustment[]
+  payrollApprovalLogs  PayrollApprovalLog[]
+  paymentBatchItems    PayrollPaymentItem[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -738,4 +747,501 @@ model TimesheetApprovalLog {
 
   @@index([timesheetId])
   @@map("timesheet_approval_logs")
+}
+
+// ─── Payroll Management System ───────────────────────────────────────────────
+
+enum PayrollFrequency {
+  MONTHLY
+  WEEKLY
+  BIWEEKLY
+}
+
+enum PayrollPaymentMethod {
+  BANK_TRANSFER
+  CASH
+  MANUAL_CHEQUE
+}
+
+enum PayrollTaxStatus {
+  RESIDENT_PRIMARY
+  RESIDENT_SECONDARY
+  NON_RESIDENT
+  EXEMPT
+}
+
+enum SalaryComponentCategory {
+  EARNING
+  DEDUCTION
+  EMPLOYER_CONTRIBUTION
+}
+
+enum SalaryComponentCalcType {
+  FIXED
+  PERCENTAGE_OF_BASIC
+  PERCENTAGE_OF_GROSS
+  VARIABLE_INPUT
+}
+
+enum SalaryStructureStatus {
+  DRAFT
+  SCHEDULED
+  ACTIVE
+  SUPERSEDED
+}
+
+enum SalaryStructureType {
+  PROBATIONARY
+  PERMANENT
+  CONTRACT
+}
+
+enum SalaryRevisionReason {
+  NEW_HIRE
+  INCREMENT
+  PROMOTION
+  PROBATION_CONFIRMATION
+  CORRECTION
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  CALCULATING
+  UNDER_REVIEW
+  PENDING_APPROVAL
+  APPROVED
+  PAYMENT_PROCESSING
+  PAID
+  FINALIZED
+  CANCELLED
+}
+
+enum PayrollApprovalAction {
+  SUBMITTED_FOR_REVIEW
+  SUBMITTED_FOR_APPROVAL
+  RETURNED
+  APPROVED
+  REJECTED
+  PAYMENT_INITIATED
+  MARKED_PAID
+  FINALIZED
+  CANCELLED
+}
+
+enum PayslipPaymentStatus {
+  PENDING
+  PROCESSING
+  PAID
+  FAILED
+}
+
+enum PayrollAdjustmentType {
+  BONUS
+  SALARY_ADVANCE_RECOVERY
+  RETRO_LEAVE_ADJUSTMENT
+  OTHER_DEDUCTION
+  REIMBURSEMENT
+}
+
+enum PayrollAdjustmentStatus {
+  PENDING
+  APPLIED
+  CANCELLED
+}
+
+enum UnpaidLeaveBasis {
+  CALENDAR_DAYS
+  WORKING_DAYS
+  FIXED_30_DAYS
+}
+
+enum TaxTableType {
+  PRIMARY_MONTHLY
+  SECONDARY
+  LUMP_SUM
+}
+
+enum StatutoryRoundingMode {
+  TWO_DECIMALS
+  NEAREST_RUPEE
+}
+
+enum PaymentBatchStatus {
+  DRAFT
+  EXPORTED
+  PROCESSING
+  COMPLETED
+  PARTIAL
+  FAILED
+}
+
+model EmployeePayrollProfile {
+  id                     String               @id @default(uuid())
+  userId                 String               @unique
+  bankName               String?
+  bankBranch             String?
+  accountHolderName      String?
+  accountNumberEncrypted String?
+  accountNumberMasked    String?
+  routingOrSwiftCode     String?
+  taxIdentificationNumber String?
+  statutoryNumber        String?
+  taxStatus              PayrollTaxStatus     @default(RESIDENT_PRIMARY)
+  paymentMethod          PayrollPaymentMethod @default(BANK_TRANSFER)
+  payFrequency           PayrollFrequency     @default(MONTHLY)
+  isProbationary         Boolean              @default(false)
+  probationEndDate       DateTime?            @db.Date
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("employee_payroll_profiles")
+}
+
+model SalaryGrade {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  name          String   @unique
+  designationId String?
+  minSalary     Decimal  @db.Decimal(14, 2)
+  midSalary     Decimal  @db.Decimal(14, 2)
+  maxSalary     Decimal  @db.Decimal(14, 2)
+  currency      String   @default("LKR")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  designation Designation?              @relation(fields: [designationId], references: [id], onDelete: SetNull)
+  bands       SalaryBand[]
+  structures  EmployeeSalaryStructure[]
+
+  @@index([designationId])
+  @@map("salary_grades")
+}
+
+model SalaryBand {
+  id        String   @id @default(uuid())
+  gradeId   String
+  name      String
+  minAmount Decimal  @db.Decimal(14, 2)
+  maxAmount Decimal  @db.Decimal(14, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  grade      SalaryGrade               @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  structures EmployeeSalaryStructure[]
+
+  @@unique([gradeId, name])
+  @@index([gradeId])
+  @@map("salary_bands")
+}
+
+model SalaryComponent {
+  id              String                  @id @default(uuid())
+  code            String                  @unique
+  name            String                  @unique
+  category        SalaryComponentCategory
+  calculationType SalaryComponentCalcType @default(FIXED)
+  defaultValue    Decimal                 @default(0) @db.Decimal(14, 2)
+  isTaxable       Boolean                 @default(true)
+  isEpfEtfLiable  Boolean                 @default(false)
+  isStatutory     Boolean                 @default(false)
+  isProratedOnLeave Boolean               @default(true)
+  displayOrder    Int                     @default(100)
+  isActive        Boolean                 @default(true)
+  description     String?
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  structureItems   EmployeeSalaryComponentItem[]
+  payslipLineItems PayslipLineItem[]
+
+  @@map("salary_components")
+}
+
+model EmployeeSalaryStructure {
+  id             String                @id @default(uuid())
+  userId         String
+  gradeId        String?
+  bandId         String?
+  effectiveFrom  DateTime              @db.Date
+  effectiveTo    DateTime?             @db.Date
+  status         SalaryStructureStatus @default(DRAFT)
+  structureType  SalaryStructureType   @default(PERMANENT)
+  basicSalary    Decimal               @db.Decimal(14, 2)
+  grossSalary    Decimal               @db.Decimal(14, 2)
+  currency       String                @default("LKR")
+  revisionReason SalaryRevisionReason  @default(NEW_HIRE)
+  notes          String?
+  createdById    String?
+  approvedById   String?
+  approvedAt     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  user       User                          @relation("EmployeeSalaryStructures", fields: [userId], references: [id], onDelete: Cascade)
+  grade      SalaryGrade?                  @relation(fields: [gradeId], references: [id], onDelete: SetNull)
+  band       SalaryBand?                   @relation(fields: [bandId], references: [id], onDelete: SetNull)
+  createdBy  User?                         @relation("SalaryStructureCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy User?                         @relation("SalaryStructureApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  items      EmployeeSalaryComponentItem[]
+
+  @@index([userId, status])
+  @@index([userId, effectiveFrom])
+  @@map("employee_salary_structures")
+}
+
+model EmployeeSalaryComponentItem {
+  id          String  @id @default(uuid())
+  structureId String
+  componentId String
+  amount      Decimal @db.Decimal(14, 2)
+  percentage  Decimal? @db.Decimal(6, 2)
+  isOverride  Boolean @default(false)
+
+  structure EmployeeSalaryStructure @relation(fields: [structureId], references: [id], onDelete: Cascade)
+  component SalaryComponent         @relation(fields: [componentId], references: [id], onDelete: Restrict)
+
+  @@unique([structureId, componentId])
+  @@index([structureId])
+  @@map("employee_salary_component_items")
+}
+
+model PayrollConfig {
+  id                        String                @id @default(uuid())
+  code                      String                @unique @default("DEFAULT")
+  defaultCurrency           String                @default("LKR")
+  defaultFrequency          PayrollFrequency      @default(MONTHLY)
+  cutoffDayOfMonth          Int                   @default(25)
+  payDayOfMonth             Int                   @default(28)
+  unpaidLeaveBasis          UnpaidLeaveBasis      @default(WORKING_DAYS)
+  overtimeMultiplierWeekday Decimal               @default(1.50) @db.Decimal(4, 2)
+  overtimeMultiplierWeekend Decimal               @default(2.00) @db.Decimal(4, 2)
+  overtimeMultiplierHoliday Decimal               @default(2.00) @db.Decimal(4, 2)
+  employeeEpfRate           Decimal               @default(8.00) @db.Decimal(5, 2)
+  employerEpfRate           Decimal               @default(12.00) @db.Decimal(5, 2)
+  employerEtfRate           Decimal               @default(3.00) @db.Decimal(5, 2)
+  statutoryRounding         StatutoryRoundingMode @default(TWO_DECIMALS)
+  requireTwoStepApproval    Boolean               @default(true)
+  enforceSegregationOfDuties Boolean              @default(true)
+  createdAt                 DateTime              @default(now())
+  updatedAt                 DateTime              @updatedAt
+
+  @@map("payroll_configs")
+}
+
+model TaxSlabSet {
+  id            String       @id @default(uuid())
+  name          String       @unique
+  taxTableType  TaxTableType @default(PRIMARY_MONTHLY)
+  currency      String       @default("LKR")
+  effectiveFrom DateTime     @db.Date
+  effectiveTo   DateTime?    @db.Date
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  slabs TaxSlab[]
+
+  @@index([taxTableType, isActive])
+  @@map("tax_slab_sets")
+}
+
+model TaxSlab {
+  id                String   @id @default(uuid())
+  slabSetId         String
+  minAmount         Decimal  @db.Decimal(14, 2)
+  maxAmount         Decimal? @db.Decimal(14, 2)
+  ratePercent       Decimal  @db.Decimal(5, 2)
+  constantDeduction Decimal  @default(0) @db.Decimal(14, 2)
+  sortOrder         Int      @default(1)
+
+  slabSet TaxSlabSet @relation(fields: [slabSetId], references: [id], onDelete: Cascade)
+
+  @@index([slabSetId, sortOrder])
+  @@map("tax_slabs")
+}
+
+model PayrollRun {
+  id                        String           @id @default(uuid())
+  runCode                   String           @unique
+  frequency                 PayrollFrequency @default(MONTHLY)
+  periodStart               DateTime         @db.Date
+  periodEnd                 DateTime         @db.Date
+  leaveCutoffDate           DateTime         @db.Date
+  paymentDate               DateTime         @db.Date
+  status                    PayrollRunStatus @default(DRAFT)
+  totalEmployees            Int              @default(0)
+  totalGross                Decimal          @default(0) @db.Decimal(16, 2)
+  totalDeductions           Decimal          @default(0) @db.Decimal(16, 2)
+  totalNet                  Decimal          @default(0) @db.Decimal(16, 2)
+  totalEmployerContributions Decimal         @default(0) @db.Decimal(16, 2)
+  notes                     String?
+  createdById               String
+  reviewedById              String?
+  reviewedAt                DateTime?
+  approvedById              String?
+  approvedAt                DateTime?
+  paidById                  String?
+  paidAt                    DateTime?
+  finalizedById             String?
+  finalizedAt               DateTime?
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+
+  payslips       Payslip[]
+  approvalLogs   PayrollApprovalLog[]
+  adjustments    PayrollAdjustment[]
+  paymentBatches PayrollPaymentBatch[]
+
+  @@index([status])
+  @@index([periodStart, periodEnd])
+  @@map("payroll_runs")
+}
+
+model PayrollApprovalLog {
+  id           String                @id @default(uuid())
+  payrollRunId String
+  actorId      String
+  action       PayrollApprovalAction
+  comment      String?
+  createdAt    DateTime              @default(now())
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  actor      User       @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([payrollRunId])
+  @@map("payroll_approval_logs")
+}
+
+model Payslip {
+  id                      String               @id @default(uuid())
+  payrollRunId            String
+  userId                  String
+  payslipNumber           String
+  version                 Int                  @default(1)
+  parentPayslipId         String?
+  isLatestVersion         Boolean              @default(true)
+  reissueReason           String?
+  employeeCode            String?
+  employeeName            String
+  designationName         String?
+  departmentName          String?
+  branchName              String?
+  employmentType          EmploymentType?
+  joiningDate             DateTime?            @db.Date
+  maskedBankAccount       String?
+  workingDays             Decimal              @default(0) @db.Decimal(6, 2)
+  paidLeaveDays           Decimal              @default(0) @db.Decimal(6, 2)
+  unpaidLeaveDays         Decimal              @default(0) @db.Decimal(6, 2)
+  absentDays              Decimal              @default(0) @db.Decimal(6, 2)
+  approvedOvertimeMinutes Int                  @default(0)
+  basicSalary             Decimal              @default(0) @db.Decimal(14, 2)
+  totalAllowances         Decimal              @default(0) @db.Decimal(14, 2)
+  overtimePay             Decimal              @default(0) @db.Decimal(14, 2)
+  bonusPay                Decimal              @default(0) @db.Decimal(14, 2)
+  grossEarnings           Decimal              @default(0) @db.Decimal(14, 2)
+  totalDeductions         Decimal              @default(0) @db.Decimal(14, 2)
+  netSalary               Decimal              @default(0) @db.Decimal(14, 2)
+  employerContributions   Decimal              @default(0) @db.Decimal(14, 2)
+  paymentStatus           PayslipPaymentStatus @default(PENDING)
+  isPublished             Boolean              @default(false)
+  publishedAt             DateTime?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  payrollRun    PayrollRun        @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentPayslip Payslip?          @relation("PayslipVersions", fields: [parentPayslipId], references: [id], onDelete: SetNull)
+  reissues      Payslip[]         @relation("PayslipVersions")
+  lineItems     PayslipLineItem[]
+  paymentItems  PayrollPaymentItem[]
+
+  @@unique([payslipNumber, version])
+  @@index([payrollRunId])
+  @@index([userId, isLatestVersion])
+  @@map("payslips")
+}
+
+model PayslipLineItem {
+  id          String                  @id @default(uuid())
+  payslipId   String
+  componentId String?
+  code        String
+  name        String
+  category    SalaryComponentCategory
+  amount      Decimal                 @db.Decimal(14, 2)
+  notes       String?
+
+  payslip   Payslip          @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  component SalaryComponent? @relation(fields: [componentId], references: [id], onDelete: SetNull)
+
+  @@index([payslipId])
+  @@map("payslip_line_items")
+}
+
+model PayrollAdjustment {
+  id                String                  @id @default(uuid())
+  userId            String
+  payrollRunId      String?
+  type              PayrollAdjustmentType
+  description       String
+  amount            Decimal                 @db.Decimal(14, 2)
+  isTaxable         Boolean                 @default(true)
+  isEpfEtfLiable    Boolean                 @default(false)
+  targetPeriodStart DateTime                @db.Date
+  status            PayrollAdjustmentStatus @default(PENDING)
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payrollRun PayrollRun? @relation(fields: [payrollRunId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status])
+  @@index([payrollRunId])
+  @@map("payroll_adjustments")
+}
+
+model PayrollPaymentBatch {
+  id            String               @id @default(uuid())
+  payrollRunId  String
+  batchCode     String               @unique
+  paymentMethod PayrollPaymentMethod @default(BANK_TRANSFER)
+  status        PaymentBatchStatus   @default(DRAFT)
+  totalAmount   Decimal              @default(0) @db.Decimal(16, 2)
+  itemCount     Int                  @default(0)
+  exportedAt    DateTime?
+  reconciledAt  DateTime?
+  createdById   String
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  payrollRun PayrollRun           @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  items      PayrollPaymentItem[]
+
+  @@index([payrollRunId])
+  @@map("payroll_payment_batches")
+}
+
+model PayrollPaymentItem {
+  id            String               @id @default(uuid())
+  batchId       String
+  payslipId     String
+  userId        String
+  amount        Decimal              @db.Decimal(14, 2)
+  paymentMethod PayrollPaymentMethod @default(BANK_TRANSFER)
+  bankReference String?
+  status        PayslipPaymentStatus @default(PENDING)
+  paidAt        DateTime?
+  failureReason String?
+
+  batch   PayrollPaymentBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  payslip Payslip             @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
+  @@index([payslipId])
+  @@map("payroll_payment_items")
 }

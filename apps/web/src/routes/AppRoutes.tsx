@@ -14,6 +14,9 @@ import { LeaveManagementPage } from '../pages/LeaveManagementPage';
 import { TimesheetPage } from '../pages/TimesheetPage';
 import { TimesheetManagementPage } from '../pages/TimesheetManagementPage';
 import { HrAttendancePage } from '../pages/HrAttendancePage';
+import { HrPayrollPage } from '../pages/HrPayrollPage';
+import { ManagerPayrollVerificationPage } from '../pages/ManagerPayrollVerificationPage';
+import { MyPayrollPage } from '../pages/MyPayrollPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
@@ -40,6 +43,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/designations" element={<DesignationsPage />} />
         <Route path="/employee/leave" element={<LeavePage />} />
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
+        <Route path="/employee/payslip" element={<MyPayrollPage />} />
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
@@ -101,6 +105,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/hr/dashboard" element={<DashboardPage />} />
         <Route path="/hr/employees" element={<DashboardPage />} />
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
+        <Route path="/hr/payroll" element={<HrPayrollPage />} />
         <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />
       </Route>
 
@@ -123,7 +128,7 @@ export const AppRoutes: React.FC = () => {
         }
       >
         <Route path="/finance/dashboard" element={<DashboardPage />} />
-        <Route path="/finance/payroll" element={<DashboardPage />} />
+        <Route path="/finance/payroll" element={<HrPayrollPage defaultTab="payments" />} />
         <Route path="/finance/expenses" element={<DashboardPage />} />
       </Route>
 
@@ -135,6 +140,7 @@ export const AppRoutes: React.FC = () => {
       >
         <Route path="/manager/team" element={<DashboardPage />} />
         <Route path="/manager/leave-approvals" element={<Navigate to="/leave/manage" replace />} />
+        <Route path="/manager/payroll-verification" element={<ManagerPayrollVerificationPage />} />
         <Route path="/manager/kpi" element={<DashboardPage />} />
       </Route>
 
@@ -158,7 +164,6 @@ export const AppRoutes: React.FC = () => {
         }
       >
         <Route path="/employee/dashboard" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/employee/payslip" element={<DashboardPage />} />
         <Route path="/employee/profile" element={<Navigate to="/profile" replace />} />
         <Route path="/employee/timesheet" element={<DashboardPage />} />
       </Route>

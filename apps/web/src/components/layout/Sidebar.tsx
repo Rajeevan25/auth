@@ -102,6 +102,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
     items: [
       { label: 'My Team', to: '/manager/team', icon: Users },
+      { label: 'Payroll Verification', to: '/manager/payroll-verification', icon: CheckSquare },
       { label: 'Team KPIs', to: '/manager/kpi', icon: TrendingUp },
     ],
   },
@@ -125,6 +126,12 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
         label: 'Attendance',
         to: '/hr/attendance',
         icon: Clock,
+        roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+      },
+      {
+        label: 'Payroll',
+        to: '/hr/payroll',
+        icon: DollarSign,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
       },
       {

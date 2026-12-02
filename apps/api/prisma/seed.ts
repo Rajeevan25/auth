@@ -441,7 +441,243 @@ async function main() {
     });
   }
 
-  console.log('\n[Seed] Done! Departments, designations, users, profiles, and leave config seeded.');
+  // ─── Payroll Config, Sri Lanka EPF/ETF Components, Grades & APIT 2025/2026 ───
+  await prisma.payrollConfig.upsert({
+    where: { code: 'DEFAULT' },
+    update: {},
+    create: {
+      code: 'DEFAULT',
+      defaultCurrency: 'LKR',
+      defaultFrequency: 'MONTHLY',
+      cutoffDayOfMonth: 25,
+      payDayOfMonth: 28,
+      unpaidLeaveBasis: 'WORKING_DAYS',
+      overtimeMultiplierWeekday: 1.5,
+      overtimeMultiplierWeekend: 2.0,
+      overtimeMultiplierHoliday: 2.0,
+      employeeEpfRate: 8.0,
+      employerEpfRate: 12.0,
+      employerEtfRate: 3.0,
+      statutoryRounding: 'TWO_DECIMALS',
+      requireTwoStepApproval: true,
+      enforceSegregationOfDuties: true,
+    },
+  });
+
+  const payrollComponents = [
+    {
+      code: 'BASIC',
+      name: 'Basic Salary',
+      category: 'EARNING' as const,
+      calculationType: 'FIXED' as const,
+      isTaxable: true,
+      isEpfEtfLiable: true,
+      isStatutory: false,
+      isProratedOnLeave: true,
+      displayOrder: 10,
+    },
+    {
+      code: 'HOUSING',
+      name: 'Housing Allowance',
+      category: 'EARNING' as const,
+      calculationType: 'FIXED' as const,
+      isTaxable: true,
+      isEpfEtfLiable: true,
+      isStatutory: false,
+      isProratedOnLeave: true,
+      displayOrder: 20,
+    },
+    {
+      code: 'TRANSPORT',
+      name: 'Transport Allowance',
+      category: 'EARNING' as const,
+      calculationType: 'FIXED' as const,
+      isTaxable: true,
+      isEpfEtfLiable: true,
+      isStatutory: false,
+      isProratedOnLeave: true,
+      displayOrder: 30,
+    },
+    {
+      code: 'MEAL',
+      name: 'Meal Allowance',
+      category: 'EARNING' as const,
+      calculationType: 'FIXED' as const,
+      isTaxable: true,
+      isEpfEtfLiable: true,
+      isStatutory: false,
+      isProratedOnLeave: true,
+      displayOrder: 40,
+    },
+    {
+      code: 'OVERTIME',
+      name: 'Overtime',
+      category: 'EARNING' as const,
+      calculationType: 'VARIABLE_INPUT' as const,
+      isTaxable: true,
+      isEpfEtfLiable: false,
+      isStatutory: false,
+      isProratedOnLeave: false,
+      displayOrder: 50,
+    },
+    {
+      code: 'BONUS',
+      name: 'Performance Bonus',
+      category: 'EARNING' as const,
+      calculationType: 'VARIABLE_INPUT' as const,
+      isTaxable: true,
+      isEpfEtfLiable: false,
+      isStatutory: false,
+      isProratedOnLeave: false,
+      displayOrder: 60,
+    },
+    {
+      code: 'EPF_EMP',
+      name: 'Employee EPF (8%)',
+      category: 'DEDUCTION' as const,
+      calculationType: 'PERCENTAGE_OF_GROSS' as const,
+      defaultValue: 8,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: true,
+      isProratedOnLeave: false,
+      displayOrder: 110,
+    },
+    {
+      code: 'APIT',
+      name: 'APIT / PAYE Income Tax',
+      category: 'DEDUCTION' as const,
+      calculationType: 'VARIABLE_INPUT' as const,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: true,
+      isProratedOnLeave: false,
+      displayOrder: 120,
+    },
+    {
+      code: 'UNPAID_LEAVE',
+      name: 'Unpaid Leave Deduction',
+      category: 'DEDUCTION' as const,
+      calculationType: 'VARIABLE_INPUT' as const,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: false,
+      isProratedOnLeave: false,
+      displayOrder: 130,
+    },
+    {
+      code: 'ADVANCE',
+      name: 'Salary Advance Recovery',
+      category: 'DEDUCTION' as const,
+      calculationType: 'VARIABLE_INPUT' as const,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: false,
+      isProratedOnLeave: false,
+      displayOrder: 140,
+    },
+    {
+      code: 'OTHER_DED',
+      name: 'Other Deductions',
+      category: 'DEDUCTION' as const,
+      calculationType: 'VARIABLE_INPUT' as const,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: false,
+      isProratedOnLeave: false,
+      displayOrder: 150,
+    },
+    {
+      code: 'EPF_EMPR',
+      name: 'Employer EPF (12%)',
+      category: 'EMPLOYER_CONTRIBUTION' as const,
+      calculationType: 'PERCENTAGE_OF_GROSS' as const,
+      defaultValue: 12,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: true,
+      isProratedOnLeave: false,
+      displayOrder: 210,
+    },
+    {
+      code: 'ETF_EMPR',
+      name: 'Employer ETF (3%)',
+      category: 'EMPLOYER_CONTRIBUTION' as const,
+      calculationType: 'PERCENTAGE_OF_GROSS' as const,
+      defaultValue: 3,
+      isTaxable: false,
+      isEpfEtfLiable: false,
+      isStatutory: true,
+      isProratedOnLeave: false,
+      displayOrder: 220,
+    },
+  ];
+
+  for (const comp of payrollComponents) {
+    await prisma.salaryComponent.upsert({
+      where: { code: comp.code },
+      update: {},
+      create: comp,
+    });
+  }
+
+  const existingApit = await prisma.taxSlabSet.findUnique({
+    where: { name: 'Sri Lanka APIT Table 01 (2025/2026)' },
+  });
+  if (!existingApit) {
+    await prisma.taxSlabSet.create({
+      data: {
+        name: 'Sri Lanka APIT Table 01 (2025/2026)',
+        taxTableType: 'PRIMARY_MONTHLY',
+        currency: 'LKR',
+        effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+        isActive: true,
+        slabs: {
+          create: [
+            { minAmount: 0, maxAmount: 150000, ratePercent: 0, constantDeduction: 0, sortOrder: 1 },
+            { minAmount: 150001, maxAmount: 233333, ratePercent: 6, constantDeduction: 9000, sortOrder: 2 },
+            { minAmount: 233334, maxAmount: 275000, ratePercent: 18, constantDeduction: 37000, sortOrder: 3 },
+            { minAmount: 275001, maxAmount: 316667, ratePercent: 24, constantDeduction: 53500, sortOrder: 4 },
+            { minAmount: 316668, maxAmount: 358333, ratePercent: 30, constantDeduction: 72500, sortOrder: 5 },
+            { minAmount: 358334, maxAmount: null, ratePercent: 36, constantDeduction: 94000, sortOrder: 6 },
+          ],
+        },
+      },
+    });
+  }
+
+  const gradeSeeds = [
+    { code: 'G-TRAINEE', name: 'Grade T1 - Trainee', designationCode: 'TRAINEE', minSalary: 40000, midSalary: 55000, maxSalary: 75000 },
+    { code: 'G-ASSOC', name: 'Grade A1 - Associate', designationCode: 'ASSOCIATE', minSalary: 80000, midSalary: 110000, maxSalary: 140000 },
+    { code: 'G-JUNIOR', name: 'Grade J1 - Junior', designationCode: 'JUNIOR', minSalary: 120000, midSalary: 160000, maxSalary: 210000 },
+    { code: 'G-SENIOR', name: 'Grade S1 - Senior', designationCode: 'SENIOR', minSalary: 200000, midSalary: 280000, maxSalary: 380000 },
+  ];
+
+  for (const g of gradeSeeds) {
+    const des = await prisma.designation.findUnique({ where: { code: g.designationCode } });
+    const existingGrade = await prisma.salaryGrade.findUnique({ where: { code: g.code } });
+    if (!existingGrade) {
+      await prisma.salaryGrade.create({
+        data: {
+          code: g.code,
+          name: g.name,
+          designationId: des?.id ?? null,
+          minSalary: g.minSalary,
+          midSalary: g.midSalary,
+          maxSalary: g.maxSalary,
+          currency: 'LKR',
+          bands: {
+            create: [
+              { name: 'Band A (Entry)', minAmount: g.minSalary, maxAmount: g.midSalary },
+              { name: 'Band B (Established)', minAmount: g.midSalary, maxAmount: g.maxSalary },
+            ],
+          },
+        },
+      });
+    }
+  }
+
+  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, and payroll config seeded.');
 }
 
 main()
