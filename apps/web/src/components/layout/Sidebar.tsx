@@ -18,6 +18,7 @@ import {
   Settings,
   Building2,
   Award,
+  FolderKanban,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -79,6 +80,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
         ],
       },
       { label: 'Departments', to: '/departments', icon: Building2 },
+      { label: 'Projects', to: '/projects', icon: FolderKanban },
       { label: 'Designations', to: '/designations', icon: Award },
     ],
   },

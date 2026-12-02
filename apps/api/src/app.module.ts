@@ -16,6 +16,7 @@ import { AttendanceModule } from './attendance/attendance.module';
 import { TimesheetModule } from './timesheet/timesheet.module';
 import { PayrollModule } from './payroll/payroll.module';
 import { WorkAccessModule } from './work-access/work-access.module';
+import { ProjectsModule } from './projects/projects.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { WorkAccessModule } from './work-access/work-access.module';
     AttendanceModule,
     TimesheetModule,
     PayrollModule,
+    ProjectsModule,
   ],
   providers: [
     {

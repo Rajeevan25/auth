@@ -53,6 +53,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/profile': null,
   '/departments': null,
   '/designations': null,
+  '/projects': null,
   '/employee/leave': null,
   '/employee/timesheet': null,
   '/employee/payslip': null,
@@ -105,7 +106,11 @@ export function canRoleAccessPath(role: string, pathname: string): boolean {
   if (pathname.startsWith('/users/')) {
     return ROUTE_ROLES.usersDirectory.includes(role);
   }
-  if (pathname.startsWith('/departments/') || pathname.startsWith('/designations/')) {
+  if (
+    pathname.startsWith('/departments/') ||
+    pathname.startsWith('/designations/') ||
+    pathname.startsWith('/projects/')
+  ) {
     return true;
   }
   if (!(pathname in PROTECTED_ROUTE_ROLES)) {

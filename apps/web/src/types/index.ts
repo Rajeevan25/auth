@@ -317,6 +317,168 @@ export interface DepartmentReportResponse {
   pendingProjectApprovalsCount: number;
 }
 
+// ─── Projects Module (Phase 3) ────────────────────────────────────────────────
+export type MilestoneStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'DELAYED' | 'CANCELLED';
+
+export interface ProjectListItem {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  clientName?: string | null;
+  owningDepartmentId?: string | null;
+  owningDepartment?: { id: string; name: string; code: string; budgetCurrency?: string } | null;
+  projectManagerId?: string | null;
+  projectManager?: { id: string; name: string; email: string; role?: UserRole } | null;
+  sponsorId?: string | null;
+  sponsor?: { id: string; name: string; email: string; role?: UserRole } | null;
+  participatingDepartments: Array<{
+    id: string;
+    departmentId: string;
+    role: string;
+    department: { id: string; name: string; code: string };
+  }>;
+  priority: WorkPriority;
+  status: ProjectStatus;
+  isBillableDefault: boolean;
+  isActive: boolean;
+  startDate?: string | null;
+  targetDate?: string | null;
+  actualCompletionDate?: string | null;
+  budget?: number | null;
+  spentBudget: number;
+  totalTasks: number;
+  completedTasks: number;
+  taskCompletionPercent: number;
+  _count: {
+    teams: number;
+    milestones: number;
+    documents: number;
+    tasks: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectMilestoneItem {
+  id: string;
+  projectId: string;
+  title: string;
+  description?: string | null;
+  dueDate?: string | null;
+  completedAt?: string | null;
+  status: MilestoneStatus;
+  ownerId?: string | null;
+  owner?: { id: string; name: string; email: string } | null;
+  orderIndex: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectDocumentItem {
+  id: string;
+  projectId: string;
+  title: string;
+  fileName: string;
+  storageKey: string;
+  mimeType: string;
+  sizeBytes: number;
+  category?: string | null;
+  uploadedById: string;
+  uploadedBy?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+}
+
+export interface ProjectAuditLogItem {
+  id: string;
+  projectId: string;
+  actorId: string;
+  action: string;
+  fromStatus?: ProjectStatus | null;
+  toStatus?: ProjectStatus | null;
+  reason?: string | null;
+  metadataJson?: Record<string, unknown> | null;
+  actor?: { id: string; name: string; email: string } | null;
+  createdAt: string;
+}
+
+export interface ProjectTeamSummaryItem {
+  id: string;
+  projectId: string;
+  name: string;
+  code: string;
+  description?: string | null;
+  headId?: string | null;
+  head?: { id: string; name: string; email: string } | null;
+  status: string;
+  objectives?: string | null;
+  weeklyCapacityHours: number;
+  _count?: { members: number; tasks: number };
+}
+
+export interface ProjectDetail {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  clientName?: string | null;
+  owningDepartmentId?: string | null;
+  owningDepartment?: {
+    id: string;
+    name: string;
+    code: string;
+    budgetCurrency?: string;
+    headId?: string | null;
+  } | null;
+  projectManagerId?: string | null;
+  projectManager?: { id: string; name: string; email: string; role?: UserRole } | null;
+  sponsorId?: string | null;
+  sponsor?: { id: string; name: string; email: string; role?: UserRole } | null;
+  approvedBy?: { id: string; name: string; email: string } | null;
+  approvedAt?: string | null;
+  cancellationReason?: string | null;
+  cancelledAt?: string | null;
+  rejectionReason?: string | null;
+  rejectedAt?: string | null;
+  priority: WorkPriority;
+  status: ProjectStatus;
+  isBillableDefault: boolean;
+  isActive: boolean;
+  startDate?: string | null;
+  targetDate?: string | null;
+  actualCompletionDate?: string | null;
+  budget?: number | null;
+  spentBudget: number;
+  participatingDepartments: Array<{
+    id: string;
+    departmentId: string;
+    role: string;
+    department: { id: string; name: string; code: string };
+    createdAt: string;
+  }>;
+  teams: ProjectTeamSummaryItem[];
+  milestones: ProjectMilestoneItem[];
+  documents: ProjectDocumentItem[];
+  auditLogs: ProjectAuditLogItem[];
+  taskSummary: {
+    totalTasks: number;
+    completedTasks: number;
+    inProgressTasks: number;
+    blockedTasks: number;
+    completionPercent: number;
+    estimatedHours: number;
+    actualHours: number;
+  };
+  permissions: {
+    actorRoles: string[];
+    canManage: boolean;
+    canApprove: boolean;
+    allowedTransitions: ProjectStatus[];
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Designation {
   id: string;
   name: string;

@@ -11,6 +11,8 @@ import { UserDetailPage } from '../pages/UserDetailPage';
 import { DepartmentsPage } from '../pages/DepartmentsPage';
 import { DepartmentDetailPage } from '../pages/DepartmentDetailPage';
 import { DesignationsPage } from '../pages/DesignationsPage';
+import { ProjectsPage } from '../pages/ProjectsPage';
+import { ProjectDetailPage } from '../pages/ProjectDetailPage';
 import { OrgDetailPage } from '../pages/OrgDetailPage';
 import { LeavePage } from '../pages/LeavePage';
 import { LeaveManagementPage } from '../pages/LeaveManagementPage';
@@ -47,6 +49,8 @@ export const AppRoutes: React.FC = () => {
         <Route path="/departments/:id" element={<DepartmentDetailPage />} />
         <Route path="/designations" element={<DesignationsPage />} />
         <Route path="/designations/:id" element={<OrgDetailPage type="designation" />} />
+        <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/projects/:id" element={<ProjectDetailPage />} />
         <Route path="/employee/leave" element={<LeavePage />} />
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
         <Route path="/employee/payslip" element={<MyPayrollPage />} />
