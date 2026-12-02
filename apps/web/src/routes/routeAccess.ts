@@ -56,6 +56,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/projects': null,
   '/teams': null,
   '/tasks': null,
+  '/workspace': null,
   '/employee/leave': null,
   '/employee/timesheet': null,
   '/employee/payslip': null,

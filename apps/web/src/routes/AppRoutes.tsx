@@ -16,6 +16,7 @@ import { ProjectDetailPage } from '../pages/ProjectDetailPage';
 import { TeamsPage } from '../pages/TeamsPage';
 import { TeamDetailPage } from '../pages/TeamDetailPage';
 import { TasksPage } from '../pages/TasksPage';
+import { MyWorkspacePage } from '../pages/MyWorkspacePage';
 import { OrgDetailPage } from '../pages/OrgDetailPage';
 import { LeavePage } from '../pages/LeavePage';
 import { LeaveManagementPage } from '../pages/LeaveManagementPage';
@@ -57,6 +58,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/teams" element={<TeamsPage />} />
         <Route path="/teams/:id" element={<TeamDetailPage />} />
         <Route path="/tasks" element={<TasksPage />} />
+        <Route path="/workspace" element={<MyWorkspacePage />} />
         <Route path="/employee/leave" element={<LeavePage />} />
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
         <Route path="/employee/payslip" element={<MyPayrollPage />} />
@@ -108,7 +110,7 @@ export const AppRoutes: React.FC = () => {
 
       {/* ── Manager Routes ────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.manager} />}>
-        <Route path="/manager/team" element={<DashboardPage />} />
+        <Route path="/manager/team" element={<TeamsPage />} />
         <Route path="/manager/leave-approvals" element={<Navigate to="/leave/manage" replace />} />
         <Route path="/manager/payroll-verification" element={<ManagerPayrollVerificationPage />} />
         <Route path="/manager/kpi" element={<DashboardPage />} />
@@ -116,7 +118,7 @@ export const AppRoutes: React.FC = () => {
 
       {/* ── Team Lead Routes ──────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.teamLead} />}>
-        <Route path="/team-lead/tasks" element={<DashboardPage />} />
+        <Route path="/team-lead/tasks" element={<TasksPage />} />
       </Route>
 
       {/* ── Employee Routes (all designations: SENIOR/JUNIOR/ASSOCIATE/TRAINEE) */}

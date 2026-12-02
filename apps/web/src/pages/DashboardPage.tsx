@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   ShieldCheck,
   User,
@@ -10,10 +12,13 @@ import {
   Timer,
   CheckCircle2,
   AlertTriangle,
+  Briefcase,
+  ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useAttendancePunch } from '../hooks/useAttendancePunch';
 import { BreakType } from '../lib/attendance-api';
+import { getWorkspaceDashboard } from '../lib/workspace-api';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { RoleWidgets, getLeaveQuota } from '../components/dashboard/RoleWidgets';
@@ -39,6 +44,12 @@ export const DashboardPage: React.FC = () => {
     startBreakMutation,
     endBreakMutation,
   } = useAttendancePunch();
+
+  const workspaceQuery = useQuery({
+    queryKey: ['workspace-dashboard'],
+    queryFn: () => getWorkspaceDashboard().then((r) => r.data),
+    staleTime: 60_000,
+  });
 
   const formattedDate = user?.createdAt
     ? new Date(user.createdAt).toLocaleDateString('en-US', {
@@ -258,6 +269,36 @@ export const DashboardPage: React.FC = () => {
             </dl>
           </div>
         </div>
+
+        {/* My Work Snapshot */}
+        {workspaceQuery.data && (
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400">
+                <Briefcase className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                  My Work Snapshot
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {workspaceQuery.data.metrics.totalAssignedTasks} assigned ·{' '}
+                  {workspaceQuery.data.metrics.inProgressTasks} in progress ·{' '}
+                  {workspaceQuery.data.metrics.overdueTasks} overdue ·{' '}
+                  {workspaceQuery.data.metrics.totalAllocationPercent}% project allocation
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/workspace"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition self-start lg:self-auto"
+            >
+              Open My Workspace
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        )}
 
         {/* Role-Specific Workspace Widgets */}
         <RoleWidgets role={user?.role} designation={user?.designation} />

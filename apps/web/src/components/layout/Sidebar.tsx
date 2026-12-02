@@ -56,6 +56,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
   {
     title: 'My Space',
     items: [
+      { label: 'My Workspace', to: '/workspace', icon: Briefcase },
       { label: 'My Profile', to: '/profile', icon: User },
       { label: 'My Leave', to: '/employee/leave', icon: Calendar },
       { label: 'Timesheet', to: '/employee/timesheet', icon: Clock },

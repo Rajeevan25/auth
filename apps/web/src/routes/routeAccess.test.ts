@@ -24,6 +24,10 @@ describe('routeAccess', () => {
     it('allows any authenticated role on general protected routes', () => {
       expect(canRoleAccessPath('EMPLOYEE', '/profile')).toBe(true);
       expect(canRoleAccessPath('FINANCE_EXECUTIVE', '/employee/leave')).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/workspace')).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/projects')).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/teams')).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/tasks')).toBe(true);
     });
 
     it('enforces role restrictions on role-specific routes', () => {

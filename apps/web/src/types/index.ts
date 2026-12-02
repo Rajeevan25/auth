@@ -827,6 +827,102 @@ export interface TaskDetail {
   updatedAt: string;
 }
 
+// ─── Personal Workspace (Phase 6) ─────────────────────────────────────────────
+export interface WorkspaceDashboardResponse {
+  metrics: {
+    totalAssignedTasks: number;
+    inProgressTasks: number;
+    completedTasks: number;
+    overdueTasks: number;
+    dueTodayTasks: number;
+    totalAllocationPercent: number;
+    isOverAllocated: boolean;
+  };
+  upcomingDeadlines: Array<{
+    id: string;
+    taskCode?: string | null;
+    name: string;
+    priority: WorkPriority;
+    status: TaskStatus;
+    dueDate?: string | null;
+    project: { id: string; code: string; name: string };
+    team?: { id: string; code: string; name: string } | null;
+  }>;
+  projectAllocation: {
+    totalAllocationPercent: number;
+    isOverAllocated: boolean;
+    allocations: Array<{
+      projectId: string;
+      projectCode: string;
+      projectName: string;
+      teamId: string;
+      teamCode: string;
+      teamName: string;
+      roleInTeam: string;
+      allocationPercent: number;
+    }>;
+  };
+  teams: Array<{
+    id: string;
+    code: string;
+    name: string;
+    status: TeamStatus;
+    isHead: boolean;
+    roleInTeam: string;
+    allocationPercent: number | null;
+    memberCount: number;
+    head?: { id: string; name: string; email: string } | null;
+    project: { id: string; code: string; name: string; status: ProjectStatus };
+  }>;
+}
+
+export interface WorkspaceSubtaskItem {
+  id: string;
+  taskCode?: string | null;
+  name: string;
+  priority: WorkPriority;
+  status: TaskStatus;
+  dueDate?: string | null;
+  estimatedHours?: number | null;
+  actualHours: number;
+  progressPercent: number;
+  isOverdue: boolean;
+  project: { id: string; code: string; name: string };
+  team?: { id: string; code: string; name: string } | null;
+  parentTask?: { id: string; taskCode?: string | null; name: string; status: TaskStatus } | null;
+}
+
+export interface WorkspaceProjectItem {
+  id: string;
+  code: string;
+  name: string;
+  status: ProjectStatus;
+  priority: WorkPriority;
+  targetDate?: string | null;
+  owningDepartment?: { id: string; code: string; name: string } | null;
+  projectManager?: { id: string; name: string; email: string } | null;
+  myRole: string;
+  myAssignedTasks: number;
+  myCompletedTasks: number;
+  teamCount: number;
+  milestoneCount: number;
+}
+
+export interface WorkspaceTeamItem {
+  id: string;
+  code: string;
+  name: string;
+  status: TeamStatus;
+  project: { id: string; code: string; name: string; status: ProjectStatus };
+  head?: { id: string; name: string; email: string } | null;
+  isHead: boolean;
+  myRoleInTeam: string;
+  myAllocationPercent: number | null;
+  memberCount: number;
+  activeTaskCount: number;
+  weeklyCapacityHours: number;
+}
+
 export interface Designation {
   id: string;
   name: string;
