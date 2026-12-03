@@ -24,6 +24,44 @@ describe('ExpensesService & FinanceService Controls', () => {
     );
   });
 
+  it('approves a FINANCE_REVIEW claim to APPROVED even if matrix stages omit FINANCE_REVIEW', async () => {
+    const updateMock = jest.fn<() => Promise<any>>().mockResolvedValue({
+      id: 'claim-1',
+      status: ExpenseClaimStatus.APPROVED,
+    });
+    const logCreateMock = jest.fn<() => Promise<any>>().mockResolvedValue({});
+
+    const prismaMock = {
+      expenseClaim: {
+        findUnique: jest.fn<() => Promise<any>>().mockResolvedValue({
+          id: 'claim-1',
+          employeeId: 'emp-1',
+          status: ExpenseClaimStatus.FINANCE_REVIEW,
+          baseAmount: 21000,
+        }),
+      },
+      approvalMatrixRule: {
+        findMany: jest.fn<() => Promise<any>>().mockResolvedValue([
+          {
+            minAmount: 10001,
+            maxAmount: 50000,
+            requiredStages: ['MANAGER_REVIEW', 'DEPT_APPROVAL'],
+          },
+        ]),
+      },
+      $transaction: jest.fn(async (cb: any) =>
+        cb({
+          expenseClaim: { update: updateMock },
+          expenseApprovalLog: { create: logCreateMock },
+        }),
+      ),
+    } as any;
+
+    const service = new ExpensesService(prismaMock, {} as FinanceService);
+    const result = await service.approveClaim('claim-1', 'fin-1', 'Finance approved');
+    expect(result.status).toBe(ExpenseClaimStatus.APPROVED);
+  });
+
   it('rejects unbalanced journal entries where debit != credit', async () => {
     const financeService = new FinanceService({} as any);
 

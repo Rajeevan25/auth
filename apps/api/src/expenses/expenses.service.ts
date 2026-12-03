@@ -229,12 +229,20 @@ export class ExpensesService {
 
     const stages = await this.resolveStagesForClaim(Number(claim.baseAmount));
     const idx = stages.indexOf(claim.status);
-    if (idx === -1) {
+    let nextStatus: ExpenseClaimStatus;
+
+    if (idx !== -1) {
+      nextStatus = idx + 1 < stages.length ? stages[idx + 1] : ExpenseClaimStatus.APPROVED;
+    } else if (claim.status === ExpenseClaimStatus.FINANCE_REVIEW) {
+      nextStatus = ExpenseClaimStatus.APPROVED;
+    } else if (
+      claim.status === ExpenseClaimStatus.MANAGER_REVIEW ||
+      claim.status === ExpenseClaimStatus.DEPT_APPROVAL
+    ) {
+      nextStatus = ExpenseClaimStatus.FINANCE_REVIEW;
+    } else {
       throw new BadRequestException(`Claim in status ${claim.status} is not awaiting approval.`);
     }
-
-    const nextStatus =
-      idx + 1 < stages.length ? stages[idx + 1] : ExpenseClaimStatus.APPROVED;
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.expenseClaim.update({

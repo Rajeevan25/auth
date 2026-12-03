@@ -1,5 +1,5 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useLayoutEffect, useRef } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard,
@@ -180,7 +180,28 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
+  const location = useLocation();
+  const desktopAsideRef = useRef<HTMLElement | null>(null);
   const userRole = user?.role ?? 'EMPLOYEE';
+
+  useLayoutEffect(() => {
+    const el = desktopAsideRef.current;
+    if (!el) return;
+
+    const saved = sessionStorage.getItem('sidebar_scroll_top');
+    if (saved !== null) {
+      el.scrollTop = Number(saved);
+    }
+
+    const activeLink = el.querySelector<HTMLElement>('[aria-current="page"]');
+    if (activeLink) {
+      const asideRect = el.getBoundingClientRect();
+      const linkRect = activeLink.getBoundingClientRect();
+      if (linkRect.top < asideRect.top || linkRect.bottom > asideRect.bottom) {
+        activeLink.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }, [location.pathname]);
   const canManageLeave = LEAVE_MANAGE_ROLES.includes(userRole);
 
   const { data: pendingCountData } = useQuery({
@@ -245,7 +266,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+      <aside
+        ref={desktopAsideRef}
+        onScroll={(e) => {
+          sessionStorage.setItem('sidebar_scroll_top', String(e.currentTarget.scrollTop));
+        }}
+        className="hidden lg:block w-64 shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+      >
         {navContent}
       </aside>
 
