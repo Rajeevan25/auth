@@ -3,7 +3,7 @@ export const ROLE_REDIRECT: Record<string, string> = {
   ADMIN: '/admin/dashboard',
   HR_MANAGER: '/hr/dashboard',
   HR_EXECUTIVE: '/users',
-  RECRUITER: '/hr/recruitment',
+  RECRUITER: '/recruitment',
   FINANCE_MANAGER: '/finance/dashboard',
   FINANCE_EXECUTIVE: '/finance/payroll',
   MANAGER: '/manager/team',
@@ -61,6 +61,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/employee/timesheet': null,
   '/employee/payslip': null,
   '/performance': null,
+  '/recruitment': null,
 
   '/users': ROUTE_ROLES.usersDirectory,
 

@@ -21,6 +21,7 @@ import { TeamsModule } from './teams/teams.module';
 import { TasksModule } from './tasks/tasks.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 import { PerformanceModule } from './performance/performance.module';
+import { RecruitmentModule } from './recruitment/recruitment.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { PerformanceModule } from './performance/performance.module';
     TasksModule,
     WorkspaceModule,
     PerformanceModule,
+    RecruitmentModule,
   ],
   providers: [
     {

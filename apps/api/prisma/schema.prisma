@@ -62,6 +62,9 @@ model Department {
   ownedProjects         Project[]               @relation("OwnedDepartmentProjects")
   participatingProjects ProjectDepartment[]
   performanceGoals      PerformanceGoal[]       @relation("DepartmentPerformanceGoals")
+  positions             Position[]
+  hiringRequisitions    HiringRequisition[]
+  jobVacancies          JobVacancy[]
 
   @@index([headId])
   @@index([parentDepartmentId])
@@ -85,6 +88,7 @@ model Designation {
   salaryGrades  SalaryGrade[]
   kpiTemplates       KpiRoleTemplate[]
   competencyTargets  RoleCompetencyTarget[]
+  positions          Position[]
 
   @@map("designations")
 }
@@ -184,6 +188,24 @@ model User {
   pipsAsEmployee             PerformanceImprovementPlan[] @relation("PipEmployee")
   pipsAsManager              PerformanceImprovementPlan[] @relation("PipManager")
   pipCheckIns                PipCheckIn[]              @relation("PipCheckInAuthor")
+
+  // Recruitment Management inverse relations
+  reportedPositions          Position[]                 @relation("PositionReportingManager")
+  approvedPositions          Position[]                 @relation("PositionApprover")
+  requestedRequisitions      HiringRequisition[]        @relation("RequisitionRequester")
+  requisitionApprovals       RequisitionApprovalStep[]  @relation("RequisitionStepApprover")
+  delegatedRequisitionApprovals RequisitionApprovalStep[] @relation("RequisitionStepDelegate")
+  decidedRequisitionSteps    RequisitionApprovalStep[]  @relation("RequisitionStepDecider")
+  requisitionRevisions       RequisitionRevision[]      @relation("RequisitionRevisionAuthor")
+  managedVacancies           JobVacancy[]               @relation("VacancyHiringManager")
+  recruitingVacancies        JobVacancy[]               @relation("VacancyRecruiter")
+  createdVacancies           JobVacancy[]               @relation("VacancyCreator")
+  referredCandidates         Candidate[]                @relation("CandidateReferralEmployee")
+  assignedCandidates         Candidate[]                @relation("CandidateRecruiter")
+  referredApplications       Application[]              @relation("ApplicationReferralEmployee")
+  assignedApplications       Application[]              @relation("ApplicationRecruiter")
+  applicationStageChanges    ApplicationStageHistory[]  @relation("ApplicationStageChanger")
+  sentCommunications         CommunicationLog[]         @relation("CommunicationSender")
 
   @@index([departmentId])
   @@index([designationId])
@@ -1049,6 +1071,7 @@ model SalaryGrade {
   designation Designation?              @relation(fields: [designationId], references: [id], onDelete: SetNull)
   bands       SalaryBand[]
   structures  EmployeeSalaryStructure[]
+  positions   Position[]
 
   @@index([designationId])
   @@map("salary_grades")
@@ -2332,4 +2355,563 @@ model PipCheckIn {
 
   @@index([pipId])
   @@map("pip_check_ins")
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RECRUITMENT & APPLICANT TRACKING SYSTEM (PHASE 1: WORKFORCE & VACANCIES)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum PositionStatus {
+  DRAFT
+  ACTIVE
+  FROZEN
+  CLOSED
+}
+
+enum RequisitionHiringType {
+  NEW_HEADCOUNT
+  REPLACEMENT
+  INTERNAL_TRANSFER
+  TEMPORARY
+  CONTRACT
+  URGENT
+}
+
+enum RequisitionPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum RequisitionStatus {
+  DRAFT
+  SUBMITTED
+  IN_APPROVAL
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ApprovalStepRole {
+  DEPARTMENT_HEAD
+  FINANCE_MANAGER
+  HR_MANAGER
+  SENIOR_MANAGEMENT
+}
+
+enum ApprovalStepStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+
+enum VacancyStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  CLOSED
+}
+
+enum WorkArrangement {
+  OFFICE
+  HYBRID
+  REMOTE
+}
+
+enum PublicationChannel {
+  CAREER_PORTAL
+  INTERNAL_BOARD
+  LINKEDIN
+  FACEBOOK
+  JOB_SITE
+  AGENCY
+  REFERRAL
+}
+
+model Position {
+  id                     String         @id @default(uuid())
+  code                   String         @unique
+  title                  String
+  departmentId           String
+  designationId          String?
+  jobGrade               String?
+  reportingManagerId     String?
+  employmentType         EmploymentType @default(FULL_TIME)
+  workLocation           String?
+  approvedHeadcount      Int            @default(1)
+  filledHeadcount        Int            @default(0)
+  reservedHeadcount      Int            @default(0)
+  salaryGradeId          String?
+  minSalary              Decimal?       @db.Decimal(14, 2)
+  maxSalary              Decimal?       @db.Decimal(14, 2)
+  currency               String         @default("LKR")
+  requiredQualifications String?
+  requiredSkills         String[]       @default([])
+  minExperienceYears     Int            @default(0)
+  maxExperienceYears     Int?
+  status                 PositionStatus @default(ACTIVE)
+  approvedById           String?
+  approvedAt             DateTime?
+  notes                  String?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  department       Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  designation      Designation?        @relation(fields: [designationId], references: [id], onDelete: SetNull)
+  salaryGrade      SalaryGrade?        @relation(fields: [salaryGradeId], references: [id], onDelete: SetNull)
+  reportingManager User?               @relation("PositionReportingManager", fields: [reportingManagerId], references: [id], onDelete: SetNull)
+  approvedBy       User?               @relation("PositionApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  requisitions     HiringRequisition[]
+  vacancies        JobVacancy[]
+
+  @@index([departmentId])
+  @@index([designationId])
+  @@index([status])
+  @@map("recruitment_positions")
+}
+
+model HiringRequisition {
+  id                 String                @id @default(uuid())
+  requisitionNumber  String                @unique
+  positionId         String
+  departmentId       String
+  requestedById      String
+  openings           Int                   @default(1)
+  employmentType     EmploymentType        @default(FULL_TIME)
+  hiringType         RequisitionHiringType @default(NEW_HEADCOUNT)
+  priority           RequisitionPriority   @default(MEDIUM)
+  reason             String
+  targetJoiningDate  DateTime?             @db.Date
+  budgetMin          Decimal?              @db.Decimal(14, 2)
+  budgetMax          Decimal?              @db.Decimal(14, 2)
+  currency           String                @default("LKR")
+  status             RequisitionStatus     @default(DRAFT)
+  currentStepOrder   Int?
+  submittedAt        DateTime?
+  approvedAt         DateTime?
+  cancelledAt        DateTime?
+  cancellationReason String?
+  revisionNumber     Int                   @default(1)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  position      Position                  @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  department    Department                @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  requestedBy   User                      @relation("RequisitionRequester", fields: [requestedById], references: [id], onDelete: Restrict)
+  approvalSteps RequisitionApprovalStep[]
+  revisions     RequisitionRevision[]
+  vacancies     JobVacancy[]
+
+  @@index([positionId])
+  @@index([departmentId])
+  @@index([requestedById])
+  @@index([status])
+  @@map("recruitment_hiring_requisitions")
+}
+
+model RequisitionApprovalStep {
+  id            String             @id @default(uuid())
+  requisitionId String
+  stepOrder     Int
+  stepRole      ApprovalStepRole
+  approverId    String?
+  delegatedToId String?
+  status        ApprovalStepStatus @default(PENDING)
+  decisionNotes String?
+  decidedById   String?
+  decidedAt     DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  requisition HiringRequisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  approver    User?             @relation("RequisitionStepApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  delegatedTo User?             @relation("RequisitionStepDelegate", fields: [delegatedToId], references: [id], onDelete: SetNull)
+  decidedBy   User?             @relation("RequisitionStepDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([requisitionId, stepOrder])
+  @@index([status])
+  @@map("recruitment_requisition_approval_steps")
+}
+
+model RequisitionRevision {
+  id             String   @id @default(uuid())
+  requisitionId  String
+  revisionNumber Int
+  changedById    String
+  changeSummary  String
+  snapshot       Json
+  createdAt      DateTime @default(now())
+
+  requisition HiringRequisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  changedBy   User              @relation("RequisitionRevisionAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([requisitionId])
+  @@map("recruitment_requisition_revisions")
+}
+
+model JobVacancy {
+  id                        String          @id @default(uuid())
+  vacancyCode               String          @unique
+  slug                      String          @unique
+  title                     String
+  requisitionId             String?
+  positionId                String
+  departmentId              String
+  openings                  Int             @default(1)
+  workArrangement           WorkArrangement @default(OFFICE)
+  employmentType            EmploymentType  @default(FULL_TIME)
+  location                  String?
+  minExperienceYears        Int             @default(0)
+  maxExperienceYears        Int?
+  salaryMin                 Decimal?        @db.Decimal(14, 2)
+  salaryMax                 Decimal?        @db.Decimal(14, 2)
+  currency                  String          @default("LKR")
+  isSalaryConfidential      Boolean         @default(false)
+  applicationDeadline       DateTime?       @db.Date
+  hiringManagerId           String?
+  recruiterId               String?
+  pipelineTemplateId        String?
+  status                    VacancyStatus   @default(DRAFT)
+  publishedAt               DateTime?
+  closedAt                  DateTime?
+  jdOverview                String?
+  jdAboutCompany            String?
+  jdResponsibilities        String?
+  jdRequiredQualifications  String?
+  jdTechnicalSkills         String[]        @default([])
+  jdSoftSkills              String[]        @default([])
+  jdExperienceText          String?
+  jdPreferredQualifications String?
+  jdSalaryAndBenefits       String?
+  jdWorkLocation            String?
+  jdApplicationInstructions String?
+  createdById               String
+  createdAt                 DateTime        @default(now())
+  updatedAt                 DateTime        @updatedAt
+
+  requisition   HiringRequisition? @relation(fields: [requisitionId], references: [id], onDelete: SetNull)
+  position      Position           @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  department    Department         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  hiringManager User?              @relation("VacancyHiringManager", fields: [hiringManagerId], references: [id], onDelete: SetNull)
+  recruiter     User?              @relation("VacancyRecruiter", fields: [recruiterId], references: [id], onDelete: SetNull)
+  createdBy     User               @relation("VacancyCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  pipelineTemplate PipelineTemplate? @relation(fields: [pipelineTemplateId], references: [id], onDelete: SetNull)
+  channels      VacancyChannel[]
+  applications  Application[]
+
+  @@index([positionId])
+  @@index([departmentId])
+  @@index([requisitionId])
+  @@index([status])
+  @@map("recruitment_job_vacancies")
+}
+
+model VacancyChannel {
+  id          String             @id @default(uuid())
+  vacancyId   String
+  channel     PublicationChannel
+  externalUrl String?
+  isActive    Boolean            @default(true)
+  publishedAt DateTime           @default(now())
+
+  vacancy JobVacancy @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+
+  @@unique([vacancyId, channel])
+  @@map("recruitment_vacancy_channels")
+}
+
+model RecruitmentApprovalConfig {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  steps       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@map("recruitment_approval_configs")
+}
+
+model RecruitmentAuditLog {
+  id         String   @id @default(uuid())
+  entityType String
+  entityId   String
+  action     String
+  actorId    String?
+  actorRole  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("recruitment_audit_logs")
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RECRUITMENT PHASE 2: CANDIDATES, PIPELINE, CAREER PORTAL & COMMUNICATIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum CandidateSource {
+  CAREER_PORTAL
+  INTERNAL_BOARD
+  LINKEDIN
+  FACEBOOK
+  JOB_SITE
+  AGENCY
+  REFERRAL
+  DIRECT
+}
+
+enum CandidateDocumentType {
+  CV
+  COVER_LETTER
+  CERTIFICATE
+  PORTFOLIO
+  SIGNED_OFFER
+  OTHER
+}
+
+enum ApplicationStatus {
+  NEW
+  SCREENING
+  SHORTLISTED
+  ASSESSMENT_PENDING
+  ASSESSMENT_COMPLETED
+  INTERVIEW_SCHEDULED
+  INTERVIEW_IN_PROGRESS
+  INTERVIEW_PASSED
+  INTERVIEW_FAILED
+  FINAL_REVIEW
+  SELECTED
+  OFFER_PREPARATION
+  OFFER_SENT
+  OFFER_ACCEPTED
+  OFFER_DECLINED
+  HIRED
+  REJECTED
+  WITHDRAWN
+  ON_HOLD
+}
+
+enum CommunicationChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+  IN_APP
+  PORTAL
+}
+
+enum CommunicationStatus {
+  QUEUED
+  SENT
+  FAILED
+  LOGGED
+}
+
+model Candidate {
+  id                       String               @id @default(uuid())
+  candidateCode            String               @unique
+  fullName                 String
+  email                    String
+  normalizedEmail          String               @unique
+  phone                    String?
+  location                 String?
+  preferredChannel         CommunicationChannel @default(EMAIL)
+  currentTitle             String?
+  currentCompany           String?
+  totalExperienceYears     Decimal?             @db.Decimal(4, 1)
+  expectedSalary           Decimal?             @db.Decimal(14, 2)
+  expectedCurrency         String               @default("LKR")
+  currentSalary            Decimal?             @db.Decimal(14, 2)
+  noticePeriodDays         Int?
+  preferredWorkArrangement WorkArrangement?
+  skills                   String[]             @default([])
+  education                Json?
+  source                   CandidateSource      @default(CAREER_PORTAL)
+  referralEmployeeId       String?
+  assignedRecruiterId      String?
+  tags                     String[]             @default([])
+  overallStatus            String               @default("ACTIVE")
+  consentGivenAt           DateTime?
+  consentExpiresAt         DateTime?
+  anonymizedAt             DateTime?
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+
+  referralEmployee  User?                  @relation("CandidateReferralEmployee", fields: [referralEmployeeId], references: [id], onDelete: SetNull)
+  assignedRecruiter User?                  @relation("CandidateRecruiter", fields: [assignedRecruiterId], references: [id], onDelete: SetNull)
+  accessTokens      CandidateAccessToken[]
+  documents         CandidateDocument[]
+  applications      Application[]
+  communications    CommunicationLog[]
+
+  @@index([fullName])
+  @@index([assignedRecruiterId])
+  @@map("recruitment_candidates")
+}
+
+model CandidateAccessToken {
+  id          String    @id @default(uuid())
+  candidateId String
+  tokenHash   String    @unique
+  purpose     String    @default("PORTAL_ACCESS")
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@index([candidateId])
+  @@map("recruitment_candidate_access_tokens")
+}
+
+model CandidateDocument {
+  id            String                @id @default(uuid())
+  candidateId   String
+  applicationId String?
+  type          CandidateDocumentType @default(CV)
+  fileName      String
+  mimeType      String
+  sizeBytes     Int
+  storageKey    String
+  sha256        String
+  uploadedAt    DateTime              @default(now())
+
+  candidate   Candidate    @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([candidateId])
+  @@index([applicationId])
+  @@map("recruitment_candidate_documents")
+}
+
+model PipelineTemplate {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  stages    PipelineStage[]
+  vacancies JobVacancy[]
+
+  @@map("recruitment_pipeline_templates")
+}
+
+model PipelineStage {
+  id           String            @id @default(uuid())
+  templateId   String
+  name         String
+  stageOrder   Int
+  mappedStatus ApplicationStatus
+  color        String            @default("#6366f1")
+  isTerminal   Boolean           @default(false)
+
+  template     PipelineTemplate          @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  applications Application[]             @relation("ApplicationCurrentStage")
+  fromHistory  ApplicationStageHistory[] @relation("StageHistoryFrom")
+  toHistory    ApplicationStageHistory[] @relation("StageHistoryTo")
+
+  @@unique([templateId, stageOrder])
+  @@map("recruitment_pipeline_stages")
+}
+
+model Application {
+  id                  String            @id @default(uuid())
+  applicationCode     String            @unique
+  candidateId         String
+  vacancyId           String
+  source              CandidateSource   @default(CAREER_PORTAL)
+  agencyName          String?
+  referralEmployeeId  String?
+  assignedRecruiterId String?
+  currentStageId      String?
+  status              ApplicationStatus @default(NEW)
+  score               Decimal?          @db.Decimal(5, 2)
+  screeningChecklist  Json?
+  recruiterNotes      String?
+  rejectionReason     String?
+  withdrawalReason    String?
+  consentGiven        Boolean           @default(true)
+  appliedAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  candidate         Candidate                 @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancy           JobVacancy                @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  referralEmployee  User?                     @relation("ApplicationReferralEmployee", fields: [referralEmployeeId], references: [id], onDelete: SetNull)
+  assignedRecruiter User?                     @relation("ApplicationRecruiter", fields: [assignedRecruiterId], references: [id], onDelete: SetNull)
+  currentStage      PipelineStage?            @relation("ApplicationCurrentStage", fields: [currentStageId], references: [id], onDelete: SetNull)
+  documents         CandidateDocument[]
+  stageHistory      ApplicationStageHistory[]
+  communications    CommunicationLog[]
+
+  @@unique([candidateId, vacancyId])
+  @@index([vacancyId])
+  @@index([status])
+  @@index([currentStageId])
+  @@map("recruitment_applications")
+}
+
+model ApplicationStageHistory {
+  id            String             @id @default(uuid())
+  applicationId String
+  fromStageId   String?
+  toStageId     String?
+  fromStatus    ApplicationStatus?
+  toStatus      ApplicationStatus
+  changedById   String?
+  note          String?
+  changedAt     DateTime           @default(now())
+
+  application Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  fromStage   PipelineStage? @relation("StageHistoryFrom", fields: [fromStageId], references: [id], onDelete: SetNull)
+  toStage     PipelineStage? @relation("StageHistoryTo", fields: [toStageId], references: [id], onDelete: SetNull)
+  changedBy   User?          @relation("ApplicationStageChanger", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([applicationId])
+  @@map("recruitment_application_stage_history")
+}
+
+model CommunicationTemplate {
+  id           String               @id @default(uuid())
+  code         String               @unique
+  name         String
+  channel      CommunicationChannel @default(EMAIL)
+  subject      String
+  bodyTemplate String
+  isActive     Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  logs CommunicationLog[]
+
+  @@map("recruitment_communication_templates")
+}
+
+model CommunicationLog {
+  id            String               @id @default(uuid())
+  candidateId   String?
+  applicationId String?
+  templateId    String?
+  channel       CommunicationChannel @default(EMAIL)
+  recipient     String
+  subject       String
+  body          String
+  status        CommunicationStatus  @default(SENT)
+  sentById      String?
+  sentAt        DateTime             @default(now())
+
+  candidate   Candidate?             @relation(fields: [candidateId], references: [id], onDelete: SetNull)
+  application Application?           @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  template    CommunicationTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  sentBy      User?                  @relation("CommunicationSender", fields: [sentById], references: [id], onDelete: SetNull)
+
+  @@index([candidateId])
+  @@index([applicationId])
+  @@map("recruitment_communication_logs")
 }

@@ -100,4 +100,33 @@ export class MailService {
       return false;
     }
   }
+
+  async sendEmail(params: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+  }): Promise<boolean> {
+    const from = env.MAIL_FROM || env.MAIL_USERNAME || 'no-reply@hrm.local';
+    if (!this.transporter) {
+      this.logger.log(`[DEV MAIL] To: ${params.to} | Subject: ${params.subject}`);
+      return false;
+    }
+
+    try {
+      await this.transporter.sendMail({
+        from,
+        to: params.to,
+        subject: params.subject,
+        text: params.text,
+        html: params.html,
+      });
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Failed to send email to ${params.to}: ${(error as Error).message}`,
+      );
+      return false;
+    }
+  }
 }

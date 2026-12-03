@@ -27,6 +27,10 @@ import { HrPayrollPage } from '../pages/HrPayrollPage';
 import { ManagerPayrollVerificationPage } from '../pages/ManagerPayrollVerificationPage';
 import { MyPayrollPage } from '../pages/MyPayrollPage';
 import { PerformancePage } from '../pages/PerformancePage';
+import { RecruitmentPage } from '../pages/RecruitmentPage';
+import { CareersBoardPage } from '../pages/careers/CareersBoardPage';
+import { CareerDetailApplyPage } from '../pages/careers/CareerDetailApplyPage';
+import { CandidatePortalPage } from '../pages/careers/CandidatePortalPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
@@ -37,6 +41,11 @@ export const AppRoutes: React.FC = () => {
     <Routes>
       {/* Root redirect to dashboard (ProtectedRoute redirects to /login if not authed) */}
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
+
+      {/* Public Career Portal & Passwordless Candidate Portal */}
+      <Route path="/careers" element={<CareersBoardPage />} />
+      <Route path="/careers/:slug" element={<CareerDetailApplyPage />} />
+      <Route path="/candidate/portal" element={<CandidatePortalPage />} />
 
       {/* Public Only Authentication Routes */}
       <Route element={<PublicOnlyRoute />}>
@@ -64,6 +73,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
         <Route path="/employee/payslip" element={<MyPayrollPage />} />
         <Route path="/performance" element={<PerformancePage />} />
+        <Route path="/recruitment" element={<RecruitmentPage />} />
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
@@ -99,8 +109,8 @@ export const AppRoutes: React.FC = () => {
 
       {/* ── Recruiter only ────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.recruiter} />}>
-        <Route path="/hr/recruitment" element={<DashboardPage />} />
-        <Route path="/hr/candidates" element={<DashboardPage />} />
+        <Route path="/hr/recruitment" element={<Navigate to="/recruitment" replace />} />
+        <Route path="/hr/candidates" element={<Navigate to="/recruitment?tab=candidates" replace />} />
       </Route>
 
       {/* ── Finance Routes ────────────────────────────────────────────────── */}
