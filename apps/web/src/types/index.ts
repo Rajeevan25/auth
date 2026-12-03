@@ -1011,3 +1011,436 @@ export interface RoleMeta {
   description: string;
   userCount?: number;
 }
+
+// ─── Performance Management Module (Phase 1) ───────────────────────────────────
+export type PerformanceLevel =
+  | 'COMPANY'
+  | 'DEPARTMENT'
+  | 'PROJECT'
+  | 'TEAM'
+  | 'EMPLOYEE';
+
+export type PerformanceCycleType =
+  | 'MONTHLY'
+  | 'QUARTERLY'
+  | 'HALF_YEARLY'
+  | 'ANNUALLY'
+  | 'PROBATION'
+  | 'PROJECT_BASED'
+  | 'AD_HOC';
+
+export type PerformanceCycleStatus =
+  | 'DRAFT'
+  | 'ACTIVE'
+  | 'CALIBRATION'
+  | 'CLOSED';
+
+export type GoalStatus =
+  | 'NOT_STARTED'
+  | 'ON_TRACK'
+  | 'AT_RISK'
+  | 'OFF_TRACK'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type KpiMeasurementType =
+  | 'NUMBER'
+  | 'PERCENTAGE'
+  | 'CURRENCY'
+  | 'DURATION'
+  | 'RATING'
+  | 'BOOLEAN'
+  | 'MILESTONE';
+
+export type KpiDirection =
+  | 'HIGHER_IS_BETTER'
+  | 'LOWER_IS_BETTER'
+  | 'TARGET_EXACT';
+
+export type KpiFrequency =
+  | 'WEEKLY'
+  | 'MONTHLY'
+  | 'QUARTERLY'
+  | 'HALF_YEARLY'
+  | 'ANNUALLY';
+
+export type KpiStatus = 'ON_TRACK' | 'AT_RISK' | 'OFF_TRACK' | 'COMPLETED';
+
+export type KpiDataSource =
+  | 'MANUAL'
+  | 'TASK_MANAGEMENT'
+  | 'PROJECT_MILESTONES'
+  | 'PROJECT_BUDGET'
+  | 'TIMESHEET'
+  | 'ATTENDANCE'
+  | 'LEAVE'
+  | 'PAYROLL'
+  | 'FEEDBACK_360';
+
+export interface PerformanceCycleItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  cycleType: PerformanceCycleType;
+  status: PerformanceCycleStatus;
+  startDate: string;
+  endDate: string;
+  selfReviewDeadline?: string | null;
+  managerReviewDeadline?: string | null;
+  calibrationDeadline?: string | null;
+  projectId?: string | null;
+  project?: { id: string; name: string; code: string } | null;
+  createdBy?: { id: string; name: string } | null;
+  _count?: { goals: number };
+  createdAt: string;
+}
+
+export interface KpiEntryItem {
+  id: string;
+  kpiId: string;
+  value: string | number;
+  note?: string | null;
+  recordedAt: string;
+  isAutoSynced: boolean;
+}
+
+export interface KpiDefinitionItem {
+  id: string;
+  goalId: string;
+  name: string;
+  description?: string | null;
+  measurementType: KpiMeasurementType;
+  direction: KpiDirection;
+  unit?: string | null;
+  targetValue: string | number;
+  actualValue: string | number;
+  weight: string | number;
+  frequency: KpiFrequency;
+  dataSource: KpiDataSource;
+  periodLabel?: string | null;
+  status: KpiStatus;
+  ownerId?: string | null;
+  owner?: { id: string; name: string; email?: string } | null;
+  goal?: {
+    id: string;
+    title: string;
+    level: PerformanceLevel;
+    cycleId?: string | null;
+    department?: { id: string; name: string } | null;
+    project?: { id: string; name: string } | null;
+    team?: { id: string; name: string } | null;
+    employee?: { id: string; name: string } | null;
+  };
+  entries?: KpiEntryItem[];
+  createdAt: string;
+}
+
+export interface PerformanceGoalItem {
+  id: string;
+  title: string;
+  description?: string | null;
+  level: PerformanceLevel;
+  status: GoalStatus;
+  weight: string | number;
+  progressPercent: string | number;
+  targetDate?: string | null;
+  cycleId?: string | null;
+  parentGoalId?: string | null;
+  ownerId: string;
+  employeeId?: string | null;
+  teamId?: string | null;
+  projectId?: string | null;
+  departmentId?: string | null;
+  cycle?: { id: string; name: string; cycleType: PerformanceCycleType } | null;
+  parentGoal?: { id: string; title: string; level: PerformanceLevel } | null;
+  owner?: { id: string; name: string; email?: string } | null;
+  employee?: { id: string; name: string } | null;
+  team?: { id: string; name: string; code: string } | null;
+  project?: { id: string; name: string; code: string } | null;
+  department?: { id: string; name: string; code: string } | null;
+  kpis?: KpiDefinitionItem[];
+  _count?: { childGoals: number };
+  updatedAt: string;
+}
+
+export interface KpiRoleTemplateItem {
+  id: string;
+  designationId?: string | null;
+  roleName?: string | null;
+  name: string;
+  description?: string | null;
+  measurementType: KpiMeasurementType;
+  direction: KpiDirection;
+  unit?: string | null;
+  defaultTarget: string | number;
+  defaultWeight: string | number;
+  frequency: KpiFrequency;
+  dataSource: KpiDataSource;
+  designation?: { id: string; name: string; code: string; level?: number } | null;
+}
+
+export interface PerformanceOverviewResponse {
+  rolePerspective: {
+    role: UserRole;
+    isOrgAdmin: boolean;
+    isDepartmentHead: boolean;
+    isProjectManager: boolean;
+    isTeamHead: boolean;
+  };
+  activeCycles: PerformanceCycleItem[];
+  allCycles: PerformanceCycleItem[];
+  personalSummary: {
+    goalAchievement: number;
+    activeGoalsCount: number;
+    totalKpisCount: number;
+    onTrackKpisCount: number;
+  };
+  levelSummaries: Array<{
+    level: PerformanceLevel;
+    totalGoals: number;
+    avgProgress: number;
+    totalKpis: number;
+    onTrackKpis: number;
+    atRiskKpis: number;
+    offTrackKpis: number;
+  }>;
+  recentGoals: PerformanceGoalItem[];
+}
+
+// ─── Performance Management Module (Phase 2: 8-Dimension Reviews, 360, Recognition) ─
+export type AssessmentDimension =
+  | 'GOALS_KPI'
+  | 'QUALITY'
+  | 'PRODUCTIVITY'
+  | 'COMPETENCIES'
+  | 'COLLABORATION'
+  | 'OWNERSHIP'
+  | 'DEVELOPMENT'
+  | 'VALUES_CONDUCT';
+
+export type ReviewStatus =
+  | 'NOT_STARTED'
+  | 'SELF_SUBMITTED'
+  | 'MANAGER_REVIEWED'
+  | 'CALIBRATED'
+  | 'ACKNOWLEDGED';
+
+export type FeedbackRelationship =
+  | 'PEER'
+  | 'MANAGER'
+  | 'DIRECT_REPORT'
+  | 'CROSS_TEAM'
+  | 'STAKEHOLDER';
+
+export type FeedbackRequestStatus = 'PENDING' | 'SUBMITTED' | 'DECLINED';
+
+export interface DimensionScoreItem {
+  id: string;
+  reviewId: string;
+  dimension: AssessmentDimension;
+  weight: string | number;
+  selfScore?: string | number | null;
+  selfComment?: string | null;
+  managerScore?: string | number | null;
+  managerComment?: string | null;
+  finalScore?: string | number | null;
+}
+
+export interface PerformanceReviewItem {
+  id: string;
+  cycleId: string;
+  revieweeId: string;
+  reviewerId: string;
+  status: ReviewStatus;
+  selfOverallScore?: string | number | null;
+  managerOverallScore?: string | number | null;
+  calibratedScore?: string | number | null;
+  selfSummary?: string | null;
+  managerSummary?: string | null;
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  acknowledgedAt?: string | null;
+  cycle?: {
+    id: string;
+    name: string;
+    cycleType: PerformanceCycleType;
+    status: PerformanceCycleStatus;
+  };
+  reviewee?: {
+    id: string;
+    name: string;
+    email: string;
+    designation?: { name: string } | null;
+    department?: { name: string } | null;
+  };
+  reviewer?: { id: string; name: string; email: string };
+  dimensionScores: DimensionScoreItem[];
+  updatedAt: string;
+}
+
+export interface FeedbackResponseItem {
+  id: string;
+  requestId: string;
+  overallRating: string | number;
+  strengths: string;
+  improvements?: string | null;
+  comments?: string | null;
+  createdAt: string;
+}
+
+export interface FeedbackRequestItem {
+  id: string;
+  cycleId?: string | null;
+  subjectUserId: string;
+  reviewerId: string;
+  requestedById: string;
+  relationship: FeedbackRelationship;
+  status: FeedbackRequestStatus;
+  isAnonymous: boolean;
+  prompt?: string | null;
+  submittedAt?: string | null;
+  cycle?: { id: string; name: string } | null;
+  subjectUser?: { id: string; name: string; email: string };
+  reviewer?: { id: string; name: string; email: string };
+  requestedBy?: { id: string; name: string };
+  response?: FeedbackResponseItem | null;
+  createdAt: string;
+}
+
+export interface PerformanceRecognitionItem {
+  id: string;
+  recipientId: string;
+  givenById: string;
+  badge: string;
+  category: string;
+  message: string;
+  goalId?: string | null;
+  isPublic: boolean;
+  recipient?: {
+    id: string;
+    name: string;
+    designation?: { name: string } | null;
+  };
+  givenBy?: { id: string; name: string };
+  goal?: { id: string; title: string } | null;
+  createdAt: string;
+}
+
+// ─── Performance Management Module (Phase 3: Role Dashboards & Drill-Down) ───
+export type DashboardPerspective =
+  | 'EMPLOYEE'
+  | 'TEAM_HEAD'
+  | 'PROJECT_MANAGER'
+  | 'DEPARTMENT_HEAD'
+  | 'COMPANY_EXEC';
+
+export interface RoleDashboardResponse {
+  perspective: DashboardPerspective;
+  metrics: Record<string, number | null>;
+  goals: PerformanceGoalItem[];
+  departmentComparisons?: Array<{
+    id: string;
+    name: string;
+    code: string;
+    headcount: number;
+    goalsCount: number;
+    avgProgress: number;
+  }>;
+  lastReview?: {
+    id: string;
+    status: ReviewStatus;
+    managerOverallScore?: string | number | null;
+    selfOverallScore?: string | number | null;
+    cycle?: { name: string };
+  } | null;
+}
+
+export interface GoalAlignmentDetail extends PerformanceGoalItem {
+  childGoals?: PerformanceGoalItem[];
+}
+
+// ─── Performance Management Module (Phase 4: Competencies, Dev, PIP, Analytics) ─
+export type CompetencyCategory =
+  | 'TECHNICAL'
+  | 'LEADERSHIP'
+  | 'BEHAVIORAL'
+  | 'DOMAIN';
+
+export type DevelopmentActionStatus =
+  | 'NOT_STARTED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED';
+
+export type PipStatus =
+  | 'ACTIVE'
+  | 'EXTENDED'
+  | 'COMPLETED_SUCCESS'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface CompetencyItem {
+  id: string;
+  name: string;
+  description?: string | null;
+  category: CompetencyCategory;
+  myScore?: {
+    id: string;
+    currentLevel: number;
+    notes?: string | null;
+    updatedAt: string;
+  } | null;
+}
+
+export interface DevelopmentActionItem {
+  id: string;
+  planId: string;
+  title: string;
+  actionType: string;
+  dueDate?: string | null;
+  status: DevelopmentActionStatus;
+}
+
+export interface DevelopmentPlanItem {
+  id: string;
+  userId: string;
+  title: string;
+  careerGoal?: string | null;
+  status: string;
+  user?: { id: string; name: string; email: string };
+  actions: DevelopmentActionItem[];
+}
+
+export interface PipItem {
+  id: string;
+  employeeId: string;
+  managerId: string;
+  title: string;
+  reason: string;
+  goalsSummary?: string | null;
+  startDate: string;
+  endDate: string;
+  status: PipStatus;
+  outcomeNotes?: string | null;
+  employee?: { id: string; name: string; email: string };
+  manager?: { id: string; name: string; email: string };
+  checkIns: Array<{
+    id: string;
+    notes: string;
+    progressStatus: string;
+    recordedAt: string;
+    recordedBy?: { id: string; name: string };
+  }>;
+}
+
+export interface PerformanceAnalyticsResponse {
+  totalGoals: number;
+  totalKpis: number;
+  totalReviews: number;
+  kpiStatusBreakdown: {
+    ON_TRACK: number;
+    AT_RISK: number;
+    OFF_TRACK: number;
+    COMPLETED: number;
+  };
+  ratingDistribution: Record<string, number>;
+}

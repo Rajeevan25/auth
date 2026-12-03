@@ -26,6 +26,7 @@ import { HrAttendancePage } from '../pages/HrAttendancePage';
 import { HrPayrollPage } from '../pages/HrPayrollPage';
 import { ManagerPayrollVerificationPage } from '../pages/ManagerPayrollVerificationPage';
 import { MyPayrollPage } from '../pages/MyPayrollPage';
+import { PerformancePage } from '../pages/PerformancePage';
 import { NotFoundPage } from '../pages/NotFoundPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
@@ -62,6 +63,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/employee/leave" element={<LeavePage />} />
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
         <Route path="/employee/payslip" element={<MyPayrollPage />} />
+        <Route path="/performance" element={<PerformancePage />} />
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
@@ -113,7 +115,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/manager/team" element={<TeamsPage />} />
         <Route path="/manager/leave-approvals" element={<Navigate to="/leave/manage" replace />} />
         <Route path="/manager/payroll-verification" element={<ManagerPayrollVerificationPage />} />
-        <Route path="/manager/kpi" element={<DashboardPage />} />
+        <Route path="/manager/kpi" element={<Navigate to="/performance?tab=kpis" replace />} />
       </Route>
 
       {/* ── Team Lead Routes ──────────────────────────────────────────────── */}

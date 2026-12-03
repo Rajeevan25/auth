@@ -51,6 +51,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     title: 'Overview',
     items: [
       { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+      { label: 'Performance Management', to: '/performance', icon: TrendingUp },
     ],
   },
   {
@@ -108,7 +109,6 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     items: [
       { label: 'My Team', to: '/manager/team', icon: Users },
       { label: 'Payroll Verification', to: '/manager/payroll-verification', icon: CheckSquare },
-      { label: 'Team KPIs', to: '/manager/kpi', icon: TrendingUp },
     ],
   },
   {

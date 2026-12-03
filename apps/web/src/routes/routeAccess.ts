@@ -60,6 +60,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/employee/leave': null,
   '/employee/timesheet': null,
   '/employee/payslip': null,
+  '/performance': null,
 
   '/users': ROUTE_ROLES.usersDirectory,
 

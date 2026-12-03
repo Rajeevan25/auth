@@ -20,6 +20,7 @@ import { ProjectsModule } from './projects/projects.module';
 import { TeamsModule } from './teams/teams.module';
 import { TasksModule } from './tasks/tasks.module';
 import { WorkspaceModule } from './workspace/workspace.module';
+import { PerformanceModule } from './performance/performance.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { WorkspaceModule } from './workspace/workspace.module';
     TeamsModule,
     TasksModule,
     WorkspaceModule,
+    PerformanceModule,
   ],
   providers: [
     {

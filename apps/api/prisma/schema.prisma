@@ -61,6 +61,7 @@ model Department {
   requests              DepartmentRequest[]
   ownedProjects         Project[]               @relation("OwnedDepartmentProjects")
   participatingProjects ProjectDepartment[]
+  performanceGoals      PerformanceGoal[]       @relation("DepartmentPerformanceGoals")
 
   @@index([headId])
   @@index([parentDepartmentId])
@@ -82,6 +83,8 @@ model Designation {
   users         User[]
   leavePolicies LeavePolicy[]
   salaryGrades  SalaryGrade[]
+  kpiTemplates       KpiRoleTemplate[]
+  competencyTargets  RoleCompetencyTarget[]
 
   @@map("designations")
 }
@@ -161,6 +164,26 @@ model User {
   uploadedTaskAttachments    TaskAttachment[]       @relation("TaskAttachmentUploader")
   taskComments               TaskComment[]          @relation("TaskCommentAuthor")
   taskAuditLogs              TaskAuditLog[]         @relation("TaskAuditActor")
+
+  // Performance Management inverse relations
+  createdPerformanceCycles   PerformanceCycle[]     @relation("PerformanceCycleCreator")
+  ownedPerformanceGoals      PerformanceGoal[]      @relation("GoalOwner")
+  employeePerformanceGoals   PerformanceGoal[]      @relation("EmployeePerformanceGoals")
+  ownedKpis                  KpiDefinition[]        @relation("KpiOwner")
+  recordedKpiEntries         KpiEntry[]             @relation("KpiEntryRecorder")
+  reviewsAsReviewee          PerformanceReview[]    @relation("PerformanceReviewee")
+  reviewsAsReviewer          PerformanceReview[]    @relation("PerformanceReviewer")
+  feedbackRequestsAsSubject  FeedbackRequest[]      @relation("FeedbackSubject")
+  feedbackRequestsAsReviewer FeedbackRequest[]      @relation("FeedbackReviewer")
+  feedbackRequestsCreated    FeedbackRequest[]      @relation("FeedbackRequester")
+  recognitionsReceived       PerformanceRecognition[] @relation("RecognitionRecipient")
+  recognitionsGiven          PerformanceRecognition[] @relation("RecognitionGiver")
+  competencyScores           EmployeeCompetencyScore[] @relation("EmployeeCompetency")
+  competenciesAssessed       EmployeeCompetencyScore[] @relation("CompetencyAssessor")
+  developmentPlans           DevelopmentPlan[]         @relation("EmployeeDevPlans")
+  pipsAsEmployee             PerformanceImprovementPlan[] @relation("PipEmployee")
+  pipsAsManager              PerformanceImprovementPlan[] @relation("PipManager")
+  pipCheckIns                PipCheckIn[]              @relation("PipCheckInAuthor")
 
   @@index([departmentId])
   @@index([designationId])
@@ -708,6 +731,8 @@ model Project {
   tasks                    ProjectTask[]
   members                  ProjectMember[]
   timeEntries              TimeEntry[]
+  performanceCycles        PerformanceCycle[]     @relation("ProjectPerformanceCycles")
+  performanceGoals         PerformanceGoal[]      @relation("ProjectPerformanceGoals")
 
   @@index([owningDepartmentId])
   @@index([projectManagerId])
@@ -1595,6 +1620,7 @@ model ProjectTeam {
   tasks           ProjectTask[]
   progressReports TeamProgressReport[]
   activityLogs    TeamActivityLog[]
+  performanceGoals PerformanceGoal[]   @relation("TeamPerformanceGoals")
 
   @@unique([projectId, code])
   @@index([projectId])
@@ -1807,4 +1833,503 @@ model WorkflowTransitionRule {
   @@unique([scope, scopeId, fromStatus, toStatus])
   @@index([scope, scopeId, fromStatus])
   @@map("workflow_transition_rules")
+}
+
+// ─── Performance Management Module (Phase 1: Cycles, 5-Level Goals, KPIs) ────
+enum PerformanceLevel {
+  COMPANY
+  DEPARTMENT
+  PROJECT
+  TEAM
+  EMPLOYEE
+}
+
+enum PerformanceCycleType {
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  ANNUALLY
+  PROBATION
+  PROJECT_BASED
+  AD_HOC
+}
+
+enum PerformanceCycleStatus {
+  DRAFT
+  ACTIVE
+  CALIBRATION
+  CLOSED
+}
+
+enum GoalStatus {
+  NOT_STARTED
+  ON_TRACK
+  AT_RISK
+  OFF_TRACK
+  COMPLETED
+  CANCELLED
+}
+
+enum KpiMeasurementType {
+  NUMBER
+  PERCENTAGE
+  CURRENCY
+  DURATION
+  RATING
+  BOOLEAN
+  MILESTONE
+}
+
+enum KpiDirection {
+  HIGHER_IS_BETTER
+  LOWER_IS_BETTER
+  TARGET_EXACT
+}
+
+enum KpiFrequency {
+  WEEKLY
+  MONTHLY
+  QUARTERLY
+  HALF_YEARLY
+  ANNUALLY
+}
+
+enum KpiStatus {
+  ON_TRACK
+  AT_RISK
+  OFF_TRACK
+  COMPLETED
+}
+
+enum KpiDataSource {
+  MANUAL
+  TASK_MANAGEMENT
+  PROJECT_MILESTONES
+  PROJECT_BUDGET
+  TIMESHEET
+  ATTENDANCE
+  LEAVE
+  PAYROLL
+  FEEDBACK_360
+}
+
+model PerformanceCycle {
+  id                    String                 @id @default(uuid())
+  name                  String
+  description           String?
+  cycleType             PerformanceCycleType   @default(QUARTERLY)
+  status                PerformanceCycleStatus @default(DRAFT)
+  startDate             DateTime               @db.Date
+  endDate               DateTime               @db.Date
+  selfReviewDeadline    DateTime?              @db.Date
+  managerReviewDeadline DateTime?              @db.Date
+  calibrationDeadline   DateTime?              @db.Date
+  projectId             String?
+  createdById           String
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  project   Project?          @relation("ProjectPerformanceCycles", fields: [projectId], references: [id], onDelete: SetNull)
+  createdBy User              @relation("PerformanceCycleCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  goals     PerformanceGoal[]
+  reviews   PerformanceReview[]
+  feedbackRequests FeedbackRequest[]
+  pips      PerformanceImprovementPlan[]
+
+  @@index([status])
+  @@index([cycleType])
+  @@index([projectId])
+  @@map("performance_cycles")
+}
+
+model PerformanceGoal {
+  id              String           @id @default(uuid())
+  title           String
+  description     String?
+  level           PerformanceLevel
+  status          GoalStatus       @default(NOT_STARTED)
+  weight          Decimal          @default(100) @db.Decimal(5, 2)
+  progressPercent Decimal          @default(0) @db.Decimal(5, 2)
+  targetDate      DateTime?        @db.Date
+  cycleId         String?
+  parentGoalId    String?
+  ownerId         String
+  employeeId      String?
+  teamId          String?
+  projectId       String?
+  departmentId    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  cycle      PerformanceCycle? @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+  parentGoal PerformanceGoal?  @relation("GoalAlignment", fields: [parentGoalId], references: [id], onDelete: SetNull)
+  childGoals PerformanceGoal[] @relation("GoalAlignment")
+  owner      User              @relation("GoalOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  employee   User?             @relation("EmployeePerformanceGoals", fields: [employeeId], references: [id], onDelete: Cascade)
+  team       ProjectTeam?      @relation("TeamPerformanceGoals", fields: [teamId], references: [id], onDelete: Cascade)
+  project    Project?          @relation("ProjectPerformanceGoals", fields: [projectId], references: [id], onDelete: Cascade)
+  department Department?       @relation("DepartmentPerformanceGoals", fields: [departmentId], references: [id], onDelete: Cascade)
+  kpis       KpiDefinition[]
+  recognitions PerformanceRecognition[]
+
+  @@index([level])
+  @@index([cycleId])
+  @@index([parentGoalId])
+  @@index([ownerId])
+  @@index([employeeId])
+  @@index([teamId])
+  @@index([projectId])
+  @@index([departmentId])
+  @@map("performance_goals")
+}
+
+model KpiDefinition {
+  id              String             @id @default(uuid())
+  goalId          String
+  name            String
+  description     String?
+  measurementType KpiMeasurementType @default(PERCENTAGE)
+  direction       KpiDirection       @default(HIGHER_IS_BETTER)
+  unit            String?
+  targetValue     Decimal            @db.Decimal(14, 2)
+  actualValue     Decimal            @default(0) @db.Decimal(14, 2)
+  weight          Decimal            @default(20) @db.Decimal(5, 2)
+  frequency       KpiFrequency       @default(MONTHLY)
+  dataSource      KpiDataSource      @default(MANUAL)
+  periodLabel     String?
+  status          KpiStatus          @default(ON_TRACK)
+  ownerId         String?
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  goal    PerformanceGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  owner   User?           @relation("KpiOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  entries KpiEntry[]
+
+  @@index([goalId])
+  @@index([ownerId])
+  @@index([status])
+  @@map("kpi_definitions")
+}
+
+model KpiEntry {
+  id           String   @id @default(uuid())
+  kpiId        String
+  value        Decimal  @db.Decimal(14, 2)
+  note         String?
+  recordedAt   DateTime @default(now())
+  recordedById String?
+  isAutoSynced Boolean  @default(false)
+
+  kpi        KpiDefinition @relation(fields: [kpiId], references: [id], onDelete: Cascade)
+  recordedBy User?         @relation("KpiEntryRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([kpiId, recordedAt])
+  @@map("kpi_entries")
+}
+
+model KpiRoleTemplate {
+  id              String             @id @default(uuid())
+  designationId   String?
+  roleName        String?
+  name            String
+  description     String?
+  measurementType KpiMeasurementType @default(PERCENTAGE)
+  direction       KpiDirection       @default(HIGHER_IS_BETTER)
+  unit            String?
+  defaultTarget   Decimal            @db.Decimal(14, 2)
+  defaultWeight   Decimal            @default(20) @db.Decimal(5, 2)
+  frequency       KpiFrequency       @default(MONTHLY)
+  dataSource      KpiDataSource      @default(MANUAL)
+  isActive        Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  designation Designation? @relation(fields: [designationId], references: [id], onDelete: SetNull)
+
+  @@index([designationId])
+  @@map("kpi_role_templates")
+}
+
+// ─── Performance Management Module (Phase 2: 8-Dimension Reviews, 360, Recognition) ─
+enum AssessmentDimension {
+  GOALS_KPI
+  QUALITY
+  PRODUCTIVITY
+  COMPETENCIES
+  COLLABORATION
+  OWNERSHIP
+  DEVELOPMENT
+  VALUES_CONDUCT
+}
+
+enum ReviewStatus {
+  NOT_STARTED
+  SELF_SUBMITTED
+  MANAGER_REVIEWED
+  CALIBRATED
+  ACKNOWLEDGED
+}
+
+enum FeedbackRelationship {
+  PEER
+  MANAGER
+  DIRECT_REPORT
+  CROSS_TEAM
+  STAKEHOLDER
+}
+
+enum FeedbackRequestStatus {
+  PENDING
+  SUBMITTED
+  DECLINED
+}
+
+model PerformanceReview {
+  id                  String       @id @default(uuid())
+  cycleId             String
+  revieweeId          String
+  reviewerId          String
+  status              ReviewStatus @default(NOT_STARTED)
+  selfOverallScore    Decimal?     @db.Decimal(4, 2)
+  managerOverallScore Decimal?     @db.Decimal(4, 2)
+  calibratedScore     Decimal?     @db.Decimal(4, 2)
+  selfSummary         String?
+  managerSummary      String?
+  submittedAt         DateTime?
+  reviewedAt          DateTime?
+  acknowledgedAt      DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  cycle           PerformanceCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  reviewee        User             @relation("PerformanceReviewee", fields: [revieweeId], references: [id], onDelete: Cascade)
+  reviewer        User             @relation("PerformanceReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  dimensionScores DimensionScore[]
+
+  @@unique([cycleId, revieweeId])
+  @@index([revieweeId])
+  @@index([reviewerId])
+  @@index([status])
+  @@map("performance_reviews")
+}
+
+model DimensionScore {
+  id             String              @id @default(uuid())
+  reviewId       String
+  dimension      AssessmentDimension
+  weight         Decimal             @default(12.5) @db.Decimal(5, 2)
+  selfScore      Decimal?            @db.Decimal(3, 2)
+  selfComment    String?
+  managerScore   Decimal?            @db.Decimal(3, 2)
+  managerComment String?
+  finalScore     Decimal?            @db.Decimal(3, 2)
+
+  review PerformanceReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, dimension])
+  @@map("performance_dimension_scores")
+}
+
+model FeedbackRequest {
+  id            String                @id @default(uuid())
+  cycleId       String?
+  subjectUserId String
+  reviewerId    String
+  requestedById String
+  relationship  FeedbackRelationship  @default(PEER)
+  status        FeedbackRequestStatus @default(PENDING)
+  isAnonymous   Boolean               @default(true)
+  prompt        String?
+  submittedAt   DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  cycle       PerformanceCycle? @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+  subjectUser User              @relation("FeedbackSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+  reviewer    User              @relation("FeedbackReviewer", fields: [reviewerId], references: [id], onDelete: Cascade)
+  requestedBy User              @relation("FeedbackRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  response    FeedbackResponse?
+
+  @@index([subjectUserId])
+  @@index([reviewerId])
+  @@index([status])
+  @@map("feedback_requests")
+}
+
+model FeedbackResponse {
+  id                   String   @id @default(uuid())
+  requestId            String   @unique
+  overallRating        Decimal  @db.Decimal(3, 2)
+  strengths            String
+  improvements         String?
+  comments             String?
+  dimensionRatingsJson Json?
+  createdAt            DateTime @default(now())
+
+  request FeedbackRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("feedback_responses")
+}
+
+model PerformanceRecognition {
+  id          String   @id @default(uuid())
+  recipientId String
+  givenById   String
+  badge       String   @default("STAR_PERFORMER")
+  category    String   @default("EXCELLENCE")
+  message     String
+  goalId      String?
+  isPublic    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  recipient User             @relation("RecognitionRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  givenBy   User             @relation("RecognitionGiver", fields: [givenById], references: [id], onDelete: Cascade)
+  goal      PerformanceGoal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId])
+  @@index([createdAt])
+  @@map("performance_recognitions")
+}
+
+// ─── Performance Management Module (Phase 4: Competencies, Dev Plans, PIP) ───
+enum CompetencyCategory {
+  TECHNICAL
+  LEADERSHIP
+  BEHAVIORAL
+  DOMAIN
+}
+
+enum DevelopmentActionStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum PipStatus {
+  ACTIVE
+  EXTENDED
+  COMPLETED_SUCCESS
+  FAILED
+  CANCELLED
+}
+
+model Competency {
+  id          String             @id @default(uuid())
+  name        String             @unique
+  description String?
+  category    CompetencyCategory @default(TECHNICAL)
+  isActive    Boolean            @default(true)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  roleTargets    RoleCompetencyTarget[]
+  employeeScores EmployeeCompetencyScore[]
+
+  @@map("competencies")
+}
+
+model RoleCompetencyTarget {
+  id            String @id @default(uuid())
+  competencyId  String
+  designationId String
+  targetLevel   Int    @default(3)
+
+  competency  Competency  @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+  designation Designation @relation(fields: [designationId], references: [id], onDelete: Cascade)
+
+  @@unique([competencyId, designationId])
+  @@map("role_competency_targets")
+}
+
+model EmployeeCompetencyScore {
+  id           String   @id @default(uuid())
+  competencyId String
+  userId       String
+  currentLevel Int      @default(1)
+  assessedById String?
+  notes        String?
+  updatedAt    DateTime @updatedAt
+
+  competency Competency @relation(fields: [competencyId], references: [id], onDelete: Cascade)
+  user       User       @relation("EmployeeCompetency", fields: [userId], references: [id], onDelete: Cascade)
+  assessedBy User?      @relation("CompetencyAssessor", fields: [assessedById], references: [id], onDelete: SetNull)
+
+  @@unique([competencyId, userId])
+  @@index([userId])
+  @@map("employee_competency_scores")
+}
+
+model DevelopmentPlan {
+  id         String   @id @default(uuid())
+  userId     String
+  title      String
+  careerGoal String?
+  status     String   @default("ACTIVE")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user    User                @relation("EmployeeDevPlans", fields: [userId], references: [id], onDelete: Cascade)
+  actions DevelopmentAction[]
+
+  @@index([userId])
+  @@map("development_plans")
+}
+
+model DevelopmentAction {
+  id         String                  @id @default(uuid())
+  planId     String
+  title      String
+  actionType String                  @default("TRAINING")
+  dueDate    DateTime?               @db.Date
+  status     DevelopmentActionStatus @default(NOT_STARTED)
+  createdAt  DateTime                @default(now())
+  updatedAt  DateTime                @updatedAt
+
+  plan DevelopmentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
+  @@map("development_actions")
+}
+
+model PerformanceImprovementPlan {
+  id           String    @id @default(uuid())
+  employeeId   String
+  managerId    String
+  cycleId      String?
+  title        String
+  reason       String
+  goalsSummary String?
+  startDate    DateTime  @db.Date
+  endDate      DateTime  @db.Date
+  status       PipStatus @default(ACTIVE)
+  outcomeNotes String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  employee User              @relation("PipEmployee", fields: [employeeId], references: [id], onDelete: Cascade)
+  manager  User              @relation("PipManager", fields: [managerId], references: [id], onDelete: Restrict)
+  cycle    PerformanceCycle? @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+  checkIns PipCheckIn[]
+
+  @@index([employeeId])
+  @@index([managerId])
+  @@index([status])
+  @@map("performance_improvement_plans")
+}
+
+model PipCheckIn {
+  id             String   @id @default(uuid())
+  pipId          String
+  notes          String
+  progressStatus String   @default("ON_TRACK")
+  recordedById   String
+  recordedAt     DateTime @default(now())
+
+  pip        PerformanceImprovementPlan @relation(fields: [pipId], references: [id], onDelete: Cascade)
+  recordedBy User                       @relation("PipCheckInAuthor", fields: [recordedById], references: [id], onDelete: Cascade)
+
+  @@index([pipId])
+  @@map("pip_check_ins")
 }
