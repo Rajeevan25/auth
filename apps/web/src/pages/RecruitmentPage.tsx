@@ -32,6 +32,15 @@ import { RecruitmentCandidatesTab } from '../components/recruitment/RecruitmentC
 import { RecruitmentApplicationsTab } from '../components/recruitment/RecruitmentApplicationsTab';
 import { RecruitmentPipelineTab } from '../components/recruitment/RecruitmentPipelineTab';
 import { RecruitmentCommunicationTab } from '../components/recruitment/RecruitmentCommunicationTab';
+import { RecruitmentInterviewsTab } from '../components/recruitment/RecruitmentInterviewsTab';
+import { RecruitmentInterviewersTab } from '../components/recruitment/RecruitmentInterviewersTab';
+import { RecruitmentPlatformsTab } from '../components/recruitment/RecruitmentPlatformsTab';
+import { RecruitmentQuestionBankTab } from '../components/recruitment/RecruitmentQuestionBankTab';
+import { RecruitmentAssessmentsTab } from '../components/recruitment/RecruitmentAssessmentsTab';
+import { RecruitmentSelectionTab } from '../components/recruitment/RecruitmentSelectionTab';
+import { RecruitmentOffersTab } from '../components/recruitment/RecruitmentOffersTab';
+import { RecruitmentHandoverTab } from '../components/recruitment/RecruitmentHandoverTab';
+import { RecruitmentAnalyticsTab } from '../components/recruitment/RecruitmentAnalyticsTab';
 import { RecruitmentSettingsTab } from '../components/recruitment/RecruitmentSettingsTab';
 import {
   getRecruitmentLookups,
@@ -61,44 +70,7 @@ export type RecruitmentTabKey =
 
 const UPCOMING_PHASE_INFO: Partial<
   Record<RecruitmentTabKey, { phase: string; description: string }>
-> = {
-  interviews: {
-    phase: 'Phase 3',
-    description: 'UTC-stored calendar scheduler with conflict detection and .ics invites.',
-  },
-  interviewers: {
-    phase: 'Phase 3',
-    description: 'Interviewer directory, capacity, expertise, and panel role assignments.',
-  },
-  platforms: {
-    phase: 'Phase 3',
-    description: 'Teams, Zoom, Google Meet, Webex, and in-person/phone configurations.',
-  },
-  questions: {
-    phase: 'Phase 3',
-    description: 'Reusable question bank by category, skill, seniority, and designation.',
-  },
-  assessments: {
-    phase: 'Phase 3',
-    description: 'Weighted evaluation forms with API-enforced blind-lock scoring.',
-  },
-  selection: {
-    phase: 'Phase 4',
-    description: 'Hiring team final selection decisions, justifications, and approvals.',
-  },
-  offers: {
-    phase: 'Phase 4',
-    description: 'Offer workflow, HTML-to-PDF letters, negotiation logs, and click-to-accept.',
-  },
-  handover: {
-    phase: 'Phase 4',
-    description: 'Pre-boarding checks and Day-1 joining conversion into Employee, Payroll & Leave.',
-  },
-  analytics: {
-    phase: 'Phase 5',
-    description: 'Funnel conversion, Time-to-Hire, Time-to-Fill, Cost-per-Hire, and source ROI.',
-  },
-};
+> = {};
 
 export const RecruitmentPage: React.FC = () => {
   const { user } = useAuth();
@@ -258,6 +230,33 @@ export const RecruitmentPage: React.FC = () => {
             )}
             {effectiveTab === 'communication' && (
               <RecruitmentCommunicationTab canManage={isHrOps} />
+            )}
+            {effectiveTab === 'interviews' && (
+              <RecruitmentInterviewsTab canManage={isHrOps} />
+            )}
+            {effectiveTab === 'interviewers' && (
+              <RecruitmentInterviewersTab lookups={lookups} canManage={isHrOps} />
+            )}
+            {effectiveTab === 'platforms' && (
+              <RecruitmentPlatformsTab canManage={isHrAdmin} />
+            )}
+            {effectiveTab === 'questions' && (
+              <RecruitmentQuestionBankTab canManage={isHrOps} />
+            )}
+            {effectiveTab === 'assessments' && (
+              <RecruitmentAssessmentsTab userId={user?.id ?? ''} />
+            )}
+            {effectiveTab === 'selection' && (
+              <RecruitmentSelectionTab canDecide={isHrOps || role === 'MANAGER'} />
+            )}
+            {effectiveTab === 'offers' && (
+              <RecruitmentOffersTab canManage={isHrOps} />
+            )}
+            {effectiveTab === 'handover' && (
+              <RecruitmentHandoverTab canManage={isHrOps} />
+            )}
+            {effectiveTab === 'analytics' && (
+              <RecruitmentAnalyticsTab canManageExpenses={isHrAdmin || role === 'FINANCE_MANAGER'} />
             )}
             {effectiveTab === 'settings' && (
               <RecruitmentSettingsTab canConfigure={isHrAdmin} />

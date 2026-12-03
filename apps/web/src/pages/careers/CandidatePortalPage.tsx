@@ -3,8 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Mail } from 'lucide-react';
 import {
+  getCandidatePortalOffers,
   getCandidatePortalState,
   requestCandidateMagicLink,
+  respondCandidateOffer,
   withdrawCandidatePortalApplication,
 } from '../../lib/recruitment-api';
 
@@ -25,6 +27,27 @@ export const CandidatePortalPage: React.FC = () => {
   const requestMutation = useMutation({
     mutationFn: () => requestCandidateMagicLink(email.trim()),
     onSuccess: () => setLinkSent(true),
+  });
+
+  const { data: offers = [] } = useQuery({
+    queryKey: ['candidate-portal-offers', token],
+    queryFn: async () => (await getCandidatePortalOffers(token)).data.offers,
+    enabled: Boolean(token),
+    retry: false,
+  });
+
+  const respondOfferMutation = useMutation({
+    mutationFn: ({
+      offerId,
+      response,
+    }: {
+      offerId: string;
+      response: 'ACCEPTED' | 'DECLINED';
+    }) => respondCandidateOffer(token, offerId, { response }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['candidate-portal-offers', token] });
+      queryClient.invalidateQueries({ queryKey: ['candidate-portal', token] });
+    },
   });
 
   const withdrawMutation = useMutation({
@@ -146,6 +169,69 @@ export const CandidatePortalPage: React.FC = () => {
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="mb-3 text-base font-semibold text-slate-900 dark:text-white">
+            Offer Details ({offers.length})
+          </h2>
+          {offers.length === 0 ? (
+            <p className="text-xs text-slate-500">No active offers at this stage.</p>
+          ) : (
+            <div className="space-y-3">
+              {offers.map((off) => (
+                <div
+                  key={off.id}
+                  className="rounded-lg border border-slate-200 p-4 dark:border-slate-800"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {off.application.vacancy.title} ({off.offerNumber})
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        {off.currency} {Number(off.grossSalary).toLocaleString()} / mo ·
+                        Joining: {new Date(off.proposedJoiningDate).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                      {off.status}
+                    </span>
+                  </div>
+                  {off.status === 'SENT' && (
+                    <div className="mt-3 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={respondOfferMutation.isPending}
+                        onClick={() =>
+                          respondOfferMutation.mutate({
+                            offerId: off.id,
+                            response: 'ACCEPTED',
+                          })
+                        }
+                        className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
+                      >
+                        Accept Offer
+                      </button>
+                      <button
+                        type="button"
+                        disabled={respondOfferMutation.isPending}
+                        onClick={() =>
+                          respondOfferMutation.mutate({
+                            offerId: off.id,
+                            response: 'DECLINED',
+                          })
+                        }
+                        className="rounded-lg border border-red-200 px-3.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-900"
+                      >
+                        Decline Offer
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">

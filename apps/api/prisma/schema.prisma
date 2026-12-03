@@ -206,6 +206,14 @@ model User {
   assignedApplications       Application[]              @relation("ApplicationRecruiter")
   applicationStageChanges    ApplicationStageHistory[]  @relation("ApplicationStageChanger")
   sentCommunications         CommunicationLog[]         @relation("CommunicationSender")
+  interviewerProfile         InterviewerProfile?
+  organizedInterviews        Interview[]                @relation("InterviewOrganizer")
+  createdQuestions           QuestionBankItem[]         @relation("QuestionBankCreator")
+  selectionDecisions         SelectionDecision[]        @relation("SelectionDecider")
+  createdOffers              Offer[]                    @relation("OfferCreator")
+  verifiedChecks             PreEmploymentCheck[]       @relation("CheckVerifier")
+  completedHandovers         OnboardingHandover[]       @relation("HandoverCompleter")
+  recordedRecruitmentExpenses RecruitmentExpense[]      @relation("RecruitmentExpenseRecorder")
 
   @@index([departmentId])
   @@index([designationId])
@@ -2849,6 +2857,12 @@ model Application {
   documents         CandidateDocument[]
   stageHistory      ApplicationStageHistory[]
   communications    CommunicationLog[]
+  interviewRounds   InterviewRound[]
+  interviews        Interview[]
+  selectionDecision SelectionDecision?
+  offers            Offer[]
+  preEmploymentChecks PreEmploymentCheck[]
+  onboardingHandover  OnboardingHandover?
 
   @@unique([candidateId, vacancyId])
   @@index([vacancyId])
@@ -2914,4 +2928,458 @@ model CommunicationLog {
   @@index([candidateId])
   @@index([applicationId])
   @@map("recruitment_communication_logs")
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RECRUITMENT PHASE 3: INTERVIEWS, PLATFORMS, QUESTION BANK & EVALUATIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum InterviewFormat {
+  ONLINE
+  IN_PERSON
+  PHONE
+  TECHNICAL_ASSESSMENT
+  GROUP
+  PANEL
+  PRACTICAL_TEST
+  ASSESSMENT_CENTRE
+}
+
+enum InterviewPlatformType {
+  MS_TEAMS
+  ZOOM
+  GOOGLE_MEET
+  WEBEX
+  CUSTOM_URL
+  PHYSICAL_LOCATION
+  TELEPHONE
+}
+
+enum InterviewStatus {
+  SCHEDULED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum InterviewerRole {
+  ORGANIZER
+  LEAD
+  PANEL
+  OBSERVER
+}
+
+enum InterviewRecommendation {
+  STRONG_HIRE
+  HIRE
+  HOLD
+  NO_HIRE
+  STRONG_NO_HIRE
+}
+
+enum QuestionDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+model InterviewerProfile {
+  id               String   @id @default(uuid())
+  userId           String?  @unique
+  externalName     String?
+  externalEmail    String?
+  departmentName   String?
+  designationTitle String?
+  expertise        String[] @default([])
+  skillCategories  String[] @default([])
+  weeklyCapacity   Int      @default(5)
+  isExternal       Boolean  @default(false)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user        User?                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments InterviewAssignment[]
+
+  @@map("recruitment_interviewer_profiles")
+}
+
+model InterviewPlatformConfig {
+  id                     String                @id @default(uuid())
+  platformType           InterviewPlatformType @unique
+  displayName            String
+  connectedAccount       String?
+  isConnected            Boolean               @default(true)
+  defaultDurationMinutes Int                   @default(60)
+  autoCreateMeetings     Boolean               @default(false)
+  instructionsTemplate   String?
+  updatedAt              DateTime              @updatedAt
+
+  @@map("recruitment_interview_platform_configs")
+}
+
+model EvaluationTemplate {
+  id            String   @id @default(uuid())
+  name          String   @unique
+  interviewType String
+  description   String?
+  passingScore  Decimal  @default(3.0) @db.Decimal(4, 2)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  criteria EvaluationCriterion[]
+  rounds   InterviewRound[]
+
+  @@map("recruitment_evaluation_templates")
+}
+
+model EvaluationCriterion {
+  id            String  @id @default(uuid())
+  templateId    String
+  area          String
+  weightPercent Int
+  description   String?
+  sortOrder     Int     @default(1)
+
+  template EvaluationTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@index([templateId])
+  @@map("recruitment_evaluation_criteria")
+}
+
+model InterviewRound {
+  id                   String          @id @default(uuid())
+  applicationId        String
+  roundNumber          Int
+  name                 String
+  interviewType        String
+  objective            String?
+  format               InterviewFormat @default(ONLINE)
+  durationMinutes      Int             @default(60)
+  evaluationTemplateId String?
+  passingScore         Decimal?        @db.Decimal(4, 2)
+  status               String          @default("PENDING")
+  result               String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  application        Application         @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  evaluationTemplate EvaluationTemplate? @relation(fields: [evaluationTemplateId], references: [id], onDelete: SetNull)
+  interviews         Interview[]
+
+  @@unique([applicationId, roundNumber])
+  @@map("recruitment_interview_rounds")
+}
+
+model Interview {
+  id                  String                @id @default(uuid())
+  interviewCode       String                @unique
+  applicationId       String
+  roundId             String?
+  scheduledStartUtc   DateTime
+  scheduledEndUtc     DateTime
+  candidateTimeZone   String                @default("Asia/Colombo")
+  format              InterviewFormat       @default(ONLINE)
+  platformType        InterviewPlatformType @default(MS_TEAMS)
+  meetingLink         String?
+  location            String?
+  organizerId         String
+  status              InterviewStatus       @default(SCHEDULED)
+  instructions        String?
+  feedbackDeadlineUtc DateTime?
+  cancellationReason  String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  application Application           @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  round       InterviewRound?       @relation(fields: [roundId], references: [id], onDelete: SetNull)
+  organizer   User                  @relation("InterviewOrganizer", fields: [organizerId], references: [id], onDelete: Restrict)
+  assignments InterviewAssignment[]
+  evaluations InterviewEvaluation[]
+
+  @@index([applicationId])
+  @@index([scheduledStartUtc])
+  @@index([status])
+  @@map("recruitment_interviews")
+}
+
+model InterviewAssignment {
+  id                String          @id @default(uuid())
+  interviewId       String
+  interviewerId     String
+  role              InterviewerRole @default(PANEL)
+  externalTokenHash String?         @unique
+  tokenExpiresAt    DateTime?
+  attended          Boolean?
+  createdAt         DateTime        @default(now())
+
+  interview   Interview            @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  interviewer InterviewerProfile   @relation(fields: [interviewerId], references: [id], onDelete: Cascade)
+  evaluation  InterviewEvaluation?
+
+  @@unique([interviewId, interviewerId])
+  @@map("recruitment_interview_assignments")
+}
+
+model InterviewEvaluation {
+  id             String                  @id @default(uuid())
+  interviewId    String
+  assignmentId   String                  @unique
+  ratings        Json
+  weightedScore  Decimal                 @db.Decimal(5, 2)
+  strengths      String?
+  improvements   String?
+  evidence       String?
+  recommendation InterviewRecommendation
+  comments       String?
+  submittedAt    DateTime                @default(now())
+
+  interview  Interview           @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  assignment InterviewAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+
+  @@index([interviewId])
+  @@map("recruitment_interview_evaluations")
+}
+
+model QuestionBankItem {
+  id                 String             @id @default(uuid())
+  questionCode       String             @unique
+  question           String
+  category           String
+  skill              String
+  difficulty         QuestionDifficulty @default(INTERMEDIATE)
+  expectedAnswer     String?
+  evaluationCriteria String?
+  suggestedMinutes   Int                @default(5)
+  departmentId       String?
+  designationId      String?
+  version            Int                @default(1)
+  isActive           Boolean            @default(true)
+  createdById        String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  createdBy User? @relation("QuestionBankCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@index([skill])
+  @@map("recruitment_question_bank")
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RECRUITMENT PHASE 4: SELECTION, OFFERS, PRE-BOARDING & ONBOARDING HANDOVER
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum SelectionDecisionType {
+  SELECTED
+  REJECTED
+  HOLD
+  ADDITIONAL_INTERVIEW
+  ALTERNATIVE_POSITION
+}
+
+enum OfferStatus {
+  DRAFT
+  HR_REVIEW
+  SALARY_APPROVAL
+  MGMT_APPROVAL
+  SENT
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+}
+
+enum PreEmploymentCheckType {
+  BACKGROUND
+  REFERENCE
+  EDUCATION
+  ID_RIGHT_TO_WORK
+  MEDICAL
+}
+
+enum PreEmploymentCheckStatus {
+  PENDING
+  IN_PROGRESS
+  CLEARED
+  FAILED
+  WAIVED
+}
+
+enum HandoverStatus {
+  PREBOARDING
+  READY_TO_JOIN
+  JOINED
+  NO_SHOW
+}
+
+model SelectionDecision {
+  id                    String                @id @default(uuid())
+  applicationId         String                @unique
+  decision              SelectionDecisionType
+  decidedById           String
+  justification         String
+  alternativePositionId String?
+  decidedAt             DateTime              @default(now())
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  decidedBy   User        @relation("SelectionDecider", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@map("recruitment_selection_decisions")
+}
+
+model Offer {
+  id                  String         @id @default(uuid())
+  offerNumber         String         @unique
+  applicationId       String
+  positionId          String
+  designationId       String?
+  departmentId        String
+  reportingManagerId  String?
+  employmentType      EmploymentType @default(FULL_TIME)
+  workLocation        String?
+  proposedJoiningDate DateTime       @db.Date
+  basicSalary         Decimal        @db.Decimal(14, 2)
+  allowances          Json?
+  grossSalary         Decimal        @db.Decimal(14, 2)
+  currency            String         @default("LKR")
+  probationMonths     Int            @default(3)
+  workingHours        String?
+  leaveQuota          Int            @default(18)
+  expiresAt           DateTime?
+  status              OfferStatus    @default(DRAFT)
+  letterHtml          String?
+  letterPdfStorageKey String?
+  letterSha256        String?
+  signedPdfStorageKey String?
+  sentAt              DateTime?
+  acceptedAt          DateTime?
+  acceptedIp          String?
+  acceptedUserAgent   String?
+  declinedAt          DateTime?
+  declineReason       String?
+  revisionNumber      Int            @default(1)
+  createdById         String
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  application     Application           @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  createdBy       User                  @relation("OfferCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  negotiationLogs OfferNegotiationLog[]
+  handover        OnboardingHandover?
+
+  @@index([applicationId])
+  @@index([status])
+  @@map("recruitment_offers")
+}
+
+model OfferNegotiationLog {
+  id                  String    @id @default(uuid())
+  offerId             String
+  actorType           String
+  actorId             String?
+  proposedBasicSalary Decimal?  @db.Decimal(14, 2)
+  proposedJoiningDate DateTime? @db.Date
+  notes               String
+  createdAt           DateTime  @default(now())
+
+  offer Offer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@index([offerId])
+  @@map("recruitment_offer_negotiation_logs")
+}
+
+model PreEmploymentCheck {
+  id           String                   @id @default(uuid())
+  applicationId String
+  checkType    PreEmploymentCheckType
+  status       PreEmploymentCheckStatus @default(PENDING)
+  verifiedById String?
+  notes        String?
+  verifiedAt   DateTime?
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  verifiedBy  User?       @relation("CheckVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+
+  @@unique([applicationId, checkType])
+  @@map("recruitment_pre_employment_checks")
+}
+
+model OnboardingHandover {
+  id                   String         @id @default(uuid())
+  applicationId        String         @unique
+  offerId              String         @unique
+  status               HandoverStatus @default(PREBOARDING)
+  confirmedJoiningDate DateTime?      @db.Date
+  workEmail            String?
+  createdUserId        String?
+  completedById        String?
+  completedAt          DateTime?
+  notes                String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  offer       Offer       @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  completedBy User?       @relation("HandoverCompleter", fields: [completedById], references: [id], onDelete: SetNull)
+
+  @@map("recruitment_onboarding_handovers")
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// RECRUITMENT PHASE 5: EXPENSES, ANALYTICS & DATA RETENTION
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum RecruitmentExpenseCategory {
+  JOB_BOARD
+  AGENCY_FEE
+  ASSESSMENT
+  BACKGROUND_CHECK
+  REFERRAL_BONUS
+  ADVERTISING
+  TRAVEL
+  OTHER
+}
+
+model RecruitmentExpense {
+  id            String                     @id @default(uuid())
+  expenseCode   String                     @unique
+  vacancyId     String?
+  departmentId  String?
+  applicationId String?
+  category      RecruitmentExpenseCategory
+  description   String
+  amount        Decimal                    @db.Decimal(14, 2)
+  currency      String                     @default("LKR")
+  incurredAt    DateTime                   @db.Date
+  recordedById  String
+  createdAt     DateTime                   @default(now())
+  updatedAt     DateTime                   @updatedAt
+
+  recordedBy User @relation("RecruitmentExpenseRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+
+  @@index([category])
+  @@index([incurredAt])
+  @@map("recruitment_expenses")
+}
+
+model RecruitmentRetentionConfig {
+  id                     String   @id @default(uuid())
+  name                   String   @unique
+  rejectedRetentionDays  Int      @default(365)
+  withdrawnRetentionDays Int      @default(180)
+  autoAnonymizeEnabled   Boolean  @default(false)
+  updatedById            String?
+  updatedAt              DateTime @updatedAt
+
+  @@map("recruitment_retention_configs")
 }

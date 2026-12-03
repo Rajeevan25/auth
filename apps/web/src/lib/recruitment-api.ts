@@ -551,3 +551,462 @@ export const withdrawCandidatePortalApplication = (
     { reason },
     { headers: { 'x-candidate-token': token } },
   );
+
+
+// ─── Phase 3: Interviews, Interviewers, Platforms, Questions & Evaluations ────
+
+export type InterviewFormat =
+  | 'ONLINE'
+  | 'IN_PERSON'
+  | 'PHONE'
+  | 'TECHNICAL_ASSESSMENT'
+  | 'GROUP'
+  | 'PANEL'
+  | 'PRACTICAL_TEST'
+  | 'ASSESSMENT_CENTRE';
+
+export type InterviewPlatformType =
+  | 'MS_TEAMS'
+  | 'ZOOM'
+  | 'GOOGLE_MEET'
+  | 'WEBEX'
+  | 'CUSTOM_URL'
+  | 'PHYSICAL_LOCATION'
+  | 'TELEPHONE';
+
+export type InterviewRecommendation =
+  | 'STRONG_HIRE'
+  | 'HIRE'
+  | 'HOLD'
+  | 'NO_HIRE'
+  | 'STRONG_NO_HIRE';
+
+export interface InterviewerProfileItem {
+  id: string;
+  userId: string | null;
+  externalName: string | null;
+  externalEmail: string | null;
+  departmentName: string | null;
+  designationTitle: string | null;
+  expertise: string[];
+  skillCategories: string[];
+  weeklyCapacity: number;
+  isExternal: boolean;
+  user?: { id: string; name: string; email: string; role: string } | null;
+  _count?: { assignments: number };
+}
+
+export interface InterviewPlatformConfigItem {
+  id: string;
+  platformType: InterviewPlatformType;
+  displayName: string;
+  connectedAccount: string | null;
+  isConnected: boolean;
+  defaultDurationMinutes: number;
+  autoCreateMeetings: boolean;
+  instructionsTemplate: string | null;
+}
+
+export interface EvaluationTemplateItem {
+  id: string;
+  name: string;
+  interviewType: string;
+  passingScore: string;
+  criteria: Array<{
+    id: string;
+    area: string;
+    weightPercent: number;
+    description: string | null;
+  }>;
+}
+
+export interface InterviewItem {
+  id: string;
+  interviewCode: string;
+  applicationId: string;
+  scheduledStartUtc: string;
+  scheduledEndUtc: string;
+  candidateTimeZone: string;
+  format: InterviewFormat;
+  platformType: InterviewPlatformType;
+  meetingLink: string | null;
+  location: string | null;
+  status: 'SCHEDULED' | 'RESCHEDULED' | 'COMPLETED' | 'CANCELLED';
+  instructions: string | null;
+  application: {
+    id: string;
+    applicationCode: string;
+    candidate: { id: string; fullName: string; email: string };
+    vacancy: { id: string; vacancyCode: string; title: string };
+  };
+  round?: { id: string; roundNumber: number; name: string } | null;
+  assignments: Array<{
+    id: string;
+    role: string;
+    interviewer: {
+      id: string;
+      userId: string | null;
+      externalName: string | null;
+      isExternal: boolean;
+      user?: { id: string; name: string; email: string } | null;
+    };
+    evaluation?: {
+      id: string;
+      weightedScore?: string;
+      recommendation?: InterviewRecommendation;
+      strengths?: string | null;
+      improvements?: string | null;
+      submittedAt: string;
+      redacted?: boolean;
+    } | null;
+  }>;
+}
+
+export interface QuestionBankItem {
+  id: string;
+  questionCode: string;
+  question: string;
+  category: string;
+  skill: string;
+  difficulty: 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | 'EXPERT';
+  expectedAnswer: string | null;
+  evaluationCriteria: string | null;
+  suggestedMinutes: number;
+}
+
+export const getInterviewers = () =>
+  apiClient.get<{ success: boolean; interviewers: InterviewerProfileItem[] }>(
+    '/recruitment/interviewers',
+  );
+
+export const createInterviewer = (data: Record<string, unknown>) =>
+  apiClient.post<{ success: boolean; interviewer: InterviewerProfileItem }>(
+    '/recruitment/interviewers',
+    data,
+  );
+
+export const getInterviewPlatforms = () =>
+  apiClient.get<{ success: boolean; platforms: InterviewPlatformConfigItem[] }>(
+    '/recruitment/platforms',
+  );
+
+export const upsertInterviewPlatform = (data: Record<string, unknown>) =>
+  apiClient.put<{ success: boolean; platform: InterviewPlatformConfigItem }>(
+    '/recruitment/platforms',
+    data,
+  );
+
+export const getEvaluationTemplates = () =>
+  apiClient.get<{ success: boolean; templates: EvaluationTemplateItem[] }>(
+    '/recruitment/evaluation-templates',
+  );
+
+export const getInterviews = (params?: Record<string, string>) =>
+  apiClient.get<{ success: boolean; interviews: InterviewItem[] }>(
+    '/recruitment/interviews',
+    { params },
+  );
+
+export const scheduleInterview = (data: Record<string, unknown>) =>
+  apiClient.post<{ success: boolean; interview: InterviewItem }>(
+    '/recruitment/interviews',
+    data,
+  );
+
+export const cancelInterview = (id: string, reason: string) =>
+  apiClient.post<{ success: boolean; interview: InterviewItem }>(
+    `/recruitment/interviews/${id}/cancel`,
+    { reason },
+  );
+
+export const submitInterviewEvaluation = (
+  interviewId: string,
+  data: Record<string, unknown>,
+) =>
+  apiClient.post(`/recruitment/interviews/${interviewId}/evaluations`, data);
+
+export const getQuestions = (params?: Record<string, string>) =>
+  apiClient.get<{ success: boolean; questions: QuestionBankItem[] }>(
+    '/recruitment/questions',
+    { params },
+  );
+
+export const createQuestion = (data: Record<string, unknown>) =>
+  apiClient.post<{ success: boolean; question: QuestionBankItem }>(
+    '/recruitment/questions',
+    data,
+  );
+
+
+// ─── Phase 4: Selection, Offers, Pre-boarding & Day-1 Handover ────────────────
+
+export type SelectionDecisionType =
+  | 'SELECTED'
+  | 'REJECTED'
+  | 'HOLD'
+  | 'ADDITIONAL_INTERVIEW'
+  | 'ALTERNATIVE_POSITION';
+
+export type OfferStatus =
+  | 'DRAFT'
+  | 'HR_REVIEW'
+  | 'SALARY_APPROVAL'
+  | 'MGMT_APPROVAL'
+  | 'SENT'
+  | 'ACCEPTED'
+  | 'DECLINED'
+  | 'EXPIRED'
+  | 'WITHDRAWN';
+
+export type PreEmploymentCheckType =
+  | 'BACKGROUND'
+  | 'REFERENCE'
+  | 'EDUCATION'
+  | 'ID_RIGHT_TO_WORK'
+  | 'MEDICAL';
+
+export type PreEmploymentCheckStatus =
+  | 'PENDING'
+  | 'IN_PROGRESS'
+  | 'CLEARED'
+  | 'FAILED'
+  | 'WAIVED';
+
+export interface SelectionDecisionItem {
+  id: string;
+  applicationId: string;
+  decision: SelectionDecisionType;
+  justification: string;
+  decidedAt: string;
+  decidedBy: { id: string; name: string; email: string };
+  application: {
+    id: string;
+    applicationCode: string;
+    candidate: { id: string; fullName: string; email: string };
+    vacancy: { id: string; vacancyCode: string; title: string };
+  };
+}
+
+export interface OfferItem {
+  id: string;
+  offerNumber: string;
+  applicationId: string;
+  proposedJoiningDate: string;
+  basicSalary: string;
+  grossSalary: string;
+  currency: string;
+  probationMonths: number;
+  leaveQuota: number;
+  status: OfferStatus;
+  letterHtml: string | null;
+  revisionNumber: number;
+  sentAt: string | null;
+  acceptedAt: string | null;
+  declinedAt: string | null;
+  application: {
+    id: string;
+    applicationCode: string;
+    candidate: { id: string; fullName: string; email: string };
+    vacancy: { id: string; vacancyCode: string; title: string };
+  };
+}
+
+export interface HandoverItem {
+  id: string;
+  applicationId: string;
+  offerId: string;
+  status: 'PREBOARDING' | 'READY_TO_JOIN' | 'JOINED' | 'NO_SHOW';
+  confirmedJoiningDate: string | null;
+  workEmail: string | null;
+  createdUserId: string | null;
+  completedAt: string | null;
+  offer: OfferItem;
+  application: {
+    id: string;
+    applicationCode: string;
+    candidate: {
+      id: string;
+      candidateCode: string;
+      fullName: string;
+      email: string;
+      phone: string | null;
+    };
+    vacancy: { id: string; vacancyCode: string; title: string };
+    preEmploymentChecks: Array<{
+      id: string;
+      checkType: PreEmploymentCheckType;
+      status: PreEmploymentCheckStatus;
+      notes: string | null;
+    }>;
+  };
+}
+
+export const getSelectionDecisions = () =>
+  apiClient.get<{ success: boolean; decisions: SelectionDecisionItem[] }>(
+    '/recruitment/selection',
+  );
+
+export const recordSelectionDecision = (data: Record<string, unknown>) =>
+  apiClient.post<{ success: boolean; decision: SelectionDecisionItem }>(
+    '/recruitment/selection',
+    data,
+  );
+
+export const getOffers = () =>
+  apiClient.get<{ success: boolean; offers: OfferItem[] }>('/recruitment/offers');
+
+export const createOffer = (data: Record<string, unknown>) =>
+  apiClient.post<{ success: boolean; offer: OfferItem }>('/recruitment/offers', data);
+
+export const advanceOfferStatus = (
+  id: string,
+  targetStatus: 'HR_REVIEW' | 'SALARY_APPROVAL' | 'MGMT_APPROVAL' | 'WITHDRAWN',
+  notes?: string,
+) =>
+  apiClient.post(`/recruitment/offers/${id}/advance`, { targetStatus, notes });
+
+export const sendOffer = (id: string) =>
+  apiClient.post(`/recruitment/offers/${id}/send`);
+
+export const getHandovers = () =>
+  apiClient.get<{ success: boolean; handovers: HandoverItem[] }>(
+    '/recruitment/handovers',
+  );
+
+export const updatePreEmploymentCheck = (
+  applicationId: string,
+  data: {
+    checkType: PreEmploymentCheckType;
+    status: PreEmploymentCheckStatus;
+    notes?: string;
+  },
+) =>
+  apiClient.post(`/recruitment/handovers/applications/${applicationId}/checks`, data);
+
+export const confirmJoinedHandover = (
+  handoverId: string,
+  data: { workEmail: string; confirmedJoiningDate?: string; notes?: string },
+) =>
+  apiClient.post(`/recruitment/handovers/${handoverId}/confirm-joined`, data);
+
+export const getCandidatePortalOffers = (token: string) =>
+  apiClient.get<{ success: boolean; offers: OfferItem[] }>(
+    '/candidate/portal/offers',
+    { headers: { 'x-candidate-token': token } },
+  );
+
+export const respondCandidateOffer = (
+  token: string,
+  offerId: string,
+  data: { response: 'ACCEPTED' | 'DECLINED'; declineReason?: string },
+) =>
+  apiClient.post(`/candidate/portal/offers/${offerId}/respond`, data, {
+    headers: { 'x-candidate-token': token },
+  });
+
+
+// ─── Phase 5: Analytics, Expenses & Retention ─────────────────────────────────
+
+export type RecruitmentExpenseCategory =
+  | 'JOB_BOARD'
+  | 'AGENCY_FEE'
+  | 'ASSESSMENT'
+  | 'BACKGROUND_CHECK'
+  | 'REFERRAL_BONUS'
+  | 'ADVERTISING'
+  | 'TRAVEL'
+  | 'OTHER';
+
+export interface RecruitmentAnalyticsResponse {
+  kpis: {
+    openVacancies: number;
+    approvedHeadcount: number;
+    filledHeadcount: number;
+    applicationsReceived: number;
+    shortlistedCount: number;
+    interviewsScheduled: number;
+    interviewsCompleted: number;
+    offersIssued: number;
+    offersAccepted: number;
+    offerAcceptanceRate: number;
+    hiredCount: number;
+    hiringRate: number;
+    avgTimeToHireDays: number;
+    avgTimeToFillDays: number;
+    totalRecruitmentCost: number;
+    costPerHire: number;
+  };
+  funnel: Array<{ status: string; count: number }>;
+  sourceEffectiveness: Array<{
+    source: string;
+    applications: number;
+    shortlisted: number;
+    hired: number;
+    hireConversionPct: number;
+  }>;
+  departmentReport: Array<{
+    departmentId: string;
+    departmentName: string;
+    approvedHeadcount: number;
+    filledHeadcount: number;
+    openVacancies: number;
+    hiresRecorded: number;
+  }>;
+  interviewerWorkload: Array<{
+    interviewerId: string;
+    name: string;
+    weeklyCapacity: number;
+    assignedInterviews: number;
+    completedEvaluations: number;
+  }>;
+}
+
+export interface RecruitmentExpenseItem {
+  id: string;
+  expenseCode: string;
+  category: RecruitmentExpenseCategory;
+  description: string;
+  amount: string;
+  currency: string;
+  incurredAt: string;
+  recordedBy: { id: string; name: string };
+}
+
+export interface RetentionConfigItem {
+  name: string;
+  rejectedRetentionDays: number;
+  withdrawnRetentionDays: number;
+  autoAnonymizeEnabled: boolean;
+}
+
+export const getRecruitmentAnalytics = () =>
+  apiClient.get<{ success: boolean; analytics: RecruitmentAnalyticsResponse }>(
+    '/recruitment/analytics',
+  );
+
+export const getRecruitmentExpenses = () =>
+  apiClient.get<{ success: boolean; expenses: RecruitmentExpenseItem[] }>(
+    '/recruitment/expenses',
+  );
+
+export const createRecruitmentExpense = (data: Record<string, unknown>) =>
+  apiClient.post<{ success: boolean; expense: RecruitmentExpenseItem }>(
+    '/recruitment/expenses',
+    data,
+  );
+
+export const getRetentionConfig = () =>
+  apiClient.get<{ success: boolean; config: RetentionConfigItem }>(
+    '/recruitment/retention-config',
+  );
+
+export const updateRetentionConfig = (data: RetentionConfigItem) =>
+  apiClient.put<{ success: boolean; config: RetentionConfigItem }>(
+    '/recruitment/retention-config',
+    data,
+  );
+
+export const runRetentionAnonymization = () =>
+  apiClient.post<{ success: boolean; anonymizedCount: number }>(
+    '/recruitment/retention/run',
+  );
