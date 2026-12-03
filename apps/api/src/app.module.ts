@@ -22,6 +22,10 @@ import { TasksModule } from './tasks/tasks.module';
 import { WorkspaceModule } from './workspace/workspace.module';
 import { PerformanceModule } from './performance/performance.module';
 import { RecruitmentModule } from './recruitment/recruitment.module';
+import { HrOverviewModule } from './hr-overview/hr-overview.module';
+import { FinanceSettingsModule } from './finance-settings/finance-settings.module';
+import { FinanceModule } from './finance/finance.module';
+import { ExpensesModule } from './expenses/expenses.module';
 
 @Module({
   imports: [
@@ -54,6 +58,10 @@ import { RecruitmentModule } from './recruitment/recruitment.module';
     WorkspaceModule,
     PerformanceModule,
     RecruitmentModule,
+    HrOverviewModule,
+    FinanceSettingsModule,
+    FinanceModule,
+    ExpensesModule,
   ],
   providers: [
     {

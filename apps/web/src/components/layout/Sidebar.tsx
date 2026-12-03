@@ -61,6 +61,7 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { label: 'My Leave', to: '/employee/leave', icon: Calendar },
       { label: 'Timesheet', to: '/employee/timesheet', icon: Clock },
       { label: 'Payslips', to: '/employee/payslip', icon: FileText },
+      { label: 'My Expenses', to: '/employee/expenses', icon: Receipt },
     ],
   },
   {
@@ -145,8 +146,11 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE'],
     items: [
       { label: 'Finance Overview', to: '/finance/dashboard', icon: DollarSign },
-      { label: 'Payroll Run', to: '/finance/payroll', icon: FileText },
-      { label: 'Expenses', to: '/finance/expenses', icon: Receipt },
+      { label: 'Employee Reimbursements', to: '/finance/expenses', icon: Receipt },
+      { label: 'Finance Operations', to: '/finance/operations', icon: Briefcase },
+      { label: 'Budgets & Cost Centres', to: '/finance/budgets', icon: TrendingUp },
+      { label: 'Payroll Financials', to: '/finance/payroll', icon: FileText },
+      { label: 'Finance Settings', to: '/finance/settings', icon: Settings },
     ],
   },
   {

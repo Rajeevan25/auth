@@ -1,18 +1,32 @@
 import {
+  AccountType,
   AccrualType,
+  BudgetPeriodType,
+  BudgetScopeType,
+  BudgetStatus,
+  CustomerInvoiceStatus,
   DepartmentObjectiveStatus,
   DepartmentRequestStatus,
   DepartmentRequestType,
+  EmploymentStatus,
   EmploymentType,
+  ExpenseClaimStatus,
+  FiscalPeriodStatus,
   MilestoneStatus,
   PrismaClient,
   ProjectStatus,
+  PurchaseOrderStatus,
   RagStatus,
+  RecurringFrequency,
+  StatutoryRoundingMode,
+  StatutoryRuleType,
   TaskDependencyType,
   TaskParticipantRole,
   TaskStatus,
   TeamStatus,
+  ThreeWayMatchStatus,
   UserRole,
+  VendorInvoiceStatus,
   WorkflowScope,
   WorkPriority,
 } from '@prisma/client';
@@ -1822,7 +1836,724 @@ async function main() {
     });
   }
 
-  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, payroll, and work management seeded.');
+  // ─── Sri Lanka (LK) Country Pack: Finance Settings, GL Accounts & Statutory Rules ───
+  await prisma.financeSetting.upsert({
+    where: { code: 'DEFAULT' },
+    update: {},
+    create: {
+      code: 'DEFAULT',
+      countryCode: 'LK',
+      baseCurrency: 'LKR',
+      fiscalYearStartMonth: 4,
+      statutoryRounding: StatutoryRoundingMode.TWO_DECIMALS,
+      isCustomized: false,
+    },
+  });
+
+  const lkAccounts: Array<{
+    code: string;
+    name: string;
+    accountType: AccountType;
+    subType: string;
+    description: string;
+  }> = [
+    {
+      code: '5100',
+      name: 'Salary & Wages Expense',
+      accountType: AccountType.EXPENSE,
+      subType: 'PAYROLL_EXPENSE',
+      description: 'Gross employee salary and allowance expense.',
+    },
+    {
+      code: '5110',
+      name: 'EPF Employer Expense',
+      accountType: AccountType.EXPENSE,
+      subType: 'PAYROLL_EXPENSE',
+      description: 'Employer 12% EPF contribution expense.',
+    },
+    {
+      code: '5120',
+      name: 'ETF Employer Expense',
+      accountType: AccountType.EXPENSE,
+      subType: 'PAYROLL_EXPENSE',
+      description: 'Employer 3% ETF contribution expense.',
+    },
+    {
+      code: '2100',
+      name: 'Net Salary Payable',
+      accountType: AccountType.LIABILITY,
+      subType: 'PAYROLL_LIABILITY',
+      description: 'Net employee salaries payable prior to bank disbursement.',
+    },
+    {
+      code: '2110',
+      name: 'EPF Payable',
+      accountType: AccountType.LIABILITY,
+      subType: 'PAYROLL_LIABILITY',
+      description: 'Combined Employee (8%) + Employer (12%) EPF payable to Central Bank / Labour Dept.',
+    },
+    {
+      code: '2120',
+      name: 'ETF Payable',
+      accountType: AccountType.LIABILITY,
+      subType: 'PAYROLL_LIABILITY',
+      description: 'Employer 3% ETF payable to ETF Board.',
+    },
+    {
+      code: '2130',
+      name: 'APIT Payable',
+      accountType: AccountType.LIABILITY,
+      subType: 'PAYROLL_LIABILITY',
+      description: 'Advance Personal Income Tax (APIT) deducted from payroll, payable to IRD.',
+    },
+    {
+      code: '2200',
+      name: 'VAT Output Payable',
+      accountType: AccountType.LIABILITY,
+      subType: 'TAX_PAYABLE',
+      description: 'Indirect sales tax payable (kept separate from payroll mapping).',
+    },
+    {
+      code: '1200',
+      name: 'VAT Input Receivable',
+      accountType: AccountType.ASSET,
+      subType: 'TAX_RECEIVABLE',
+      description: 'Recoverable input VAT on vendor purchases (kept separate from payroll mapping).',
+    },
+    {
+      code: '2210',
+      name: 'SSCL Payable',
+      accountType: AccountType.LIABILITY,
+      subType: 'TAX_PAYABLE',
+      description: 'Social Security Contribution Levy payable (kept separate from payroll mapping).',
+    },
+  ];
+
+  const accountByCode = new Map<string, string>();
+  for (const acc of lkAccounts) {
+    const saved = await prisma.glAccount.upsert({
+      where: { code: acc.code },
+      update: {},
+      create: {
+        ...acc,
+        currency: 'LKR',
+        countryPackCode: 'LK',
+        isSystemDefault: true,
+        isActive: true,
+      },
+    });
+    accountByCode.set(acc.code, saved.id);
+  }
+
+  const apitSlabSet = await prisma.taxSlabSet.findUnique({
+    where: { name: 'Sri Lanka APIT Table 01 (2025/2026)' },
+  });
+
+  const lkRules = [
+    {
+      ruleCode: 'LK_EPF_EMPLOYEE',
+      name: 'EPF Employee Contribution (8%)',
+      ruleType: StatutoryRuleType.EPF_EMPLOYEE,
+      isPayrollMapped: true,
+      ratePercent: 8.0,
+      taxSlabSetId: null,
+      calculationBase: 'EPF_ETF_LIABLE_COMPONENTS',
+      effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+      debitAccountId: null,
+      creditAccountId: accountByCode.get('2110') ?? null,
+      disclaimerNote: 'Default LK rate (8% employee deduction, credited to EPF Payable). Verify with Labour Department / accountant.',
+    },
+    {
+      ruleCode: 'LK_EPF_EMPLOYER',
+      name: 'EPF Employer Contribution (12%)',
+      ruleType: StatutoryRuleType.EPF_EMPLOYER,
+      isPayrollMapped: true,
+      ratePercent: 12.0,
+      taxSlabSetId: null,
+      calculationBase: 'EPF_ETF_LIABLE_COMPONENTS',
+      effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+      debitAccountId: accountByCode.get('5110') ?? null,
+      creditAccountId: accountByCode.get('2110') ?? null,
+      disclaimerNote: 'Default LK rate (12% employer expense, credited to EPF Payable). Verify with Labour Department / accountant.',
+    },
+    {
+      ruleCode: 'LK_ETF_EMPLOYER',
+      name: 'ETF Employer Contribution (3%)',
+      ruleType: StatutoryRuleType.ETF_EMPLOYER,
+      isPayrollMapped: true,
+      ratePercent: 3.0,
+      taxSlabSetId: null,
+      calculationBase: 'EPF_ETF_LIABLE_COMPONENTS',
+      effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+      debitAccountId: accountByCode.get('5120') ?? null,
+      creditAccountId: accountByCode.get('2120') ?? null,
+      disclaimerNote: 'Default LK rate (3% employer expense, credited to ETF Payable). Verify with ETF Board / accountant.',
+    },
+    {
+      ruleCode: 'LK_APIT_PRIMARY',
+      name: 'APIT Monthly Income Tax (Slab Table)',
+      ruleType: StatutoryRuleType.APIT,
+      isPayrollMapped: true,
+      ratePercent: null,
+      taxSlabSetId: apitSlabSet?.id ?? null,
+      calculationBase: 'TAXABLE_COMPONENTS',
+      effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+      debitAccountId: null,
+      creditAccountId: accountByCode.get('2130') ?? null,
+      disclaimerNote: 'Default LK APIT effective-dated slab table, credited to APIT Payable. Verify with IRD / accountant.',
+    },
+    {
+      ruleCode: 'LK_VAT_STANDARD',
+      name: 'Value Added Tax (VAT 18%)',
+      ruleType: StatutoryRuleType.VAT,
+      isPayrollMapped: false,
+      ratePercent: 18.0,
+      taxSlabSetId: null,
+      calculationBase: 'INVOICE_NET',
+      effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+      debitAccountId: null,
+      creditAccountId: accountByCode.get('2200') ?? null,
+      disclaimerNote: 'Sales/purchase tax only — excluded from payroll GL mapping. Verify with IRD.',
+    },
+    {
+      ruleCode: 'LK_SSCL_STANDARD',
+      name: 'Social Security Contribution Levy (SSCL 2.5%)',
+      ruleType: StatutoryRuleType.SSCL,
+      isPayrollMapped: false,
+      ratePercent: 2.5,
+      taxSlabSetId: null,
+      calculationBase: 'TURNOVER_NET',
+      effectiveFrom: new Date('2025-04-01T00:00:00.000Z'),
+      debitAccountId: null,
+      creditAccountId: accountByCode.get('2210') ?? null,
+      disclaimerNote: 'Turnover tax only — excluded from payroll GL mapping. Verify with IRD.',
+    },
+  ];
+
+  for (const rule of lkRules) {
+    await prisma.statutoryRule.upsert({
+      where: { ruleCode: rule.ruleCode },
+      update: {},
+      create: {
+        countryCode: 'LK',
+        ruleCode: rule.ruleCode,
+        name: rule.name,
+        ruleType: rule.ruleType,
+        isPayrollMapped: rule.isPayrollMapped,
+        ratePercent: rule.ratePercent,
+        taxSlabSetId: rule.taxSlabSetId,
+        calculationBase: rule.calculationBase,
+        effectiveFrom: rule.effectiveFrom,
+        roundingMode: StatutoryRoundingMode.TWO_DECIMALS,
+        debitAccountId: rule.debitAccountId,
+        creditAccountId: rule.creditAccountId,
+        isDefault: true,
+        isCustomized: false,
+        isLocked: false,
+        defaultSnapshotJson: {
+          ratePercent: rule.ratePercent,
+          calculationBase: rule.calculationBase,
+          isPayrollMapped: rule.isPayrollMapped,
+        },
+        disclaimerNote: rule.disclaimerNote,
+        isActive: true,
+      },
+    });
+  }
+
+  // Mark trainee/junior sample profile on probation for realistic HR Overview metrics
+  await prisma.userProfile.updateMany({
+    where: { user: { designation: { code: 'TRAINEE' } } },
+    data: {
+      employmentStatus: EmploymentStatus.PROBATION,
+      probationEndDate: new Date('2027-01-31T00:00:00.000Z'),
+    },
+  });
+
+  // ─── Phase 2 & 3 Seed: Fiscal Period, Cost Centres, Budgets, Expense Categories & Matrix ───
+  await prisma.fiscalPeriod.upsert({
+    where: { code: '2026-12' },
+    update: {},
+    create: {
+      code: '2026-12',
+      name: 'December 2026',
+      startDate: new Date('2026-12-01T00:00:00.000Z'),
+      endDate: new Date('2026-12-31T00:00:00.000Z'),
+      status: FiscalPeriodStatus.OPEN,
+    },
+  });
+
+  const allDepts = await prisma.department.findMany({ select: { id: true, code: true, name: true, branchLocation: true } });
+  const deptByCode = new Map(allDepts.map((d) => [d.code, d]));
+
+  const costCentersSeed = [
+    { code: 'CC-IT-100', name: 'IT Department Operations', deptCode: 'IT', branchLocation: 'HQ - Floor 3' },
+    { code: 'CC-HR-030', name: 'HR & People Operations', deptCode: 'HR', branchLocation: 'HQ - Floor 2' },
+    { code: 'CC-FIN-040', name: 'Finance & Payroll', deptCode: 'FIN', branchLocation: 'HQ - Floor 2' },
+    { code: 'CC-ENG-050', name: 'Software Engineering', deptCode: 'ENG', branchLocation: 'HQ - Floor 4' },
+    { code: 'CC-MKT-060', name: 'Marketing Operations', deptCode: 'MKT', branchLocation: 'HQ - Floor 1' },
+    { code: 'CC-COL-BR', name: 'Colombo Branch', deptCode: null, branchLocation: 'Colombo' },
+    { code: 'CC-JAF-BR', name: 'Jaffna Branch', deptCode: null, branchLocation: 'Jaffna' },
+  ];
+
+  const ccByCode = new Map<string, string>();
+  for (const cc of costCentersSeed) {
+    const saved = await prisma.costCenter.upsert({
+      where: { code: cc.code },
+      update: {},
+      create: {
+        code: cc.code,
+        name: cc.name,
+        departmentId: cc.deptCode ? deptByCode.get(cc.deptCode)?.id ?? null : null,
+        branchLocation: cc.branchLocation,
+        isActive: true,
+      },
+    });
+    ccByCode.set(cc.code, saved.id);
+  }
+
+  const budgetsSeed = [
+    {
+      code: 'BUD-2026-IT',
+      name: 'IT Department Annual Budget 2026',
+      deptCode: 'IT',
+      ccCode: 'CC-IT-100',
+      approvedAmount: 15000000,
+      actualAmount: 9000000,
+      committedAmount: 2250000,
+    },
+    {
+      code: 'BUD-2026-HR',
+      name: 'HR Department Annual Budget 2026',
+      deptCode: 'HR',
+      ccCode: 'CC-HR-030',
+      approvedAmount: 5000000,
+      actualAmount: 3000000,
+      committedAmount: 0,
+    },
+    {
+      code: 'BUD-2026-FIN',
+      name: 'Finance Department Annual Budget 2026',
+      deptCode: 'FIN',
+      ccCode: 'CC-FIN-040',
+      approvedAmount: 4000000,
+      actualAmount: 2000000,
+      committedAmount: 0,
+    },
+    {
+      code: 'BUD-2026-MKT',
+      name: 'Marketing Annual Budget 2026',
+      deptCode: 'MKT',
+      ccCode: 'CC-MKT-060',
+      approvedAmount: 8000000,
+      actualAmount: 6000000,
+      committedAmount: 0,
+    },
+  ];
+
+  for (const b of budgetsSeed) {
+    await prisma.budget.upsert({
+      where: { code: b.code },
+      update: {},
+      create: {
+        code: b.code,
+        name: b.name,
+        fiscalYear: 2026,
+        periodType: BudgetPeriodType.ANNUAL,
+        scopeType: BudgetScopeType.DEPARTMENT,
+        departmentId: deptByCode.get(b.deptCode)?.id ?? null,
+        costCenterId: ccByCode.get(b.ccCode) ?? null,
+        currency: 'LKR',
+        approvedAmount: b.approvedAmount,
+        actualAmount: b.actualAmount,
+        committedAmount: b.committedAmount,
+        status: BudgetStatus.APPROVED,
+      },
+    });
+  }
+
+  const categoriesSeed = [
+    { code: 'TRAVEL', name: 'Bus / Intercity Travel', glAccountCode: '6110', requiresItApproval: false },
+    { code: 'HOTEL', name: 'Hotel & Lodging', glAccountCode: '6120', requiresItApproval: false },
+    { code: 'MEALS', name: 'Meals & Subsistence', glAccountCode: '6130', requiresItApproval: false },
+    { code: 'LOCAL_TRANS', name: 'Local Transportation', glAccountCode: '6140', requiresItApproval: false },
+    { code: 'SOFTWARE', name: 'Software & SaaS', glAccountCode: '6200', requiresItApproval: true },
+    { code: 'SUPPLIES', name: 'Office Supplies', glAccountCode: '6300', requiresItApproval: false },
+  ];
+
+  const catByCode = new Map<string, string>();
+  for (const c of categoriesSeed) {
+    const saved = await prisma.expenseCategory.upsert({
+      where: { code: c.code },
+      update: {},
+      create: c,
+    });
+    catByCode.set(c.code, saved.id);
+  }
+
+  const matrixSeed = [
+    {
+      name: 'Tier 1: Up to LKR 10,000 (Manager Review)',
+      minAmount: 0,
+      maxAmount: 10000,
+      requiredStages: ['MANAGER_REVIEW'],
+      priority: 10,
+    },
+    {
+      name: 'Tier 2: LKR 10,001 - 50,000 (Manager + Dept Head)',
+      minAmount: 10001,
+      maxAmount: 50000,
+      requiredStages: ['MANAGER_REVIEW', 'DEPT_APPROVAL'],
+      priority: 20,
+    },
+    {
+      name: 'Tier 3: LKR 50,001 - 250,000 (Dept Head + Finance)',
+      minAmount: 50001,
+      maxAmount: 250000,
+      requiredStages: ['DEPT_APPROVAL', 'FINANCE_REVIEW'],
+      priority: 30,
+    },
+    {
+      name: 'Tier 4: Above LKR 250,000 (Dept Head + Finance + Mgmt)',
+      minAmount: 250001,
+      maxAmount: null,
+      requiredStages: ['DEPT_APPROVAL', 'FINANCE_REVIEW'],
+      priority: 40,
+    },
+  ];
+
+  for (const m of matrixSeed) {
+    await prisma.approvalMatrixRule.upsert({
+      where: { name: m.name },
+      update: {},
+      create: m,
+    });
+  }
+
+  // Sample Jaffna -> Colombo Expense Claim
+  const seniorUser = await prisma.user.findUnique({ where: { email: 'senior@hrm.dev' } });
+  if (seniorUser) {
+    const existingClaim = await prisma.expenseClaim.findUnique({ where: { claimNumber: 'EXP-2026-0001' } });
+    if (!existingClaim) {
+      await prisma.expenseClaim.create({
+        data: {
+          claimNumber: 'EXP-2026-0001',
+          employeeId: seniorUser.id,
+          departmentId: seniorUser.departmentId,
+          costCenterId: ccByCode.get('CC-JAF-BR') ?? null,
+          tripReference: 'TRIP-JAF-CMB-01',
+          purpose: 'Jaffna to Colombo Client & Architecture Meeting',
+          justification: 'Quarterly technical alignment at Colombo HQ.',
+          expensePeriodStart: new Date('2026-12-01T00:00:00.000Z'),
+          expensePeriodEnd: new Date('2026-12-02T00:00:00.000Z'),
+          currency: 'LKR',
+          exchangeRate: 1,
+          totalAmount: 21000,
+          baseAmount: 21000,
+          status: ExpenseClaimStatus.FINANCE_REVIEW,
+          submittedAt: new Date('2026-12-03T09:00:00.000Z'),
+          items: {
+            create: [
+              {
+                categoryId: catByCode.get('TRAVEL')!,
+                description: 'Bus / Intercity Transport (Jaffna -> Colombo)',
+                transactionDate: new Date('2026-12-01T00:00:00.000Z'),
+                amount: 4000,
+                merchant: 'SLTB Express',
+                paymentMethod: 'PERSONAL_CASH',
+              },
+              {
+                categoryId: catByCode.get('HOTEL')!,
+                description: 'Hotel overnight stay in Colombo',
+                transactionDate: new Date('2026-12-01T00:00:00.000Z'),
+                amount: 12000,
+                merchant: 'Colombo City Hotel',
+                paymentMethod: 'PERSONAL_CARD',
+              },
+              {
+                categoryId: catByCode.get('MEALS')!,
+                description: 'Meals during 2-day meeting',
+                transactionDate: new Date('2026-12-02T00:00:00.000Z'),
+                amount: 3000,
+                merchant: 'Cafe Colombo',
+                paymentMethod: 'PERSONAL_CASH',
+              },
+              {
+                categoryId: catByCode.get('LOCAL_TRANS')!,
+                description: 'Local transportation in Colombo',
+                transactionDate: new Date('2026-12-02T00:00:00.000Z'),
+                amount: 2000,
+                merchant: 'PickMe',
+                paymentMethod: 'PERSONAL_CASH',
+              },
+            ],
+          },
+        },
+      });
+    }
+  }
+
+  // ─── Phase 4-6 Seed: Vendors, PO/GRN/Invoices, Company Expenses, Recurring, Cards, Cash, Bank, AR ───
+  const cebVendor = await prisma.vendor.upsert({
+    where: { code: 'VND-CEB' },
+    update: {},
+    create: {
+      code: 'VND-CEB',
+      companyName: 'Ceylon Electricity Board',
+      contactPerson: 'Corporate Billing',
+      email: 'billing@ceb.lk',
+      category: 'Utilities',
+      paymentTermsDays: 30,
+    },
+  });
+
+  const googleVendor = await prisma.vendor.upsert({
+    where: { code: 'VND-GOOGLE' },
+    update: {},
+    create: {
+      code: 'VND-GOOGLE',
+      companyName: 'Google Asia Pacific Pte Ltd',
+      contactPerson: 'Workspace Billing',
+      email: 'workspace-billing@google.com',
+      category: 'Software & Cloud',
+      paymentTermsDays: 15,
+    },
+  });
+
+  const dialogVendor = await prisma.vendor.upsert({
+    where: { code: 'VND-DIALOG' },
+    update: {},
+    create: {
+      code: 'VND-DIALOG',
+      companyName: 'Dialog Enterprise',
+      contactPerson: 'Enterprise Account Mgr',
+      email: 'enterprise@dialog.lk',
+      category: 'Internet & Telecom',
+      paymentTermsDays: 30,
+    },
+  });
+
+  const po1 = await prisma.purchaseOrder.upsert({
+    where: { poNumber: 'PO-2026-0001' },
+    update: {},
+    create: {
+      poNumber: 'PO-2026-0001',
+      vendorId: dialogVendor.id,
+      departmentId: deptByCode.get('IT')?.id ?? null,
+      costCenterId: ccByCode.get('CC-IT-100') ?? null,
+      description: 'Dedicated Fiber & Cloud Backup Links (Q4)',
+      totalAmount: 450000,
+      status: PurchaseOrderStatus.RECEIVED,
+      approvedAt: new Date('2026-11-15T00:00:00.000Z'),
+    },
+  });
+
+  const grn1 = await prisma.goodsReceivedNote.upsert({
+    where: { grnNumber: 'GRN-2026-0001' },
+    update: {},
+    create: {
+      grnNumber: 'GRN-2026-0001',
+      poId: po1.id,
+      receivedDate: new Date('2026-11-28T00:00:00.000Z'),
+      receivedAmount: 450000,
+      notes: 'Service confirmed by IT Infrastructure Lead',
+    },
+  });
+
+  await prisma.vendorInvoice.upsert({
+    where: { invoiceNumber: 'VINV-DLG-9921' },
+    update: {},
+    create: {
+      invoiceNumber: 'VINV-DLG-9921',
+      vendorId: dialogVendor.id,
+      poId: po1.id,
+      grnId: grn1.id,
+      description: 'Dedicated Fiber & Cloud Backup Links (Q4)',
+      invoiceDate: new Date('2026-12-01T00:00:00.000Z'),
+      dueDate: new Date('2026-12-31T00:00:00.000Z'),
+      subtotalAmount: 450000,
+      taxAmount: 81000,
+      totalAmount: 531000,
+      departmentId: deptByCode.get('IT')?.id ?? null,
+      costCenterId: ccByCode.get('CC-IT-100') ?? null,
+      threeWayMatchStatus: ThreeWayMatchStatus.MATCHED,
+      status: VendorInvoiceStatus.FINANCE_APPROVED,
+    },
+  });
+
+  await prisma.companyExpense.upsert({
+    where: { expenseCode: 'CEXP-2026-0001' },
+    update: {},
+    create: {
+      expenseCode: 'CEXP-2026-0001',
+      category: 'Utilities',
+      vendorId: cebVendor.id,
+      description: 'Colombo HQ Electricity Bill (December 2026 - Accrual in Dec, Paid in Jan)',
+      invoiceNumber: 'CEB-DEC-2026-881',
+      invoiceDate: new Date('2026-12-02T00:00:00.000Z'),
+      dueDate: new Date('2027-01-10T00:00:00.000Z'),
+      amount: 100000,
+      taxAmount: 0,
+      departmentId: deptByCode.get('ADMIN')?.id ?? null,
+      branchLocation: 'Colombo HQ',
+      costCenterId: ccByCode.get('CC-COL-BR') ?? null,
+      paymentMethod: 'BANK_TRANSFER',
+      approvalStatus: 'APPROVED',
+      paymentStatus: 'UNPAID',
+    },
+  });
+
+  const existingRec = await prisma.recurringExpense.findFirst({ where: { name: 'Google Workspace' } });
+  if (!existingRec) {
+    await prisma.recurringExpense.createMany({
+      data: [
+        {
+          name: 'Google Workspace',
+          vendorId: googleVendor.id,
+          category: 'Software',
+          departmentId: deptByCode.get('IT')?.id ?? null,
+          costCenterId: ccByCode.get('CC-IT-100') ?? null,
+          frequency: RecurringFrequency.MONTHLY,
+          expectedAmount: 25000,
+          currency: 'LKR',
+          startDate: new Date('2026-01-01T00:00:00.000Z'),
+          nextRenewalDate: new Date('2027-01-01T00:00:00.000Z'),
+          paymentMethod: 'COMPANY_CARD',
+          ownerName: 'IT Manager',
+          unusedLicenseCount: 2,
+          status: 'ACTIVE',
+        },
+        {
+          name: 'Office Building Rental (Colombo HQ)',
+          category: 'Rent',
+          departmentId: deptByCode.get('ADMIN')?.id ?? null,
+          costCenterId: ccByCode.get('CC-COL-BR') ?? null,
+          frequency: RecurringFrequency.MONTHLY,
+          expectedAmount: 650000,
+          currency: 'LKR',
+          startDate: new Date('2026-01-01T00:00:00.000Z'),
+          nextRenewalDate: new Date('2027-01-01T00:00:00.000Z'),
+          paymentMethod: 'BANK_TRANSFER',
+          ownerName: 'Admin Head',
+          unusedLicenseCount: 0,
+          status: 'ACTIVE',
+        },
+      ],
+    });
+  }
+
+  const itManager = await prisma.user.findUnique({ where: { email: 'manager@hrm.dev' } });
+  if (itManager) {
+    const existingCard = await prisma.corporateCard.findFirst({ where: { maskedLast4: '4821' } });
+    if (!existingCard) {
+      await prisma.corporateCard.create({
+        data: {
+          cardholderId: itManager.id,
+          cardholderName: itManager.name,
+          maskedLast4: '4821',
+          spendingLimit: 500000,
+          approvedCategories: ['Software', 'Cloud', 'Travel'],
+          status: 'ACTIVE',
+          transactions: {
+            create: [
+              {
+                merchant: 'Google Workspace',
+                category: 'Software',
+                amount: 25000,
+                transactionDate: new Date('2026-12-01T00:00:00.000Z'),
+                reconciled: true,
+              },
+            ],
+          },
+        },
+      });
+    }
+  }
+
+  await prisma.pettyCashAccount.upsert({
+    where: { name: 'Colombo HQ Petty Cash' },
+    update: {},
+    create: {
+      name: 'Colombo HQ Petty Cash',
+      custodianName: 'Finance Executive',
+      openingBalance: 50000,
+      currentBalance: 42500,
+      floatLimit: 50000,
+      lastReconciledAt: new Date('2026-11-30T00:00:00.000Z'),
+      vouchers: {
+        create: [
+          {
+            voucherNumber: 'PCV-2026-0001',
+            type: 'EXPENSE',
+            amount: 7500,
+            description: 'Courier & Office Stationery',
+          },
+        ],
+      },
+    },
+  });
+
+  await prisma.bankAccount.upsert({
+    where: { accountName: 'Commercial Bank - LKR Operating' },
+    update: {},
+    create: {
+      accountName: 'Commercial Bank - LKR Operating',
+      bankName: 'Commercial Bank of Ceylon',
+      accountNumberMasked: '**** 7834',
+      currency: 'LKR',
+      currentBalance: 24500000,
+      glAccountCode: '1100',
+      transactions: {
+        create: [
+          {
+            txDate: new Date('2026-12-01T00:00:00.000Z'),
+            description: 'Customer Retainer Receipt - Lanka Retail PLC',
+            type: 'CREDIT',
+            amount: 3200000,
+            reconciled: true,
+          },
+          {
+            txDate: new Date('2026-12-02T00:00:00.000Z'),
+            description: 'November Payroll Disbursement',
+            type: 'DEBIT',
+            amount: 2850000,
+            reconciled: true,
+          },
+        ],
+      },
+    },
+  });
+
+  const customer1 = await prisma.customer.upsert({
+    where: { code: 'CUST-LANKA-01' },
+    update: {},
+    create: {
+      code: 'CUST-LANKA-01',
+      name: 'Lanka Retail PLC',
+      email: 'ap@lankaretail.lk',
+      taxId: 'VAT-114029381',
+    },
+  });
+
+  await prisma.customerInvoice.upsert({
+    where: { invoiceNumber: 'INV-2026-0101' },
+    update: {},
+    create: {
+      invoiceNumber: 'INV-2026-0101',
+      customerId: customer1.id,
+      description: 'Enterprise HRM Implementation & Annual SaaS License',
+      revenueType: 'SUBSCRIPTION',
+      issueDate: new Date('2026-11-15T00:00:00.000Z'),
+      dueDate: new Date('2026-12-15T00:00:00.000Z'),
+      subtotalAmount: 4500000,
+      taxAmount: 810000,
+      totalAmount: 5310000,
+      paidAmount: 3200000,
+      status: CustomerInvoiceStatus.PARTIALLY_PAID,
+    },
+  });
+
+  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, payroll, LK statutory finance rules, and work management seeded.');
 }
 
 main()

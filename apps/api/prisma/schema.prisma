@@ -35,6 +35,15 @@ enum Gender {
   PREFER_NOT_TO_SAY
 }
 
+enum EmploymentStatus {
+  ACTIVE
+  PROBATION
+  NOTICE_PERIOD
+  RESIGNED
+  TERMINATED
+  SABBATICAL
+}
+
 // ─── Department: organizational unit ─────────────────────────────────────────
 model Department {
   id                 String   @id @default(uuid())
@@ -239,7 +248,12 @@ model UserProfile {
   country                  String?
   postalCode               String?
   joiningDate              DateTime?
-  employmentType           EmploymentType? @default(FULL_TIME)
+  employmentType           EmploymentType?   @default(FULL_TIME)
+  employmentStatus         EmploymentStatus  @default(ACTIVE)
+  probationEndDate         DateTime?         @db.Date
+  confirmationDate         DateTime?         @db.Date
+  exitDate                 DateTime?         @db.Date
+  exitReason               String?
   workLocation             String?
   emergencyContactName     String?
   emergencyContactPhone    String?
@@ -1208,7 +1222,8 @@ model TaxSlabSet {
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
-  slabs TaxSlab[]
+  slabs          TaxSlab[]
+  statutoryRules StatutoryRule[]
 
   @@index([taxTableType, isActive])
   @@map("tax_slab_sets")
@@ -3382,4 +3397,735 @@ model RecruitmentRetentionConfig {
   updatedAt              DateTime @updatedAt
 
   @@map("recruitment_retention_configs")
+}
+
+// ─── Finance Settings & Country Pack Statutory Rules ─────────────────────────
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum StatutoryRuleType {
+  EPF_EMPLOYEE
+  EPF_EMPLOYER
+  ETF_EMPLOYER
+  APIT
+  VAT
+  SSCL
+}
+
+model FinanceSetting {
+  id                   String                @id @default(uuid())
+  code                 String                @unique @default("DEFAULT")
+  countryCode          String                @default("LK")
+  baseCurrency         String                @default("LKR")
+  fiscalYearStartMonth Int                   @default(4)
+  statutoryRounding    StatutoryRoundingMode @default(TWO_DECIMALS)
+  isCustomized         Boolean               @default(false)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  @@map("finance_settings")
+}
+
+model GlAccount {
+  id              String      @id @default(uuid())
+  code            String      @unique
+  name            String      @unique
+  accountType     AccountType
+  subType         String
+  currency        String      @default("LKR")
+  countryPackCode String      @default("LK")
+  isSystemDefault Boolean     @default(true)
+  isActive        Boolean     @default(true)
+  description     String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  debitRules  StatutoryRule[] @relation("StatutoryDebitAccount")
+  creditRules StatutoryRule[] @relation("StatutoryCreditAccount")
+
+  @@index([accountType, subType])
+  @@index([countryPackCode])
+  @@map("gl_accounts")
+}
+
+model StatutoryRule {
+  id                  String                @id @default(uuid())
+  countryCode         String                @default("LK")
+  ruleCode            String                @unique
+  name                String
+  ruleType            StatutoryRuleType
+  isPayrollMapped     Boolean               @default(true)
+  ratePercent         Decimal?              @db.Decimal(6, 3)
+  taxSlabSetId        String?
+  calculationBase     String
+  effectiveFrom       DateTime              @db.Date
+  effectiveTo         DateTime?             @db.Date
+  roundingMode        StatutoryRoundingMode @default(TWO_DECIMALS)
+  debitAccountId      String?
+  creditAccountId     String?
+  isDefault           Boolean               @default(true)
+  isCustomized        Boolean               @default(false)
+  isLocked            Boolean               @default(false)
+  lockedAt            DateTime?
+  defaultSnapshotJson Json?
+  disclaimerNote      String?
+  isActive            Boolean               @default(true)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  taxSlabSet    TaxSlabSet?             @relation(fields: [taxSlabSetId], references: [id], onDelete: SetNull)
+  debitAccount  GlAccount?              @relation("StatutoryDebitAccount", fields: [debitAccountId], references: [id], onDelete: SetNull)
+  creditAccount GlAccount?              @relation("StatutoryCreditAccount", fields: [creditAccountId], references: [id], onDelete: SetNull)
+  auditLogs     StatutoryRuleAuditLog[]
+  @@index([countryCode, ruleType, isActive])
+  @@index([effectiveFrom, effectiveTo])
+  @@map("statutory_rules")
+}
+
+model StatutoryRuleAuditLog {
+  id                String   @id @default(uuid())
+  ruleId            String
+  changedById       String?
+  action            String
+  previousValuesJson Json?
+  newValuesJson      Json?
+  reason            String?
+  createdAt         DateTime @default(now())
+
+  rule StatutoryRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@index([ruleId, createdAt])
+  @@map("statutory_rule_audit_logs")
+}
+
+// ─── Phase 2 & 3: Finance GL, Cost Centres, Budgets & Employee Expenses ──────
+enum FiscalPeriodStatus {
+  OPEN
+  SOFT_CLOSED
+  LOCKED
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+enum BudgetPeriodType {
+  ANNUAL
+  QUARTERLY
+  MONTHLY
+}
+
+enum BudgetScopeType {
+  COMPANY
+  DEPARTMENT
+  PROJECT
+  COST_CENTER
+  CATEGORY
+}
+
+enum BudgetStatus {
+  DRAFT
+  APPROVED
+  FROZEN
+  CLOSED
+}
+
+enum ExpenseClaimStatus {
+  DRAFT
+  SUBMITTED
+  MANAGER_REVIEW
+  DEPT_APPROVAL
+  FINANCE_REVIEW
+  APPROVED
+  PAYMENT_PROCESSING
+  PAID
+  RETURNED_FOR_CORRECTION
+  REJECTED
+  CANCELLED
+  ON_HOLD
+}
+
+model FiscalPeriod {
+  id        String             @id @default(uuid())
+  code      String             @unique
+  name      String
+  startDate DateTime           @db.Date
+  endDate   DateTime           @db.Date
+  status    FiscalPeriodStatus @default(OPEN)
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  journals JournalEntry[]
+
+  @@index([startDate, endDate])
+  @@map("fiscal_periods")
+}
+
+model CostCenter {
+  id             String   @id @default(uuid())
+  code           String   @unique
+  name           String
+  departmentId   String?
+  projectId      String?
+  branchLocation String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  budgets       Budget[]
+  expenseClaims ExpenseClaim[]
+  expenseItems  ExpenseClaimItem[]
+
+  @@index([departmentId])
+  @@index([projectId])
+  @@map("cost_centers")
+}
+
+model JournalEntry {
+  id             String             @id @default(uuid())
+  entryNumber    String             @unique
+  fiscalPeriodId String
+  entryDate      DateTime           @db.Date
+  sourceModule   String
+  sourceId       String?
+  description    String
+  currency       String             @default("LKR")
+  status         JournalEntryStatus @default(POSTED)
+  postedById     String?
+  postedAt       DateTime           @default(now())
+  createdAt      DateTime           @default(now())
+
+  fiscalPeriod FiscalPeriod  @relation(fields: [fiscalPeriodId], references: [id], onDelete: Restrict)
+  lines        JournalLine[]
+
+  @@index([sourceModule, sourceId])
+  @@index([entryDate])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id           String  @id @default(uuid())
+  entryId      String
+  accountCode  String
+  accountName  String
+  costCenterId String?
+  departmentId String?
+  projectId    String?
+  debit        Decimal @default(0) @db.Decimal(16, 2)
+  credit       Decimal @default(0) @db.Decimal(16, 2)
+  memo         String?
+
+  entry JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([entryId])
+  @@index([accountCode])
+  @@map("journal_lines")
+}
+
+model Budget {
+  id              String           @id @default(uuid())
+  code            String           @unique
+  name            String
+  fiscalYear      Int
+  periodType      BudgetPeriodType @default(ANNUAL)
+  scopeType       BudgetScopeType  @default(DEPARTMENT)
+  departmentId    String?
+  projectId       String?
+  costCenterId    String?
+  expenseCategory String?
+  currency        String           @default("LKR")
+  approvedAmount  Decimal          @db.Decimal(16, 2)
+  actualAmount    Decimal          @default(0) @db.Decimal(16, 2)
+  committedAmount Decimal          @default(0) @db.Decimal(16, 2)
+  status          BudgetStatus     @default(APPROVED)
+  createdById     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  costCenter   CostCenter?         @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+  reservations BudgetReservation[]
+
+  @@index([fiscalYear, scopeType])
+  @@index([departmentId])
+  @@map("budgets")
+}
+
+model BudgetReservation {
+  id         String   @id @default(uuid())
+  budgetId   String
+  sourceType String
+  sourceId   String
+  amount     Decimal  @db.Decimal(16, 2)
+  status     String   @default("RESERVED")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  budget Budget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceType, sourceId])
+  @@index([budgetId, status])
+  @@map("budget_reservations")
+}
+
+model ExpenseCategory {
+  id                 String   @id @default(uuid())
+  code               String   @unique
+  name               String   @unique
+  glAccountCode      String   @default("6100")
+  requiresItApproval Boolean  @default(false)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+
+  items       ExpenseClaimItem[]
+  matrixRules ApprovalMatrixRule[]
+
+  @@map("expense_categories")
+}
+
+model ApprovalMatrixRule {
+  id             String   @id @default(uuid())
+  name           String   @unique
+  minAmount      Decimal  @default(0) @db.Decimal(14, 2)
+  maxAmount      Decimal? @db.Decimal(14, 2)
+  categoryId     String?
+  departmentId   String?
+  requiredStages String[] @default(["MANAGER_REVIEW", "FINANCE_REVIEW"])
+  priority       Int      @default(100)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  category ExpenseCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([isActive, priority])
+  @@map("approval_matrix_rules")
+}
+
+model ExpenseClaim {
+  id                 String             @id @default(uuid())
+  claimNumber        String             @unique
+  employeeId         String
+  departmentId       String?
+  costCenterId       String?
+  projectId          String?
+  tripReference      String?
+  purpose            String
+  justification      String?
+  expensePeriodStart DateTime           @db.Date
+  expensePeriodEnd   DateTime           @db.Date
+  currency           String             @default("LKR")
+  exchangeRate       Decimal            @default(1) @db.Decimal(12, 6)
+  totalAmount        Decimal            @default(0) @db.Decimal(14, 2)
+  baseAmount         Decimal            @default(0) @db.Decimal(14, 2)
+  status             ExpenseClaimStatus @default(DRAFT)
+  submittedAt        DateTime?
+  approvedAt         DateTime?
+  paidAt             DateTime?
+  paidById           String?
+  paymentReference   String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  costCenter   CostCenter?          @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+  items        ExpenseClaimItem[]
+  approvalLogs ExpenseApprovalLog[]
+
+  @@index([employeeId, status])
+  @@index([status])
+  @@map("expense_claims")
+}
+
+model ExpenseClaimItem {
+  id              String   @id @default(uuid())
+  claimId         String
+  categoryId      String
+  description     String
+  transactionDate DateTime @db.Date
+  amount          Decimal  @db.Decimal(14, 2)
+  taxAmount       Decimal  @default(0) @db.Decimal(14, 2)
+  currency        String   @default("LKR")
+  merchant        String?
+  paymentMethod   String   @default("PERSONAL_CASH")
+  receiptUrl      String?
+  receiptHash     String?
+  costCenterId    String?
+  projectId       String?
+  policyCompliant Boolean  @default(true)
+  policyNote      String?
+  createdAt       DateTime @default(now())
+
+  claim      ExpenseClaim    @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  category   ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  costCenter CostCenter?     @relation(fields: [costCenterId], references: [id], onDelete: SetNull)
+
+  @@index([claimId])
+  @@index([receiptHash])
+  @@map("expense_claim_items")
+}
+
+model ExpenseApprovalLog {
+  id         String             @id @default(uuid())
+  claimId    String
+  actorId    String
+  action     String
+  fromStatus ExpenseClaimStatus
+  toStatus   ExpenseClaimStatus
+  comment    String?
+  createdAt  DateTime           @default(now())
+
+  claim ExpenseClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId, createdAt])
+  @@map("expense_approval_logs")
+}
+
+// ─── Phase 4-6: Vendors, 3-Way Match, Company Expenses, Cards, Cash, Bank & AR ─
+enum PurchaseOrderStatus {
+  DRAFT
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum ThreeWayMatchStatus {
+  NOT_APPLICABLE
+  MATCHED
+  MISMATCH
+}
+
+enum VendorInvoiceStatus {
+  RECEIVED
+  VERIFIED
+  DEPT_APPROVED
+  FINANCE_APPROVED
+  PAYMENT_SCHEDULED
+  PAID
+}
+
+enum RecurringFrequency {
+  MONTHLY
+  QUARTERLY
+  ANNUAL
+}
+
+enum CustomerInvoiceStatus {
+  DRAFT
+  APPROVED
+  SENT
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+}
+
+model Vendor {
+  id                   String   @id @default(uuid())
+  code                 String   @unique
+  companyName          String
+  registrationNumber   String?
+  contactPerson        String?
+  email                String?
+  phone                String?
+  address              String?
+  taxId                String?
+  bankDetailsEncrypted String?
+  paymentTermsDays     Int      @default(30)
+  category             String
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  purchaseOrders    PurchaseOrder[]
+  invoices          VendorInvoice[]
+  companyExpenses   CompanyExpense[]
+  recurringExpenses RecurringExpense[]
+
+  @@map("vendors")
+}
+
+model PurchaseOrder {
+  id           String              @id @default(uuid())
+  poNumber     String              @unique
+  vendorId     String
+  departmentId String?
+  costCenterId String?
+  projectId    String?
+  description  String
+  totalAmount  Decimal             @db.Decimal(16, 2)
+  currency     String              @default("LKR")
+  status       PurchaseOrderStatus @default(DRAFT)
+  approvedById String?
+  approvedAt   DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  vendor   Vendor              @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  grns     GoodsReceivedNote[]
+  invoices VendorInvoice[]
+
+  @@index([vendorId, status])
+  @@map("purchase_orders")
+}
+
+model GoodsReceivedNote {
+  id             String   @id @default(uuid())
+  grnNumber      String   @unique
+  poId           String
+  receivedDate   DateTime @db.Date
+  receivedAmount Decimal  @db.Decimal(16, 2)
+  receivedById   String?
+  notes          String?
+  createdAt      DateTime @default(now())
+
+  po       PurchaseOrder   @relation(fields: [poId], references: [id], onDelete: Cascade)
+  invoices VendorInvoice[]
+
+  @@map("goods_received_notes")
+}
+
+model VendorInvoice {
+  id                  String              @id @default(uuid())
+  invoiceNumber       String              @unique
+  vendorId            String
+  poId                String?
+  grnId               String?
+  description         String
+  invoiceDate         DateTime            @db.Date
+  dueDate             DateTime            @db.Date
+  paymentDate         DateTime?           @db.Date
+  subtotalAmount      Decimal             @db.Decimal(16, 2)
+  taxAmount           Decimal             @default(0) @db.Decimal(16, 2)
+  totalAmount         Decimal             @db.Decimal(16, 2)
+  paidAmount          Decimal             @default(0) @db.Decimal(16, 2)
+  currency            String              @default("LKR")
+  departmentId        String?
+  costCenterId        String?
+  projectId           String?
+  expenseAccountCode  String              @default("6100")
+  threeWayMatchStatus ThreeWayMatchStatus @default(NOT_APPLICABLE)
+  status              VendorInvoiceStatus @default(RECEIVED)
+  attachmentUrl       String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  vendor Vendor             @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  po     PurchaseOrder?     @relation(fields: [poId], references: [id], onDelete: SetNull)
+  grn    GoodsReceivedNote? @relation(fields: [grnId], references: [id], onDelete: SetNull)
+
+  @@index([vendorId, status])
+  @@index([dueDate])
+  @@map("vendor_invoices")
+}
+
+model CompanyExpense {
+  id                 String    @id @default(uuid())
+  expenseCode        String    @unique
+  category           String
+  vendorId           String?
+  description        String
+  invoiceNumber      String?
+  invoiceDate        DateTime  @db.Date
+  dueDate            DateTime? @db.Date
+  paymentDate        DateTime? @db.Date
+  amount             Decimal   @db.Decimal(16, 2)
+  taxAmount          Decimal   @default(0) @db.Decimal(16, 2)
+  currency           String    @default("LKR")
+  departmentId       String?
+  branchLocation     String?
+  costCenterId       String?
+  projectId          String?
+  paymentMethod      String    @default("BANK_TRANSFER")
+  isRecurring        Boolean   @default(false)
+  recurringExpenseId String?
+  approvalStatus     String    @default("APPROVED")
+  paymentStatus      String    @default("UNPAID")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceDate])
+  @@index([paymentStatus])
+  @@map("company_expenses")
+}
+
+model RecurringExpense {
+  id                 String             @id @default(uuid())
+  name               String
+  vendorId           String?
+  category           String
+  departmentId       String?
+  costCenterId       String?
+  frequency          RecurringFrequency @default(MONTHLY)
+  expectedAmount     Decimal            @db.Decimal(16, 2)
+  currency           String             @default("LKR")
+  startDate          DateTime           @db.Date
+  nextRenewalDate    DateTime           @db.Date
+  paymentMethod      String             @default("COMPANY_CARD")
+  ownerName          String?
+  unusedLicenseCount Int                @default(0)
+  status             String             @default("ACTIVE")
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  vendor Vendor? @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+
+  @@map("recurring_expenses")
+}
+
+model CorporateCard {
+  id                 String   @id @default(uuid())
+  cardholderId       String
+  cardholderName     String
+  maskedLast4        String
+  spendingLimit      Decimal  @db.Decimal(16, 2)
+  approvedCategories String[] @default([])
+  status             String   @default("ACTIVE")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  transactions CorporateCardTransaction[]
+
+  @@map("corporate_cards")
+}
+
+model CorporateCardTransaction {
+  id              String   @id @default(uuid())
+  cardId          String
+  merchant        String
+  category        String
+  amount          Decimal  @db.Decimal(16, 2)
+  transactionDate DateTime @db.Date
+  receiptUrl      String?
+  reconciled      Boolean  @default(false)
+  suspiciousFlag  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  card CorporateCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@map("corporate_card_transactions")
+}
+
+model CashAdvance {
+  id              String   @id @default(uuid())
+  advanceNumber   String   @unique
+  employeeId      String
+  employeeName    String
+  purpose         String
+  requestedAmount Decimal  @db.Decimal(16, 2)
+  issuedAmount    Decimal  @default(0) @db.Decimal(16, 2)
+  settledAmount   Decimal  @default(0) @db.Decimal(16, 2)
+  status          String   @default("REQUESTED")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("cash_advances")
+}
+
+model PettyCashAccount {
+  id               String    @id @default(uuid())
+  name             String    @unique
+  custodianName    String
+  openingBalance   Decimal   @db.Decimal(16, 2)
+  currentBalance   Decimal   @db.Decimal(16, 2)
+  floatLimit       Decimal   @db.Decimal(16, 2)
+  lastReconciledAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  vouchers PettyCashVoucher[]
+
+  @@map("petty_cash_accounts")
+}
+
+model PettyCashVoucher {
+  id            String   @id @default(uuid())
+  accountId     String
+  voucherNumber String   @unique
+  type          String
+  amount        Decimal  @db.Decimal(16, 2)
+  description   String
+  receiptUrl    String?
+  createdAt     DateTime @default(now())
+
+  account PettyCashAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("petty_cash_vouchers")
+}
+
+model BankAccount {
+  id                  String   @id @default(uuid())
+  accountName         String   @unique
+  bankName            String
+  accountNumberMasked String
+  currency            String   @default("LKR")
+  currentBalance      Decimal  @db.Decimal(16, 2)
+  glAccountCode       String   @default("1100")
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  transactions BankTransaction[]
+
+  @@map("bank_accounts")
+}
+
+model BankTransaction {
+  id            String   @id @default(uuid())
+  bankAccountId String
+  txDate        DateTime @db.Date
+  description   String
+  type          String
+  amount        Decimal  @db.Decimal(16, 2)
+  reconciled    Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  bankAccount BankAccount @relation(fields: [bankAccountId], references: [id], onDelete: Cascade)
+
+  @@map("bank_transactions")
+}
+
+model Customer {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  name      String
+  email     String?
+  phone     String?
+  taxId     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  invoices CustomerInvoice[]
+
+  @@map("customers")
+}
+
+model CustomerInvoice {
+  id             String                @id @default(uuid())
+  invoiceNumber  String                @unique
+  customerId     String
+  description    String
+  revenueType    String                @default("SERVICE")
+  issueDate      DateTime              @db.Date
+  dueDate        DateTime              @db.Date
+  subtotalAmount Decimal               @db.Decimal(16, 2)
+  taxAmount      Decimal               @default(0) @db.Decimal(16, 2)
+  totalAmount    Decimal               @db.Decimal(16, 2)
+  paidAmount     Decimal               @default(0) @db.Decimal(16, 2)
+  currency       String                @default("LKR")
+  status         CustomerInvoiceStatus @default(SENT)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([status, dueDate])
+  @@map("customer_invoices")
 }

@@ -28,6 +28,13 @@ import { ManagerPayrollVerificationPage } from '../pages/ManagerPayrollVerificat
 import { MyPayrollPage } from '../pages/MyPayrollPage';
 import { PerformancePage } from '../pages/PerformancePage';
 import { RecruitmentPage } from '../pages/RecruitmentPage';
+import { HrOverviewPage } from '../pages/HrOverviewPage';
+import { FinanceSettingsPage } from '../pages/FinanceSettingsPage';
+import { MyExpensesPage } from '../pages/MyExpensesPage';
+import { FinanceBudgetsPage } from '../pages/FinanceBudgetsPage';
+import { FinanceExpensesPage } from '../pages/FinanceExpensesPage';
+import { FinanceOverviewPage } from '../pages/FinanceOverviewPage';
+import { FinanceOperationsPage } from '../pages/FinanceOperationsPage';
 import { CareersBoardPage } from '../pages/careers/CareersBoardPage';
 import { CareerDetailApplyPage } from '../pages/careers/CareerDetailApplyPage';
 import { CandidatePortalPage } from '../pages/careers/CandidatePortalPage';
@@ -72,6 +79,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/employee/leave" element={<LeavePage />} />
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
         <Route path="/employee/payslip" element={<MyPayrollPage />} />
+        <Route path="/employee/expenses" element={<MyExpensesPage />} />
         <Route path="/performance" element={<PerformancePage />} />
         <Route path="/recruitment" element={<RecruitmentPage />} />
       </Route>
@@ -100,7 +108,7 @@ export const AppRoutes: React.FC = () => {
 
       {/* ── HR Routes ─────────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} />}>
-        <Route path="/hr/dashboard" element={<DashboardPage />} />
+        <Route path="/hr/dashboard" element={<HrOverviewPage />} />
         <Route path="/hr/employees" element={<Navigate to="/users" replace />} />
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
         <Route path="/hr/payroll" element={<HrPayrollPage />} />
@@ -115,9 +123,18 @@ export const AppRoutes: React.FC = () => {
 
       {/* ── Finance Routes ────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.finance} />}>
-        <Route path="/finance/dashboard" element={<DashboardPage />} />
+        <Route path="/finance/dashboard" element={<FinanceOverviewPage />} />
         <Route path="/finance/payroll" element={<HrPayrollPage defaultTab="payments" />} />
-        <Route path="/finance/expenses" element={<DashboardPage />} />
+        <Route path="/finance/expenses" element={<FinanceExpensesPage />} />
+        <Route path="/finance/operations" element={<FinanceOperationsPage defaultSection="company-expenses" />} />
+        <Route path="/finance/company-expenses" element={<FinanceOperationsPage defaultSection="company-expenses" />} />
+        <Route path="/finance/vendors" element={<FinanceOperationsPage defaultSection="vendors" />} />
+        <Route path="/finance/recurring" element={<FinanceOperationsPage defaultSection="recurring" />} />
+        <Route path="/finance/cards-cash" element={<FinanceOperationsPage defaultSection="cards-cash" />} />
+        <Route path="/finance/banking" element={<FinanceOperationsPage defaultSection="banking-ar" />} />
+        <Route path="/finance/gl" element={<FinanceOperationsPage defaultSection="journals" />} />
+        <Route path="/finance/budgets" element={<FinanceBudgetsPage />} />
+        <Route path="/finance/settings" element={<FinanceSettingsPage />} />
       </Route>
 
       {/* ── Manager Routes ────────────────────────────────────────────────── */}
