@@ -39,6 +39,17 @@ import { CareersBoardPage } from '../pages/careers/CareersBoardPage';
 import { CareerDetailApplyPage } from '../pages/careers/CareerDetailApplyPage';
 import { CandidatePortalPage } from '../pages/careers/CandidatePortalPage';
 import { NotFoundPage } from '../pages/NotFoundPage';
+import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
+import { AdminOrgSettingsPage } from '../pages/admin/AdminOrgSettingsPage';
+import { AdminUsersAccessPage } from '../pages/admin/AdminUsersAccessPage';
+import { AdminAuditLogsPage } from '../pages/admin/AdminAuditLogsPage';
+import { AdminConfigPage } from '../pages/admin/AdminConfigPage';
+import { AdminSecurityPage } from '../pages/admin/AdminSecurityPage';
+import { AdminWorkflowsPage } from '../pages/admin/AdminWorkflowsPage';
+import { AdminIntegrationsPage } from '../pages/admin/AdminIntegrationsPage';
+import { AdminDataManagementPage } from '../pages/admin/AdminDataManagementPage';
+import { SuperAdminDashboardPage } from '../pages/super-admin/SuperAdminDashboardPage';
+import { SuperAdminSettingsPage } from '../pages/super-admin/SuperAdminSettingsPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
 import { ROUTE_ROLES } from './routeAccess';
@@ -92,12 +103,40 @@ export const AppRoutes: React.FC = () => {
 
       {/* ── Super Admin ───────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.superAdmin} />}>
-        <Route path="/super-admin/dashboard" element={<DashboardPage />} />
+        <Route path="/super-admin/dashboard" element={<SuperAdminDashboardPage />} />
+        <Route path="/super-admin/feature-flags" element={<SuperAdminSettingsPage section="feature-flags" />} />
+        <Route path="/super-admin/providers" element={<SuperAdminSettingsPage section="providers" />} />
+        <Route path="/super-admin/maintenance" element={<SuperAdminSettingsPage section="maintenance" />} />
+        <Route path="/super-admin/rate-limits" element={<SuperAdminSettingsPage section="rate-limits" />} />
+        <Route path="/super-admin/audit" element={<SuperAdminSettingsPage section="audit" />} />
       </Route>
 
       {/* ── Admin ─────────────────────────────────────────────────────────── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.admin} />}>
-        <Route path="/admin/dashboard" element={<DashboardPage />} />
+        <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
+        <Route path="/admin/org/profile" element={<AdminOrgSettingsPage section="profile" />} />
+        <Route path="/admin/org/branches" element={<AdminOrgSettingsPage section="branches" />} />
+        <Route path="/admin/org/chart" element={<AdminOrgSettingsPage section="chart" />} />
+        <Route path="/admin/access/invites" element={<AdminUsersAccessPage section="invites" />} />
+        <Route path="/admin/access/groups" element={<AdminUsersAccessPage section="groups" />} />
+        <Route path="/admin/access/roles" element={<AdminUsersAccessPage section="roles" />} />
+        <Route path="/admin/access/sessions" element={<AdminUsersAccessPage section="sessions" />} />
+        <Route path="/admin/access/lockouts" element={<AdminUsersAccessPage section="lockouts" />} />
+        <Route path="/admin/config/general" element={<AdminConfigPage section="general" />} />
+        <Route path="/admin/config/working-days" element={<AdminConfigPage section="working-days" />} />
+        <Route path="/admin/config/notifications" element={<AdminConfigPage section="notifications" />} />
+        <Route path="/admin/config/sequences" element={<AdminConfigPage section="sequences" />} />
+        <Route path="/admin/config/custom-fields" element={<AdminConfigPage section="custom-fields" />} />
+        <Route path="/admin/security/policies" element={<AdminSecurityPage section="policies" />} />
+        <Route path="/admin/security/ip-rules" element={<AdminSecurityPage section="ip-rules" />} />
+        <Route path="/admin/security/events" element={<AdminSecurityPage section="events" />} />
+        <Route path="/admin/workflows" element={<AdminWorkflowsPage section="workflows" />} />
+        <Route path="/admin/workflows/delegation" element={<AdminWorkflowsPage section="delegation" />} />
+        <Route path="/admin/integrations/api-keys" element={<AdminIntegrationsPage section="api-keys" />} />
+        <Route path="/admin/integrations/webhooks" element={<AdminIntegrationsPage section="webhooks" />} />
+        <Route path="/admin/data/import-export" element={<AdminDataManagementPage section="import-export" />} />
+        <Route path="/admin/data/retention" element={<AdminDataManagementPage section="retention" />} />
+        <Route path="/admin/audit" element={<AdminAuditLogsPage />} />
       </Route>
 
       {/* ── Leave Management (Approvers, HR & Admin) ──────────────────────── */}

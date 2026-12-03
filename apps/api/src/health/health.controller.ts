@@ -22,4 +22,19 @@ export class HealthController {
       uptime: process.uptime(),
     };
   }
+
+  @Get('system-status')
+  async getSystemStatus() {
+    const settings = await this.prisma.systemSetting.findMany({
+      where: {
+        key: { in: ['system.maintenance_mode', 'system.announcement'] },
+      },
+    });
+    const map = new Map(settings.map((s) => [s.key, s.value]));
+    return {
+      success: true,
+      maintenance: map.get('system.maintenance_mode') ?? { enabled: false },
+      announcement: map.get('system.announcement') ?? { enabled: false },
+    };
+  }
 }

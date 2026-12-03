@@ -2553,7 +2553,317 @@ async function main() {
     },
   });
 
-  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, payroll, LK statutory finance rules, and work management seeded.');
+  // ─── Phase 1: Admin Console & Super Admin System Defaults ─────────────────
+  const existingCompany = await prisma.companyProfile.findFirst();
+  if (!existingCompany) {
+    await prisma.companyProfile.create({
+      data: {
+        legalName: 'Acme Enterprise Pvt Ltd',
+        displayName: 'Acme Enterprise',
+        registrationNo: 'PV-2026-00841',
+        taxId: 'TIN-114029381',
+        industry: 'Technology & Enterprise Software',
+        website: 'https://acme-enterprise.local',
+        email: 'admin@acme-enterprise.local',
+        phone: '+94 11 234 5678',
+        address: 'No. 45, Galle Road, Colombo 03',
+        city: 'Colombo',
+        country: 'Sri Lanka',
+        timezone: 'Asia/Colombo',
+        currency: 'LKR',
+        dateFormat: 'YYYY-MM-DD',
+        fiscalYearStartMonth: 1,
+      },
+    });
+  }
+
+  await prisma.branchLocation.upsert({
+    where: { code: 'HQ-CMB' },
+    update: {},
+    create: {
+      name: 'Colombo Head Office',
+      code: 'HQ-CMB',
+      address: 'No. 45, Galle Road, Colombo 03',
+      city: 'Colombo',
+      country: 'Sri Lanka',
+      timezone: 'Asia/Colombo',
+      phone: '+94 11 234 5678',
+      isHeadquarters: true,
+      isActive: true,
+    },
+  });
+
+  const seedPermissions = [
+    { key: 'admin.dashboard.read', module: 'dashboard', description: 'View Admin Console dashboard and metrics' },
+    { key: 'admin.org.read', module: 'organization', description: 'View company profile, branches, and org chart' },
+    { key: 'admin.org.write', module: 'organization', description: 'Edit company profile, branches, and org structure' },
+    { key: 'admin.users.read', module: 'users', description: 'View user accounts, groups, invites, and sessions' },
+    { key: 'admin.users.write', module: 'users', description: 'Manage user accounts, invites, groups, and lockouts' },
+    { key: 'admin.roles.read', module: 'roles', description: 'View roles and permission assignments' },
+    { key: 'admin.roles.write', module: 'roles', description: 'Create/edit custom roles and permissions' },
+    { key: 'admin.audit.read', module: 'audit', description: 'View company audit logs and activity history' },
+    { key: 'system.dashboard.read', module: 'system', description: 'View Super Admin system health dashboard' },
+    { key: 'system.settings.write', module: 'system', description: 'Manage feature flags, providers, and system settings' },
+    { key: 'system.maintenance.write', module: 'system', description: 'Toggle maintenance mode and system announcements' },
+    { key: 'system.audit.read', module: 'system', description: 'View system-level audit logs' },
+  ];
+
+  for (const perm of seedPermissions) {
+    await prisma.permission.upsert({
+      where: { key: perm.key },
+      update: { module: perm.module, description: perm.description },
+      create: perm,
+    });
+  }
+
+  const allPerms = await prisma.permission.findMany();
+  const permByKey = new Map(allPerms.map((p) => [p.key, p.id]));
+
+  const seedRoles: Array<{
+    code: string;
+    name: string;
+    description: string;
+    level: number;
+    isSystem: boolean;
+    permissionKeys: string[];
+  }> = [
+    {
+      code: UserRole.SUPER_ADMIN,
+      name: 'Super Admin',
+      description: 'Full system owner control including infrastructure, feature flags, and maintenance',
+      level: 100,
+      isSystem: true,
+      permissionKeys: allPerms.map((p) => p.key),
+    },
+    {
+      code: UserRole.ADMIN,
+      name: 'Company Admin',
+      description: 'Company-level administration, user management, roles, and org settings',
+      level: 90,
+      isSystem: true,
+      permissionKeys: [
+        'admin.dashboard.read',
+        'admin.org.read',
+        'admin.org.write',
+        'admin.users.read',
+        'admin.users.write',
+        'admin.roles.read',
+        'admin.roles.write',
+        'admin.audit.read',
+      ],
+    },
+    {
+      code: UserRole.HR_MANAGER,
+      name: 'HR Manager',
+      description: 'Manage employees, departments, designations, and HR operations',
+      level: 80,
+      isSystem: true,
+      permissionKeys: ['admin.org.read', 'admin.users.read'],
+    },
+    {
+      code: UserRole.HR_EXECUTIVE,
+      name: 'HR Executive',
+      description: 'HR operations and employee onboarding',
+      level: 70,
+      isSystem: true,
+      permissionKeys: ['admin.org.read', 'admin.users.read'],
+    },
+    {
+      code: UserRole.RECRUITER,
+      name: 'Recruiter',
+      description: 'Talent acquisition and hiring pipeline',
+      level: 60,
+      isSystem: true,
+      permissionKeys: ['admin.org.read'],
+    },
+    {
+      code: UserRole.FINANCE_MANAGER,
+      name: 'Finance Manager',
+      description: 'Payroll and financial approvals',
+      level: 80,
+      isSystem: true,
+      permissionKeys: ['admin.org.read'],
+    },
+    {
+      code: UserRole.FINANCE_EXECUTIVE,
+      name: 'Finance Executive',
+      description: 'Payroll processing and finance operations',
+      level: 65,
+      isSystem: true,
+      permissionKeys: ['admin.org.read'],
+    },
+    {
+      code: UserRole.MANAGER,
+      name: 'Manager',
+      description: 'Department/team management and approvals',
+      level: 60,
+      isSystem: true,
+      permissionKeys: ['admin.org.read'],
+    },
+    {
+      code: UserRole.TEAM_LEAD,
+      name: 'Team Lead',
+      description: 'Lead small teams and direct reports',
+      level: 50,
+      isSystem: true,
+      permissionKeys: ['admin.org.read'],
+    },
+    {
+      code: UserRole.EMPLOYEE,
+      name: 'Employee',
+      description: 'Standard employee access',
+      level: 10,
+      isSystem: true,
+      permissionKeys: [],
+    },
+  ];
+
+  for (const r of seedRoles) {
+    const role = await prisma.role.upsert({
+      where: { code: r.code },
+      update: { name: r.name, description: r.description, level: r.level, isSystem: r.isSystem },
+      create: {
+        code: r.code,
+        name: r.name,
+        description: r.description,
+        level: r.level,
+        isSystem: r.isSystem,
+      },
+    });
+    for (const pk of r.permissionKeys) {
+      const permissionId = permByKey.get(pk);
+      if (permissionId) {
+        await prisma.rolePermission.upsert({
+          where: { roleId_permissionId: { roleId: role.id, permissionId } },
+          update: {},
+          create: { roleId: role.id, permissionId },
+        });
+      }
+    }
+  }
+
+  const defaultSettings: Array<{ key: string; scope: string; value: object }> = [
+    {
+      key: 'system.maintenance_mode',
+      scope: 'SYSTEM',
+      value: { enabled: false, message: 'Scheduled maintenance is currently in progress.' },
+    },
+    {
+      key: 'system.announcement',
+      scope: 'SYSTEM',
+      value: { enabled: false, title: '', message: '', severity: 'INFO' },
+    },
+    {
+      key: 'system.feature_flags',
+      scope: 'SYSTEM',
+      value: {
+        hrModule: true,
+        financeModule: true,
+        recruitmentModule: true,
+        performanceModule: true,
+        projectsModule: true,
+        customRoles: true,
+        userInvites: true,
+      },
+    },
+    {
+      key: 'system.providers',
+      scope: 'SYSTEM',
+      value: {
+        emailProvider: 'SMTP',
+        smtpHost: 'smtp.local',
+        smtpPort: 587,
+        oauthGoogleEnabled: false,
+        oauthMicrosoftEnabled: false,
+        storageProvider: 'LOCAL',
+      },
+    },
+    {
+      key: 'system.rate_limits',
+      scope: 'SYSTEM',
+      value: {
+        globalRpm: 120,
+        authLoginRpm: 10,
+        apiBurstLimit: 30,
+        enforceStrictIpThrottling: false,
+      },
+    },
+    {
+      key: 'company.general_settings',
+      scope: 'COMPANY',
+      value: {
+        defaultLanguage: 'en',
+        dateFormat: 'YYYY-MM-DD',
+        timeFormat: '24h',
+        currency: 'LKR',
+        currencyPosition: 'BEFORE',
+        weekStartsOn: 'MONDAY',
+      },
+    },
+    {
+      key: 'company.email_notifications',
+      scope: 'COMPANY',
+      value: {
+        fromName: 'Acme Enterprise HR',
+        fromEmail: 'noreply@acme-enterprise.local',
+        notifyOnLeaveRequest: true,
+        notifyOnExpenseApproval: true,
+        notifyOnAccountLockout: true,
+        dailyDigestEnabled: false,
+      },
+    },
+    {
+      key: 'company.security_policy',
+      scope: 'COMPANY',
+      value: {
+        minPasswordLength: 8,
+        requireUppercase: true,
+        requireNumber: true,
+        requireSymbol: false,
+        passwordExpiryDays: 90,
+        maxFailedAttempts: 5,
+        lockoutDurationMinutes: 30,
+        sessionTimeoutMinutes: 480,
+        mfaRequiredForAdmins: false,
+        mfaRequiredForAll: false,
+      },
+    },
+    {
+      key: 'company.data_retention',
+      scope: 'COMPANY',
+      value: {
+        auditLogRetentionDays: 365,
+        securityEventRetentionDays: 180,
+        deletedUserArchiveDays: 90,
+        autoBackupEnabled: true,
+        backupFrequency: 'DAILY',
+      },
+    },
+  ];
+
+  for (const setting of defaultSettings) {
+    await prisma.systemSetting.upsert({
+      where: { key: setting.key },
+      update: {},
+      create: setting,
+    });
+  }
+
+  const defaultSequences = [
+    { entityType: 'EMPLOYEE', prefix: 'EMP-', nextNumber: 1001, padding: 4 },
+    { entityType: 'INVOICE', prefix: 'INV-2026-', nextNumber: 1, padding: 4 },
+    { entityType: 'EXPENSE', prefix: 'EXP-', nextNumber: 1, padding: 5 },
+    { entityType: 'PROJECT', prefix: 'PRJ-', nextNumber: 1, padding: 3 },
+  ];
+  for (const seq of defaultSequences) {
+    await prisma.numberingSequence.upsert({
+      where: { entityType: seq.entityType },
+      update: {},
+      create: seq,
+    });
+  }
+
+  console.log('\n[Seed] Done! Departments, designations, users, profiles, leave, payroll, LK statutory finance rules, work management, and Admin/System defaults seeded.');
 }
 
 main()

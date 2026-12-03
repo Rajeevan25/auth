@@ -26,6 +26,9 @@ import { HrOverviewModule } from './hr-overview/hr-overview.module';
 import { FinanceSettingsModule } from './finance-settings/finance-settings.module';
 import { FinanceModule } from './finance/finance.module';
 import { ExpensesModule } from './expenses/expenses.module';
+import { AuditModule } from './audit/audit.module';
+import { AdminConsoleModule } from './admin-console/admin-console.module';
+import { SuperAdminModule } from './super-admin/super-admin.module';
 
 @Module({
   imports: [
@@ -62,6 +65,9 @@ import { ExpensesModule } from './expenses/expenses.module';
     FinanceSettingsModule,
     FinanceModule,
     ExpensesModule,
+    AuditModule,
+    AdminConsoleModule,
+    SuperAdminModule,
   ],
   providers: [
     {

@@ -223,6 +223,8 @@ model User {
   verifiedChecks             PreEmploymentCheck[]       @relation("CheckVerifier")
   completedHandovers         OnboardingHandover[]       @relation("HandoverCompleter")
   recordedRecruitmentExpenses RecruitmentExpense[]      @relation("RecruitmentExpenseRecorder")
+  roleAssignments            UserRoleAssignment[]
+  groupMemberships           UserGroupMember[]
 
   @@index([departmentId])
   @@index([designationId])
@@ -4128,4 +4130,329 @@ model CustomerInvoice {
 
   @@index([status, dueDate])
   @@map("customer_invoices")
+}
+
+// ─── Phase 1: Admin Console & Super Admin System Models ──────────────────────
+
+model CompanyProfile {
+  id                   String   @id @default(uuid())
+  legalName            String
+  displayName          String
+  registrationNo       String?
+  taxId                String?
+  industry             String?
+  website              String?
+  email                String?
+  phone                String?
+  logoUrl              String?
+  address              String?
+  city                 String?
+  country              String?
+  timezone             String   @default("Asia/Colombo")
+  currency             String   @default("LKR")
+  dateFormat           String   @default("YYYY-MM-DD")
+  fiscalYearStartMonth Int      @default(1)
+  updatedAt            DateTime @updatedAt
+
+  @@map("company_profiles")
+}
+
+model BranchLocation {
+  id             String   @id @default(uuid())
+  name           String
+  code           String   @unique
+  address        String?
+  city           String?
+  country        String?
+  timezone       String?
+  phone          String?
+  isHeadquarters Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("branch_locations")
+}
+
+model Role {
+  id          String               @id @default(uuid())
+  code        String               @unique
+  name        String
+  description String?
+  isSystem    Boolean              @default(false)
+  level       Int                  @default(10)
+  isActive    Boolean              @default(true)
+  permissions RolePermission[]
+  users       UserRoleAssignment[]
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  key         String           @unique
+  module      String
+  description String?
+  roles       RolePermission[]
+
+  @@index([module])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRoleAssignment {
+  id        String   @id @default(uuid())
+  userId    String
+  roleId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, roleId])
+  @@map("user_role_assignments")
+}
+
+model UserGroup {
+  id          String            @id @default(uuid())
+  name        String            @unique
+  description String?
+  members     UserGroupMember[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@map("user_groups")
+}
+
+model UserGroupMember {
+  groupId String
+  userId  String
+  group   UserGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@map("user_group_members")
+}
+
+model UserInvite {
+  id           String    @id @default(uuid())
+  email        String
+  name         String?
+  roleCode     UserRole  @default(EMPLOYEE)
+  departmentId String?
+  tokenHash    String    @unique
+  invitedById  String
+  expiresAt    DateTime
+  acceptedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([email])
+  @@map("user_invites")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  scope      String   @default("COMPANY")
+  actorId    String?
+  actorEmail String?
+  action     String
+  entityType String
+  entityId   String?
+  beforeJson Json?
+  afterJson  Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([scope, createdAt])
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key         String   @id
+  scope       String   @default("COMPANY")
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+
+  @@index([scope])
+  @@map("system_settings")
+}
+
+// ─── Phase 2: Configuration & Security Policy Models ─────────────────────────
+
+model NumberingSequence {
+  id         String   @id @default(uuid())
+  entityType String   @unique // e.g., EMPLOYEE, INVOICE, EXPENSE, PROJECT
+  prefix     String
+  suffix     String?
+  nextNumber Int      @default(1)
+  padding    Int      @default(4)
+  isActive   Boolean  @default(true)
+  updatedAt  DateTime @updatedAt
+
+  @@map("numbering_sequences")
+}
+
+model CustomFieldDefinition {
+  id          String   @id @default(uuid())
+  entityType  String   // e.g., USER, PROJECT, EXPENSE, DEPARTMENT
+  fieldKey    String
+  label       String
+  fieldType   String   @default("TEXT") // TEXT, NUMBER, DATE, BOOLEAN, SELECT
+  optionsJson Json?
+  isRequired  Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([entityType, fieldKey])
+  @@index([entityType])
+  @@map("custom_field_definitions")
+}
+
+model IpRule {
+  id          String   @id @default(uuid())
+  cidrOrIp    String   @unique
+  ruleType    String   @default("ALLOW") // ALLOW | BLOCK
+  description String?
+  isActive    Boolean  @default(true)
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@map("ip_rules")
+}
+
+model SecurityEvent {
+  id           String   @id @default(uuid())
+  userId       String?
+  email        String?
+  eventType    String   // LOGIN_SUCCESS, LOGIN_FAILED, ACCOUNT_LOCKED, PASSWORD_CHANGED, IP_BLOCKED
+  ipAddress    String?
+  userAgent    String?
+  metadataJson Json?
+  createdAt    DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([userId, createdAt])
+  @@map("security_events")
+}
+
+// ─── Phase 3: Workflows, Integrations & Data Management ──────────────────────
+
+model ApprovalWorkflow {
+  id          String          @id @default(uuid())
+  module      String          // LEAVE, EXPENSE, RECRUITMENT, PAYROLL
+  name        String
+  description String?
+  isActive    Boolean         @default(true)
+  levels      ApprovalLevel[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([module])
+  @@map("approval_workflows")
+}
+
+model ApprovalLevel {
+  id               String           @id @default(uuid())
+  workflowId       String
+  levelOrder       Int
+  approverType     String           @default("ROLE") // MANAGER | ROLE | USER
+  approverRoleCode String?
+  approverUserId   String?
+  minAmount        Decimal?         @db.Decimal(16, 2)
+  maxAmount        Decimal?         @db.Decimal(16, 2)
+  workflow         ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+
+  @@index([workflowId, levelOrder])
+  @@map("approval_levels")
+}
+
+model ApprovalDelegation {
+  id          String   @id @default(uuid())
+  delegatorId String
+  delegateId  String
+  module      String   @default("ALL") // ALL, LEAVE, EXPENSE, RECRUITMENT
+  startDate   DateTime
+  endDate     DateTime
+  reason      String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([delegatorId, isActive])
+  @@map("approval_delegations")
+}
+
+model ApiCredential {
+  id          String    @id @default(uuid())
+  name        String
+  keyPrefix   String
+  keyHash     String    @unique
+  scopes      String[]
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@map("api_credentials")
+}
+
+model WebhookEndpoint {
+  id          String               @id @default(uuid())
+  name        String
+  url         String
+  secretHash  String
+  events      String[]
+  isActive    Boolean              @default(true)
+  createdById String?
+  createdAt   DateTime             @default(now())
+  deliveries  WebhookDeliveryLog[]
+
+  @@map("webhook_endpoints")
+}
+
+model WebhookDeliveryLog {
+  id           String          @id @default(uuid())
+  webhookId    String
+  event        String
+  statusCode   Int?
+  success      Boolean         @default(false)
+  payloadJson  Json?
+  responseText String?
+  createdAt    DateTime        @default(now())
+  webhook      WebhookEndpoint @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+
+  @@index([webhookId, createdAt])
+  @@map("webhook_delivery_logs")
+}
+
+model DataJob {
+  id            String   @id @default(uuid())
+  jobType       String   // IMPORT | EXPORT
+  entityType    String   // USERS, DEPARTMENTS, HOLIDAYS, AUDIT_LOGS
+  status        String   @default("COMPLETED")
+  fileName      String?
+  totalRows     Int      @default(0)
+  processedRows Int      @default(0)
+  summaryJson   Json?
+  createdById   String?
+  createdAt     DateTime @default(now())
+
+  @@index([jobType, createdAt])
+  @@map("data_jobs")
 }
