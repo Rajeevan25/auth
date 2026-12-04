@@ -17,7 +17,9 @@ import {
   PayslipDto,
   publishRunPayslips,
   reconcilePaymentBatch,
+  SalaryComponentCategory,
   updatePayrollConfig,
+  upsertSalaryComponent,
 } from '../../lib/payroll-api';
 import { PayslipDocument } from './PayslipDocument';
 
@@ -77,9 +79,49 @@ export const EmployeesSalaryTab: React.FC = () => {
   );
 };
 
+type ComponentFormState = {
+  id?: string;
+  code: string;
+  name: string;
+  category: SalaryComponentCategory;
+  calculationType: 'FIXED' | 'PERCENTAGE_OF_BASIC' | 'PERCENTAGE_OF_GROSS' | 'VARIABLE_INPUT';
+  defaultValue: number;
+  isTaxable: boolean;
+  isEpfEtfLiable: boolean;
+  isStatutory: boolean;
+  isProratedOnLeave: boolean;
+  displayOrder: number;
+  isActive: boolean;
+  description: string;
+};
+
+const createEmptyComponentForm = (
+  category: SalaryComponentCategory = 'EARNING',
+): ComponentFormState => ({
+  code: '',
+  name: '',
+  category,
+  calculationType: 'FIXED',
+  defaultValue: 0,
+  isTaxable: true,
+  isEpfEtfLiable: false,
+  isStatutory: false,
+  isProratedOnLeave: true,
+  displayOrder: 100,
+  isActive: true,
+  description: '',
+});
+
 export const ComponentsCatalogTab: React.FC<{
   categoryFilter?: 'EARNING' | 'DEDUCTION';
 }> = ({ categoryFilter }) => {
+  const qc = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [form, setForm] = useState<ComponentFormState>(() =>
+    createEmptyComponentForm(categoryFilter ?? 'EARNING'),
+  );
+
   const { data: components = [] } = useQuery({
     queryKey: ['payroll-components'],
     queryFn: () => listSalaryComponents(true),
@@ -90,12 +132,286 @@ export const ComponentsCatalogTab: React.FC<{
     enabled: categoryFilter === 'DEDUCTION',
   });
 
+  const saveMut = useMutation({
+    mutationFn: (payload: ComponentFormState) =>
+      upsertSalaryComponent({
+        ...(payload.id ? { id: payload.id } : {}),
+        code: payload.code.trim().toUpperCase(),
+        name: payload.name.trim(),
+        category: payload.category,
+        calculationType: payload.calculationType,
+        defaultValue: Number(payload.defaultValue) || 0,
+        isTaxable: payload.isTaxable,
+        isEpfEtfLiable: payload.isEpfEtfLiable,
+        isStatutory: payload.isStatutory,
+        isProratedOnLeave: payload.isProratedOnLeave,
+        displayOrder: Number(payload.displayOrder) || 100,
+        isActive: payload.isActive,
+        description: payload.description.trim() || null,
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      setShowForm(false);
+      setForm(createEmptyComponentForm(categoryFilter ?? 'EARNING'));
+      qc.invalidateQueries({ queryKey: ['payroll-components'] });
+    },
+    onError: (err: any) => {
+      setFormError(err?.response?.data?.message || 'Failed to save salary component');
+    },
+  });
+
+  const openCreate = () => {
+    setFormError(null);
+    setForm(createEmptyComponentForm(categoryFilter ?? 'EARNING'));
+    setShowForm(true);
+  };
+
+  const openEdit = (c: any) => {
+    setFormError(null);
+    setForm({
+      id: c.id,
+      code: c.code ?? '',
+      name: c.name ?? '',
+      category: c.category ?? (categoryFilter ?? 'EARNING'),
+      calculationType: c.calculationType ?? 'FIXED',
+      defaultValue: Number(c.defaultValue ?? 0),
+      isTaxable: Boolean(c.isTaxable),
+      isEpfEtfLiable: Boolean(c.isEpfEtfLiable),
+      isStatutory: Boolean(c.isStatutory),
+      isProratedOnLeave: Boolean(c.isProratedOnLeave),
+      displayOrder: Number(c.displayOrder ?? 100),
+      isActive: Boolean(c.isActive),
+      description: c.description ?? '',
+    });
+    setShowForm(true);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (form.code.trim().length < 2 || form.name.trim().length < 2) {
+      setFormError('Code and Name must each be at least 2 characters.');
+      return;
+    }
+    saveMut.mutate(form);
+  };
+
   const filtered = categoryFilter
     ? components.filter((c: any) => c.category === categoryFilter)
     : components;
 
+  const tabTitle =
+    categoryFilter === 'EARNING'
+      ? 'Allowances & Benefits'
+      : categoryFilter === 'DEDUCTION'
+        ? 'Deductions'
+        : 'Salary Components';
+
+  const addButtonLabel =
+    categoryFilter === 'EARNING'
+      ? '+ Add Allowance'
+      : categoryFilter === 'DEDUCTION'
+        ? '+ Add Deduction'
+        : '+ Add Component';
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="font-semibold text-slate-900 dark:text-white">{tabTitle}</h3>
+          <p className="text-xs text-slate-500">
+            Configure reusable earnings, allowances, and deductions for employee salary structures.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreate}
+          className="px-4 py-2 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+        >
+          {addButtonLabel}
+        </button>
+      </div>
+
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              {form.id ? `Edit Component (${form.code})` : addButtonLabel.replace('+ ', 'New ')}
+            </h4>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            >
+              Cancel
+            </button>
+          </div>
+
+          {formError && (
+            <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+            <div>
+              <label className="text-xs text-slate-500 block">Code *</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={30}
+                placeholder="e.g. TRANSPORT"
+                value={form.code}
+                onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent font-mono uppercase"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 block">Name *</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={100}
+                placeholder="e.g. Transport Allowance"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 block">Category</label>
+              <select
+                value={form.category}
+                onChange={(e) =>
+                  setForm({ ...form, category: e.target.value as SalaryComponentCategory })
+                }
+                disabled={Boolean(categoryFilter)}
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent disabled:opacity-60"
+              >
+                <option value="EARNING">EARNING (Allowance / Benefit)</option>
+                <option value="DEDUCTION">DEDUCTION</option>
+                <option value="EMPLOYER_CONTRIBUTION">EMPLOYER_CONTRIBUTION</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 block">Calculation Type</label>
+              <select
+                value={form.calculationType}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    calculationType: e.target.value as ComponentFormState['calculationType'],
+                  })
+                }
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+              >
+                <option value="FIXED">Fixed Amount</option>
+                <option value="PERCENTAGE_OF_BASIC">% of Basic</option>
+                <option value="PERCENTAGE_OF_GROSS">% of Gross</option>
+                <option value="VARIABLE_INPUT">Variable Input</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 block">Default Value</label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={form.defaultValue}
+                onChange={(e) => setForm({ ...form, defaultValue: Number(e.target.value) })}
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 block">Display Order</label>
+              <input
+                type="number"
+                min={1}
+                max={999}
+                value={form.displayOrder}
+                onChange={(e) => setForm({ ...form, displayOrder: Number(e.target.value) })}
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent font-mono"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="text-xs text-slate-500 block">Description</label>
+              <input
+                type="text"
+                maxLength={300}
+                placeholder="Optional notes"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                className="mt-1 w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-xs pt-1">
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.isTaxable}
+                onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })}
+              />
+              Taxable
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.isEpfEtfLiable}
+                onChange={(e) => setForm({ ...form, isEpfEtfLiable: e.target.checked })}
+              />
+              EPF/ETF Liable
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.isStatutory}
+                onChange={(e) => setForm({ ...form, isStatutory: e.target.checked })}
+              />
+              Statutory
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.isProratedOnLeave}
+                onChange={(e) => setForm({ ...form, isProratedOnLeave: e.target.checked })}
+              />
+              Prorated on Leave
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={form.isActive}
+                onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+              />
+              Active
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saveMut.isPending}
+              className="px-4 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {saveMut.isPending ? 'Saving...' : form.id ? 'Update Component' : 'Save Component'}
+            </button>
+          </div>
+        </form>
+      )}
+
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500">
@@ -107,20 +423,38 @@ export const ComponentsCatalogTab: React.FC<{
               <th className="px-4 py-3">Taxable</th>
               <th className="px-4 py-3">EPF/ETF Liable</th>
               <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-            {filtered.map((c: any) => (
-              <tr key={c.id}>
-                <td className="px-4 py-3 font-mono font-medium">{c.code}</td>
-                <td className="px-4 py-3">{c.name}</td>
-                <td className="px-4 py-3">{c.category}</td>
-                <td className="px-4 py-3">{c.calculationType}</td>
-                <td className="px-4 py-3">{c.isTaxable ? 'Yes' : 'No'}</td>
-                <td className="px-4 py-3">{c.isEpfEtfLiable ? 'Yes' : 'No'}</td>
-                <td className="px-4 py-3">{c.isActive ? 'Active' : 'Inactive'}</td>
+            {filtered.length === 0 ? (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                  No components found. Click &ldquo;{addButtonLabel}&rdquo; to create one.
+                </td>
               </tr>
-            ))}
+            ) : (
+              filtered.map((c: any) => (
+                <tr key={c.id}>
+                  <td className="px-4 py-3 font-mono font-medium">{c.code}</td>
+                  <td className="px-4 py-3">{c.name}</td>
+                  <td className="px-4 py-3">{c.category}</td>
+                  <td className="px-4 py-3">{c.calculationType}</td>
+                  <td className="px-4 py-3">{c.isTaxable ? 'Yes' : 'No'}</td>
+                  <td className="px-4 py-3">{c.isEpfEtfLiable ? 'Yes' : 'No'}</td>
+                  <td className="px-4 py-3">{c.isActive ? 'Active' : 'Inactive'}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => openEdit(c)}
+                      className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                    >
+                      Edit
+                    </button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
