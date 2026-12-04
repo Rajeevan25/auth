@@ -70,6 +70,9 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/super-admin/providers': ROUTE_ROLES.superAdmin,
   '/super-admin/maintenance': ROUTE_ROLES.superAdmin,
   '/super-admin/rate-limits': ROUTE_ROLES.superAdmin,
+  '/super-admin/infrastructure': ROUTE_ROLES.superAdmin,
+  '/super-admin/deployment': ROUTE_ROLES.superAdmin,
+  '/super-admin/tickets': ROUTE_ROLES.superAdmin,
   '/super-admin/audit': ROUTE_ROLES.superAdmin,
 
   '/admin/dashboard': ROUTE_ROLES.admin,
@@ -95,6 +98,8 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/admin/integrations/webhooks': ROUTE_ROLES.admin,
   '/admin/data/import-export': ROUTE_ROLES.admin,
   '/admin/data/retention': ROUTE_ROLES.admin,
+  '/admin/monitoring/logs': ROUTE_ROLES.admin,
+  '/admin/monitoring/jobs': ROUTE_ROLES.admin,
   '/admin/audit': ROUTE_ROLES.admin,
 
   '/leave/manage': ROUTE_ROLES.leaveAndTimesheetManage,

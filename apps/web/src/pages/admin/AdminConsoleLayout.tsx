@@ -5,6 +5,7 @@ import {
   Building2,
   CalendarDays,
   ClipboardList,
+  Cpu,
   Database,
   FileSliders,
   GitBranch,
@@ -25,6 +26,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Terminal,
   UserCheck,
   Users,
   UsersRound,
@@ -105,6 +107,15 @@ export const ADMIN_CONSOLE_GROUPS: ConsoleNavGroup[] = [
     items: [
       { label: 'API Credentials', to: '/admin/integrations/api-keys', icon: Key },
       { label: 'Webhooks & Logs', to: '/admin/integrations/webhooks', icon: Webhook },
+    ],
+  },
+  {
+    id: 'monitoring',
+    title: 'System Monitoring',
+    icon: Terminal,
+    items: [
+      { label: 'App & Error Logs', to: '/admin/monitoring/logs', icon: Terminal },
+      { label: 'Background Jobs', to: '/admin/monitoring/jobs', icon: Cpu },
     ],
   },
   {

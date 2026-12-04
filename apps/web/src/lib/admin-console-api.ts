@@ -521,3 +521,35 @@ export const exportData = (entityType: string) =>
 export const importHolidays = (
   rows: Array<{ name: string; date: string; isOptional?: boolean }>,
 ) => apiClient.post<{ success: boolean; job: DataJobItem }>('/admin/data/import-holidays', { rows });
+
+// ── Phase 4: System Monitoring ─────────────────────────────────────────────
+
+export interface SystemLogItem {
+  id: string;
+  level: string;
+  source: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface BackgroundJobItem {
+  id: string;
+  jobName: string;
+  queueName: string;
+  status: string;
+  attempts: number;
+  lastError: string | null;
+  runAt: string;
+  createdAt: string;
+}
+
+export const listSystemLogs = (params?: { level?: string; source?: string }) =>
+  apiClient.get<{ success: boolean; logs: SystemLogItem[] }>('/admin/monitoring/logs', {
+    params,
+  });
+
+export const listBackgroundJobs = () =>
+  apiClient.get<{ success: boolean; jobs: BackgroundJobItem[] }>('/admin/monitoring/jobs');
+
+export const retryBackgroundJob = (id: string) =>
+  apiClient.post<{ success: boolean }>(`/admin/monitoring/jobs/${id}/retry`);

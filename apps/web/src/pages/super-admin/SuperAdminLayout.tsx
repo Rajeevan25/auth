@@ -4,8 +4,10 @@ import {
   Flag,
   Gauge,
   LayoutDashboard,
+  LifeBuoy,
   Megaphone,
   Plug,
+  Rocket,
   Server,
   Shield,
   Sliders,
@@ -39,11 +41,28 @@ export const SUPER_ADMIN_GROUPS: ConsoleNavGroup[] = [
     ],
   },
   {
+    id: 'infrastructure',
+    title: 'Infrastructure',
+    icon: Server,
+    items: [
+      { label: 'Server & DB Health', to: '/super-admin/infrastructure', icon: Server },
+    ],
+  },
+  {
     id: 'maintenance',
     title: 'Maintenance & Ops',
     icon: Wrench,
     items: [
       { label: 'Maintenance & Banners', to: '/super-admin/maintenance', icon: Megaphone },
+      { label: 'Deployment Info', to: '/super-admin/deployment', icon: Rocket },
+    ],
+  },
+  {
+    id: 'support',
+    title: 'Support Management',
+    icon: LifeBuoy,
+    items: [
+      { label: 'Support Tickets', to: '/super-admin/tickets', icon: LifeBuoy },
     ],
   },
   {

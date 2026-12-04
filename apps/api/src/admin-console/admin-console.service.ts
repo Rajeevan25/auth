@@ -1293,4 +1293,48 @@ export class AdminConsoleService {
 
     return job;
   }
+
+  // ── Phase 4: System Monitoring ───────────────────────────────────────────
+  listSystemLogs(params: { level?: string; source?: string; limit?: number }) {
+    const limit = Math.min(100, Math.max(1, params.limit ?? 50));
+    return this.prisma.systemLog.findMany({
+      where: {
+        ...(params.level ? { level: params.level } : {}),
+        ...(params.source ? { source: params.source } : {}),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+  }
+
+  listBackgroundJobs() {
+    return this.prisma.backgroundJob.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  async retryBackgroundJob(id: string, actor: ActorContext) {
+    const job = await this.prisma.backgroundJob.findUnique({ where: { id } });
+    if (!job) throw new NotFoundException('Background job not found');
+
+    const updated = await this.prisma.backgroundJob.update({
+      where: { id },
+      data: {
+        status: 'QUEUED',
+        attempts: { increment: 1 },
+        lastError: null,
+        runAt: new Date(),
+      },
+    });
+    await this.auditMutation(
+      actor,
+      'BACKGROUND_JOB_RETRIED',
+      'BackgroundJob',
+      id,
+      job,
+      updated,
+    );
+    return updated;
+  }
 }

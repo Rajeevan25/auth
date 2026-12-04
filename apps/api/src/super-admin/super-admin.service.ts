@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import * as os from 'os';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ActorContext } from '../admin-console/admin-console.service';
@@ -116,6 +117,113 @@ export class SuperAdminService {
       userAgent: actor.userAgent,
     });
 
+    return updated;
+  }
+
+  // ── Phase 4: Infrastructure, Deployment & Support Tickets ────────────────
+  async getInfrastructureStatus() {
+    const start = Date.now();
+    await this.prisma.$queryRaw`SELECT 1`;
+    const dbLatencyMs = Date.now() - start;
+
+    const [users, auditLogs, systemLogs, backgroundJobs, openTickets] =
+      await Promise.all([
+        this.prisma.user.count(),
+        this.prisma.auditLog.count(),
+        this.prisma.systemLog.count(),
+        this.prisma.backgroundJob.count(),
+        this.prisma.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+      ]);
+
+    const mem = process.memoryUsage();
+    return {
+      database: { status: dbLatencyMs < 500 ? 'CONNECTED' : 'SLOW', latencyMs: dbLatencyMs },
+      server: {
+        hostname: os.hostname(),
+        platform: `${os.type()} ${os.release()}`,
+        arch: os.arch(),
+        cpuCount: os.cpus().length,
+        loadAvg: os.loadavg(),
+        totalMemoryMb: Math.round(os.totalmem() / 1024 / 1024),
+        freeMemoryMb: Math.round(os.freemem() / 1024 / 1024),
+        processRssMb: Math.round(mem.rss / 1024 / 1024),
+        processHeapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
+        uptimeSeconds: Math.floor(process.uptime()),
+      },
+      counts: { users, auditLogs, systemLogs, backgroundJobs, openTickets },
+    };
+  }
+
+  getDeploymentInfo() {
+    return {
+      appName: 'Enterprise ERP & HR Suite',
+      environment: process.env.NODE_ENV ?? 'development',
+      nodeVersion: process.version,
+      platform: process.platform,
+      arch: process.arch,
+      uptimeSeconds: Math.floor(process.uptime()),
+      pid: process.pid,
+      startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    };
+  }
+
+  listTickets() {
+    return this.prisma.supportTicket.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  async createTicket(
+    data: { subject: string; description: string; category?: string; priority?: string },
+    actor: ActorContext,
+  ) {
+    const ticketNumber = `TKT-${Date.now().toString().slice(-6)}`;
+    const ticket = await this.prisma.supportTicket.create({
+      data: {
+        ticketNumber,
+        subject: data.subject.trim(),
+        description: data.description.trim(),
+        category: data.category ?? 'CONFIG',
+        priority: data.priority ?? 'MEDIUM',
+        status: 'OPEN',
+        createdById: actor.userId,
+        createdByEmail: actor.email,
+      },
+    });
+    await this.audit.log({
+      scope: 'SYSTEM',
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      action: 'SUPPORT_TICKET_CREATED',
+      entityType: 'SupportTicket',
+      entityId: ticket.id,
+      after: ticket,
+    });
+    return ticket;
+  }
+
+  async updateTicketStatus(
+    id: string,
+    status: string,
+    actor: ActorContext,
+  ) {
+    const existing = await this.prisma.supportTicket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Support ticket not found');
+    const updated = await this.prisma.supportTicket.update({
+      where: { id },
+      data: { status },
+    });
+    await this.audit.log({
+      scope: 'SYSTEM',
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      action: 'SUPPORT_TICKET_UPDATED',
+      entityType: 'SupportTicket',
+      entityId: id,
+      before: { status: existing.status },
+      after: { status },
+    });
     return updated;
   }
 }

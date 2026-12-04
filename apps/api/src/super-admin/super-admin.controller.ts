@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
+  Post,
   Put,
   Query,
   Req,
@@ -77,5 +79,53 @@ export class SuperAdminController {
       limit: limit ? Number(limit) : 25,
     });
     return { success: true, ...result };
+  }
+
+  // ── Phase 4: Infrastructure, Deployment & Support Tickets ────────────────
+  @Get('infrastructure')
+  async getInfrastructureStatus() {
+    const data = await this.service.getInfrastructureStatus();
+    return { success: true, ...data };
+  }
+
+  @Get('deployment')
+  getDeploymentInfo() {
+    const deployment = this.service.getDeploymentInfo();
+    return { success: true, deployment };
+  }
+
+  @Get('tickets')
+  async listTickets() {
+    const tickets = await this.service.listTickets();
+    return { success: true, tickets };
+  }
+
+  @Post('tickets')
+  async createTicket(
+    @Body()
+    body: {
+      subject: string;
+      description: string;
+      category?: string;
+      priority?: string;
+    },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const ticket = await this.service.createTicket(body, this.actor(req));
+    return { success: true, ticket };
+  }
+
+  @Patch('tickets/:id')
+  async updateTicketStatus(
+    @Param('id') id: string,
+    @Body() body: { status: string },
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const ticket = await this.service.updateTicketStatus(
+      id,
+      body.status,
+      this.actor(req),
+    );
+    return { success: true, ticket };
   }
 }

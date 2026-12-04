@@ -56,3 +56,73 @@ export const getSystemAuditLogs = (params?: {
     page: number;
     totalPages: number;
   }>('/super-admin/audit-logs', { params });
+
+// ── Phase 4: Infrastructure, Deployment & Support Tickets ──────────────────
+
+export interface InfrastructureStatusResponse {
+  database: { status: string; latencyMs: number };
+  server: {
+    hostname: string;
+    platform: string;
+    arch: string;
+    cpuCount: number;
+    loadAvg: number[];
+    totalMemoryMb: number;
+    freeMemoryMb: number;
+    processRssMb: number;
+    processHeapUsedMb: number;
+    uptimeSeconds: number;
+  };
+  counts: {
+    users: number;
+    auditLogs: number;
+    systemLogs: number;
+    backgroundJobs: number;
+    openTickets: number;
+  };
+}
+
+export interface DeploymentInfoResponse {
+  appName: string;
+  environment: string;
+  nodeVersion: string;
+  platform: string;
+  arch: string;
+  uptimeSeconds: number;
+  pid: number;
+  startedAt: string;
+}
+
+export interface SupportTicketItem {
+  id: string;
+  ticketNumber: string;
+  subject: string;
+  description: string;
+  category: string;
+  priority: string;
+  status: string;
+  createdByEmail: string | null;
+  createdAt: string;
+}
+
+export const getInfrastructureStatus = () =>
+  apiClient.get<InfrastructureStatusResponse & { success: boolean }>('/super-admin/infrastructure');
+
+export const getDeploymentInfo = () =>
+  apiClient.get<{ success: boolean; deployment: DeploymentInfoResponse }>('/super-admin/deployment');
+
+export const listSupportTickets = () =>
+  apiClient.get<{ success: boolean; tickets: SupportTicketItem[] }>('/super-admin/tickets');
+
+export const createSupportTicket = (data: {
+  subject: string;
+  description: string;
+  category?: string;
+  priority?: string;
+}) => apiClient.post<{ success: boolean; ticket: SupportTicketItem }>('/super-admin/tickets', data);
+
+export const updateSupportTicketStatus = (id: string, status: string) =>
+  apiClient.patch<{ success: boolean; ticket: SupportTicketItem }>(
+    `/super-admin/tickets/${id}`,
+    { status },
+  );

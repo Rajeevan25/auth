@@ -561,4 +561,34 @@ export class AdminConsoleController {
     const job = await this.service.importHolidays(body.rows ?? [], this.actor(req));
     return { success: true, job };
   }
+
+  // ── Phase 4: System Monitoring ───────────────────────────────────────────
+  @Get('monitoring/logs')
+  async listSystemLogs(
+    @Query('level') level?: string,
+    @Query('source') source?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const logs = await this.service.listSystemLogs({
+      level: level || undefined,
+      source: source || undefined,
+      limit: limit ? Number(limit) : 50,
+    });
+    return { success: true, logs };
+  }
+
+  @Get('monitoring/jobs')
+  async listBackgroundJobs() {
+    const jobs = await this.service.listBackgroundJobs();
+    return { success: true, jobs };
+  }
+
+  @Post('monitoring/jobs/:id/retry')
+  async retryBackgroundJob(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const job = await this.service.retryBackgroundJob(id, this.actor(req));
+    return { success: true, job };
+  }
 }

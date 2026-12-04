@@ -48,8 +48,10 @@ import { AdminSecurityPage } from '../pages/admin/AdminSecurityPage';
 import { AdminWorkflowsPage } from '../pages/admin/AdminWorkflowsPage';
 import { AdminIntegrationsPage } from '../pages/admin/AdminIntegrationsPage';
 import { AdminDataManagementPage } from '../pages/admin/AdminDataManagementPage';
+import { AdminMonitoringPage } from '../pages/admin/AdminMonitoringPage';
 import { SuperAdminDashboardPage } from '../pages/super-admin/SuperAdminDashboardPage';
 import { SuperAdminSettingsPage } from '../pages/super-admin/SuperAdminSettingsPage';
+import { SuperAdminOpsPage } from '../pages/super-admin/SuperAdminOpsPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
 import { ROUTE_ROLES } from './routeAccess';
@@ -108,6 +110,9 @@ export const AppRoutes: React.FC = () => {
         <Route path="/super-admin/providers" element={<SuperAdminSettingsPage section="providers" />} />
         <Route path="/super-admin/maintenance" element={<SuperAdminSettingsPage section="maintenance" />} />
         <Route path="/super-admin/rate-limits" element={<SuperAdminSettingsPage section="rate-limits" />} />
+        <Route path="/super-admin/infrastructure" element={<SuperAdminOpsPage section="infrastructure" />} />
+        <Route path="/super-admin/deployment" element={<SuperAdminOpsPage section="deployment" />} />
+        <Route path="/super-admin/tickets" element={<SuperAdminOpsPage section="tickets" />} />
         <Route path="/super-admin/audit" element={<SuperAdminSettingsPage section="audit" />} />
       </Route>
 
@@ -136,6 +141,8 @@ export const AppRoutes: React.FC = () => {
         <Route path="/admin/integrations/webhooks" element={<AdminIntegrationsPage section="webhooks" />} />
         <Route path="/admin/data/import-export" element={<AdminDataManagementPage section="import-export" />} />
         <Route path="/admin/data/retention" element={<AdminDataManagementPage section="retention" />} />
+        <Route path="/admin/monitoring/logs" element={<AdminMonitoringPage section="logs" />} />
+        <Route path="/admin/monitoring/jobs" element={<AdminMonitoringPage section="jobs" />} />
         <Route path="/admin/audit" element={<AdminAuditLogsPage />} />
       </Route>
 
