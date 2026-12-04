@@ -54,6 +54,9 @@ export interface ApprovedLeaveTodayDto {
   leaveTypeName: string;
 }
 
+export type AttendanceDayType = 'WORKDAY' | 'WEEKEND' | 'HOLIDAY' | 'ON_LEAVE';
+export type AttendanceClockInMode = 'NORMAL' | 'OVERTIME' | 'OVERTIME_APPROVAL' | 'BLOCKED';
+
 export interface TodayAttendanceResponse {
   success: boolean;
   eligible: boolean;
@@ -61,6 +64,10 @@ export interface TodayAttendanceResponse {
   shift: ShiftPolicyDto;
   record: AttendanceRecordDto | null;
   approvedLeave: ApprovedLeaveTodayDto | null;
+  dayType: AttendanceDayType;
+  clockInMode: AttendanceClockInMode;
+  holidayName: string | null;
+  blockReason: string | null;
   activeBreak: AttendanceBreakDto | null;
   liveMetrics: {
     workingMinutes: number;

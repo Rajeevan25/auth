@@ -12,6 +12,7 @@ import {
   listCompanySettings,
   listCustomFields,
   listSequences,
+  NonWorkingDayClockInPolicy,
   updateCompanySetting,
   updateWorkSchedule,
   upsertSequence,
@@ -108,8 +109,22 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-working-days'] }),
   });
   const updateScheduleMutation = useMutation({
-    mutationFn: ({ id, workingDays }: { id: string; workingDays: number[] }) =>
-      updateWorkSchedule(id, { workingDays }),
+    mutationFn: ({
+      id,
+      workingDays,
+      holidayClockInPolicy,
+      weekendClockInPolicy,
+    }: {
+      id: string;
+      workingDays?: number[];
+      holidayClockInPolicy?: NonWorkingDayClockInPolicy;
+      weekendClockInPolicy?: NonWorkingDayClockInPolicy;
+    }) =>
+      updateWorkSchedule(id, {
+        workingDays,
+        holidayClockInPolicy,
+        weekendClockInPolicy,
+      }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-working-days'] }),
   });
 
@@ -364,40 +379,84 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
                   {(workingDaysQuery.data?.schedules ?? []).map((s) => (
                     <div
                       key={s.id}
-                      className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
                     >
-                      <div>
-                        <p className="font-semibold text-sm">{s.name}</p>
-                        <p className="text-xs text-slate-500">
-                          {s.hoursPerDay} hrs/day {s.isDefault ? '• Default' : ''}
-                        </p>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-sm">{s.name}</p>
+                          <p className="text-xs text-slate-500">
+                            {s.hoursPerDay} hrs/day {s.isDefault ? '• Default' : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {WEEKDAYS.map((wd) => {
+                            const active = s.workingDays.includes(wd.day);
+                            return (
+                              <button
+                                key={wd.day}
+                                type="button"
+                                onClick={() => {
+                                  const next = active
+                                    ? s.workingDays.filter((d) => d !== wd.day)
+                                    : [...s.workingDays, wd.day].sort();
+                                  updateScheduleMutation.mutate({
+                                    id: s.id,
+                                    workingDays: next,
+                                  });
+                                }}
+                                className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
+                                  active
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                                }`}
+                              >
+                                {wd.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {WEEKDAYS.map((wd) => {
-                          const active = s.workingDays.includes(wd.day);
-                          return (
-                            <button
-                              key={wd.day}
-                              type="button"
-                              onClick={() => {
-                                const next = active
-                                  ? s.workingDays.filter((d) => d !== wd.day)
-                                  : [...s.workingDays, wd.day].sort();
-                                updateScheduleMutation.mutate({
-                                  id: s.id,
-                                  workingDays: next,
-                                });
-                              }}
-                              className={`px-2.5 py-1 rounded text-xs font-semibold transition ${
-                                active
-                                  ? 'bg-indigo-600 text-white'
-                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                              }`}
-                            >
-                              {wd.label}
-                            </button>
-                          );
-                        })}
+
+                      <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 text-xs">
+                          <span className="font-medium text-slate-600 dark:text-slate-300">
+                            Holiday Clock-In Policy
+                          </span>
+                          <select
+                            value={s.holidayClockInPolicy ?? 'BLOCK'}
+                            onChange={(e) =>
+                              updateScheduleMutation.mutate({
+                                id: s.id,
+                                holidayClockInPolicy: e.target.value as NonWorkingDayClockInPolicy,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                          >
+                            <option value="BLOCK">Block (Enjoy the holiday)</option>
+                            <option value="REQUIRE_APPROVAL">Require Manager Approval (Overtime Pending)</option>
+                            <option value="ALLOW_AS_OVERTIME">Allow as Overtime (Auto-Approved)</option>
+                          </select>
+                        </label>
+
+                        <label className="flex flex-col gap-1 text-xs">
+                          <span className="font-medium text-slate-600 dark:text-slate-300">
+                            Weekend Clock-In Policy
+                          </span>
+                          <select
+                            value={s.weekendClockInPolicy ?? 'BLOCK'}
+                            onChange={(e) =>
+                              updateScheduleMutation.mutate({
+                                id: s.id,
+                                weekendClockInPolicy: e.target.value as NonWorkingDayClockInPolicy,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
+                          >
+                            <option value="BLOCK">Block (Weekend off)</option>
+                            <option value="REQUIRE_APPROVAL">Require Manager Approval (Overtime Pending)</option>
+                            <option value="ALLOW_AS_OVERTIME">Allow as Overtime (Auto-Approved)</option>
+                          </select>
+                        </label>
                       </div>
                     </div>
                   ))}

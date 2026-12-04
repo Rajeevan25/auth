@@ -61,7 +61,10 @@ export const AttendanceTab: React.FC = () => {
     today,
     record,
     approvedLeave,
-    onFullDayLeave,
+    dayType,
+    clockInMode,
+    holidayName,
+    blockReason,
     isClockedIn,
     isClockedOut,
     onBreak,
@@ -172,21 +175,32 @@ export const AttendanceTab: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {!record?.clockInAt && onFullDayLeave && approvedLeave && (
+            {!record?.clockInAt && clockInMode === 'BLOCKED' && (
               <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-sm font-medium">
-                On Approved Leave ({approvedLeave.leaveTypeName})
+                {dayType === 'ON_LEAVE' && approvedLeave
+                  ? `On Approved Leave (${approvedLeave.leaveTypeName})`
+                  : dayType === 'HOLIDAY'
+                    ? `Enjoy the holiday${holidayName ? ` (${holidayName})` : ''}`
+                    : dayType === 'WEEKEND'
+                      ? 'Enjoy the weekend'
+                      : blockReason || 'Clock-in unavailable'}
               </span>
             )}
 
-            {!record?.clockInAt && !onFullDayLeave && (
+            {!record?.clockInAt && clockInMode !== 'BLOCKED' && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => clockInMutation.mutate(notes)}
+                title={
+                  clockInMode === 'OVERTIME_APPROVAL'
+                    ? 'Overtime will require manager approval'
+                    : undefined
+                }
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
               >
                 <LogIn className="w-4 h-4" />
-                Clock In
+                {clockInMode === 'NORMAL' ? 'Clock In' : 'Clock in for overtime'}
               </button>
             )}
 

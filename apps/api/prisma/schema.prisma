@@ -363,14 +363,22 @@ model LeaveYearConfig {
   @@map("leave_year_configs")
 }
 
+enum NonWorkingDayClockInPolicy {
+  BLOCK
+  REQUIRE_APPROVAL
+  ALLOW_AS_OVERTIME
+}
+
 model WorkSchedule {
-  id          String   @id @default(uuid())
-  name        String   @unique
-  workingDays Int[]    // ISO weekday: 1=Mon ... 7=Sun
-  hoursPerDay Decimal  @default(8.0) @db.Decimal(4, 2)
-  isDefault   Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                   String                     @id @default(uuid())
+  name                 String                     @unique
+  workingDays          Int[]                      // ISO weekday: 1=Mon ... 7=Sun
+  hoursPerDay          Decimal                    @default(8.0) @db.Decimal(4, 2)
+  holidayClockInPolicy NonWorkingDayClockInPolicy @default(BLOCK)
+  weekendClockInPolicy NonWorkingDayClockInPolicy @default(BLOCK)
+  isDefault            Boolean                    @default(false)
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
 
   @@map("work_schedules")
 }

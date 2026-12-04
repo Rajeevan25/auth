@@ -351,7 +351,13 @@ export class AdminConsoleController {
   @Patch('working-days/schedules/:id')
   async updateWorkSchedule(
     @Param('id') id: string,
-    @Body() body: { workingDays: number[]; hoursPerDay?: number },
+    @Body()
+    body: {
+      workingDays?: number[];
+      hoursPerDay?: number;
+      holidayClockInPolicy?: 'BLOCK' | 'REQUIRE_APPROVAL' | 'ALLOW_AS_OVERTIME';
+      weekendClockInPolicy?: 'BLOCK' | 'REQUIRE_APPROVAL' | 'ALLOW_AS_OVERTIME';
+    },
     @Req() req: AuthenticatedRequest,
   ) {
     const schedule = await this.service.updateWorkSchedule(id, body, this.actor(req));

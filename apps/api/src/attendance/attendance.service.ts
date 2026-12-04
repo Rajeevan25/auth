@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import {
+  AttendanceStatus,
   BreakType,
   LeaveDurationType,
   LeaveRequestStatus,
+  NonWorkingDayClockInPolicy,
   OvertimeStatus,
   ShiftConfig,
   UserRole,
@@ -83,12 +85,12 @@ export class AttendanceService {
     const workDateStr = this.getTodayDateStr();
     const workDate = this.calculator.parseUtcDate(workDateStr);
 
-    const [record, approvedLeave] = await Promise.all([
+    const [record, dayContext] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({
         where: { userId_workDate: { userId, workDate } },
         include: { breaks: { orderBy: { startAt: 'asc' } } },
       }),
-      this.findApprovedLeaveForDate(userId, workDate),
+      this.resolveDayContext(userId, workDate),
     ]);
 
     const activeBreak = record?.breaks.find((b) => !b.endAt) ?? null;
@@ -124,12 +126,88 @@ export class AttendanceService {
         trackOvertime: shift.trackOvertime,
       },
       record,
-      approvedLeave,
+      approvedLeave: dayContext.approvedLeave,
+      dayType: dayContext.dayType,
+      clockInMode: dayContext.clockInMode,
+      holidayName: dayContext.holidayName,
+      blockReason: dayContext.blockReason,
       activeBreak,
       liveMetrics: {
         workingMinutes: liveWorkingMinutes,
         breakMinutes: liveBreakMinutes,
       },
+    };
+  }
+
+  private async getDefaultWorkSchedule() {
+    const schedule = await this.prisma.workSchedule.findFirst({
+      where: { isDefault: true },
+    });
+    return (
+      schedule ?? {
+        workingDays: [1, 2, 3, 4, 5],
+        holidayClockInPolicy: NonWorkingDayClockInPolicy.BLOCK,
+        weekendClockInPolicy: NonWorkingDayClockInPolicy.BLOCK,
+      }
+    );
+  }
+
+  private async resolveDayContext(userId: string, workDate: Date) {
+    const [approvedLeave, holiday, schedule] = await Promise.all([
+      this.findApprovedLeaveForDate(userId, workDate),
+      this.prisma.holiday.findFirst({
+        where: { date: workDate },
+        select: { id: true, name: true },
+      }),
+      this.getDefaultWorkSchedule(),
+    ]);
+
+    const jsDay = workDate.getUTCDay();
+    const isoWeekday = jsDay === 0 ? 7 : jsDay;
+
+    type DayType = 'WORKDAY' | 'WEEKEND' | 'HOLIDAY' | 'ON_LEAVE';
+    type ClockInMode = 'NORMAL' | 'OVERTIME' | 'OVERTIME_APPROVAL' | 'BLOCKED';
+
+    let dayType: DayType = 'WORKDAY';
+    let clockInMode: ClockInMode = 'NORMAL';
+    let blockReason: string | null = null;
+    let appliedPolicy: NonWorkingDayClockInPolicy | null = null;
+
+    if (approvedLeave?.durationType === LeaveDurationType.FULL_DAY) {
+      dayType = 'ON_LEAVE';
+      clockInMode = 'BLOCKED';
+      blockReason = `You are on approved full-day leave today (${approvedLeave.leaveTypeName}). Cancel the leave request first if you need to clock in.`;
+    } else if (holiday) {
+      dayType = 'HOLIDAY';
+      appliedPolicy = schedule.holidayClockInPolicy;
+      if (appliedPolicy === NonWorkingDayClockInPolicy.BLOCK) {
+        clockInMode = 'BLOCKED';
+        blockReason = `Today is a holiday (${holiday.name}). Enjoy the holiday!`;
+      } else if (appliedPolicy === NonWorkingDayClockInPolicy.REQUIRE_APPROVAL) {
+        clockInMode = 'OVERTIME_APPROVAL';
+      } else {
+        clockInMode = 'OVERTIME';
+      }
+    } else if (!schedule.workingDays.includes(isoWeekday)) {
+      dayType = 'WEEKEND';
+      appliedPolicy = schedule.weekendClockInPolicy;
+      if (appliedPolicy === NonWorkingDayClockInPolicy.BLOCK) {
+        clockInMode = 'BLOCKED';
+        blockReason = 'Today is a non-working weekend day. Enjoy your weekend!';
+      } else if (appliedPolicy === NonWorkingDayClockInPolicy.REQUIRE_APPROVAL) {
+        clockInMode = 'OVERTIME_APPROVAL';
+      } else {
+        clockInMode = 'OVERTIME';
+      }
+    }
+
+    return {
+      approvedLeave,
+      holidayName: holiday?.name ?? null,
+      dayType,
+      clockInMode,
+      blockReason,
+      appliedPolicy,
     };
   }
 
@@ -167,17 +245,15 @@ export class AttendanceService {
 
     const workDateStr = this.getTodayDateStr();
     const workDate = this.calculator.parseUtcDate(workDateStr);
-    const [existing, approvedLeave] = await Promise.all([
+    const [existing, dayContext] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({
         where: { userId_workDate: { userId, workDate } },
       }),
-      this.findApprovedLeaveForDate(userId, workDate),
+      this.resolveDayContext(userId, workDate),
     ]);
 
-    if (approvedLeave?.durationType === LeaveDurationType.FULL_DAY) {
-      throw new BadRequestError(
-        `You are on approved full-day leave today (${approvedLeave.leaveTypeName}). Cancel the leave request first if you need to clock in.`,
-      );
+    if (dayContext.clockInMode === 'BLOCKED') {
+      throw new BadRequestError(dayContext.blockReason ?? 'Clock-in is not allowed today');
     }
 
     if (existing?.clockInAt) {
@@ -185,6 +261,8 @@ export class AttendanceService {
     }
 
     const now = new Date();
+    const isNonWorkingOvertime =
+      dayContext.dayType === 'HOLIDAY' || dayContext.dayType === 'WEEKEND';
     const metrics = this.calculator.calculateAttendanceMetrics({
       workDate: workDateStr,
       clockInAt: now,
@@ -192,21 +270,23 @@ export class AttendanceService {
       breaks: [],
       shift,
     });
+    const status = isNonWorkingOvertime ? AttendanceStatus.PRESENT : metrics.status;
+    const lateMinutes = isNonWorkingOvertime ? 0 : metrics.lateMinutes;
 
     const record = await this.prisma.attendanceRecord.upsert({
       where: { userId_workDate: { userId, workDate } },
       update: {
         clockInAt: now,
-        status: metrics.status,
-        lateMinutes: metrics.lateMinutes,
+        status,
+        lateMinutes,
         notes: notes ?? existing?.notes,
       },
       create: {
         userId,
         workDate,
         clockInAt: now,
-        status: metrics.status,
-        lateMinutes: metrics.lateMinutes,
+        status,
+        lateMinutes,
         notes,
       },
       include: { breaks: { orderBy: { startAt: 'asc' } } },
@@ -308,12 +388,12 @@ export class AttendanceService {
 
     const workDateStr = this.getTodayDateStr();
     const workDate = this.calculator.parseUtcDate(workDateStr);
-    const [record, approvedLeave] = await Promise.all([
+    const [record, dayContext] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({
         where: { userId_workDate: { userId, workDate } },
         include: { breaks: { orderBy: { startAt: 'asc' } } },
       }),
-      this.findApprovedLeaveForDate(userId, workDate),
+      this.resolveDayContext(userId, workDate),
     ]);
 
     if (!record?.clockInAt) {
@@ -352,19 +432,38 @@ export class AttendanceService {
         shift,
       });
 
+      const isNonWorkingOvertime =
+        dayContext.dayType === 'HOLIDAY' || dayContext.dayType === 'WEEKEND';
+      const overtimeMinutes = isNonWorkingOvertime
+        ? metrics.totalWorkingMinutes
+        : metrics.overtimeMinutes;
+      const autoApproveOvertime =
+        isNonWorkingOvertime &&
+        dayContext.appliedPolicy === NonWorkingDayClockInPolicy.ALLOW_AS_OVERTIME;
+
+      let overtimeStatus: OvertimeStatus = OvertimeStatus.NONE;
+      let approvedOvertimeMinutes = 0;
+      if (overtimeMinutes > 0) {
+        if (autoApproveOvertime) {
+          overtimeStatus = OvertimeStatus.APPROVED;
+          approvedOvertimeMinutes = overtimeMinutes;
+        } else {
+          overtimeStatus = OvertimeStatus.PENDING;
+        }
+      }
+
       return tx.attendanceRecord.update({
         where: { id: record.id },
         data: {
           clockOutAt: now,
           totalBreakMinutes: metrics.totalBreakMinutes,
           totalWorkingMinutes: metrics.totalWorkingMinutes,
-          overtimeMinutes: metrics.overtimeMinutes,
-          lateMinutes: metrics.lateMinutes,
-          earlyDepartureMinutes: metrics.earlyDepartureMinutes,
-          overtimeStatus:
-            metrics.overtimeMinutes > 0 ? OvertimeStatus.PENDING : OvertimeStatus.NONE,
-          approvedOvertimeMinutes: 0,
-          status: metrics.status,
+          overtimeMinutes,
+          lateMinutes: isNonWorkingOvertime ? 0 : metrics.lateMinutes,
+          earlyDepartureMinutes: isNonWorkingOvertime ? 0 : metrics.earlyDepartureMinutes,
+          overtimeStatus,
+          approvedOvertimeMinutes,
+          status: isNonWorkingOvertime ? AttendanceStatus.PRESENT : metrics.status,
           notes: notes ?? record.notes,
         },
         include: { breaks: { orderBy: { startAt: 'asc' } } },

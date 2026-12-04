@@ -779,7 +779,12 @@ export class AdminConsoleService {
 
   async updateWorkSchedule(
     id: string,
-    data: { workingDays: number[]; hoursPerDay?: number },
+    data: {
+      workingDays?: number[];
+      hoursPerDay?: number;
+      holidayClockInPolicy?: 'BLOCK' | 'REQUIRE_APPROVAL' | 'ALLOW_AS_OVERTIME';
+      weekendClockInPolicy?: 'BLOCK' | 'REQUIRE_APPROVAL' | 'ALLOW_AS_OVERTIME';
+    },
     actor: ActorContext,
   ) {
     const existing = await this.prisma.workSchedule.findUnique({ where: { id } });
@@ -787,8 +792,14 @@ export class AdminConsoleService {
     const updated = await this.prisma.workSchedule.update({
       where: { id },
       data: {
-        workingDays: data.workingDays,
+        ...(data.workingDays !== undefined ? { workingDays: data.workingDays } : {}),
         ...(data.hoursPerDay !== undefined ? { hoursPerDay: data.hoursPerDay } : {}),
+        ...(data.holidayClockInPolicy !== undefined
+          ? { holidayClockInPolicy: data.holidayClockInPolicy }
+          : {}),
+        ...(data.weekendClockInPolicy !== undefined
+          ? { weekendClockInPolicy: data.weekendClockInPolicy }
+          : {}),
       },
     });
     await this.auditMutation(

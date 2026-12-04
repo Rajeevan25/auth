@@ -32,7 +32,10 @@ export const DashboardPage: React.FC = () => {
     today,
     record,
     approvedLeave,
-    onFullDayLeave,
+    dayType,
+    clockInMode,
+    holidayName,
+    blockReason,
     isClockedIn,
     isClockedOut,
     onBreak,
@@ -91,21 +94,36 @@ export const DashboardPage: React.FC = () => {
           ) : (
             today?.eligible && (
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                {!record?.clockInAt && onFullDayLeave && approvedLeave && (
+                {!record?.clockInAt && clockInMode === 'BLOCKED' && (
                   <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-semibold backdrop-blur-md">
-                    <span>On Approved Leave ({approvedLeave.leaveTypeName})</span>
+                    <span>
+                      {dayType === 'ON_LEAVE' && approvedLeave
+                        ? `On Approved Leave (${approvedLeave.leaveTypeName})`
+                        : dayType === 'HOLIDAY'
+                          ? `Enjoy the holiday${holidayName ? ` (${holidayName})` : ''}`
+                          : dayType === 'WEEKEND'
+                            ? 'Enjoy the weekend'
+                            : blockReason || 'Clock-in unavailable'}
+                    </span>
                   </div>
                 )}
 
-                {!record?.clockInAt && !onFullDayLeave && (
+                {!record?.clockInAt && clockInMode !== 'BLOCKED' && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => clockInMutation.mutate()}
+                    title={
+                      clockInMode === 'OVERTIME_APPROVAL'
+                        ? 'Overtime will require manager approval'
+                        : undefined
+                    }
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-emerald-900 text-xs font-bold hover:bg-emerald-50 disabled:opacity-60 shadow-sm transition-all focus-ring"
                   >
                     <LogIn className="w-4 h-4 text-emerald-700" />
-                    <span>Clock In</span>
+                    <span>
+                      {clockInMode === 'NORMAL' ? 'Clock In' : 'Clock in for overtime'}
+                    </span>
                   </button>
                 )}
 

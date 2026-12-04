@@ -253,11 +253,18 @@ export interface CustomFieldItem {
   isActive: boolean;
 }
 
+export type NonWorkingDayClockInPolicy =
+  | 'BLOCK'
+  | 'REQUIRE_APPROVAL'
+  | 'ALLOW_AS_OVERTIME';
+
 export interface WorkScheduleItem {
   id: string;
   name: string;
   workingDays: number[];
   hoursPerDay: string | number;
+  holidayClockInPolicy: NonWorkingDayClockInPolicy;
+  weekendClockInPolicy: NonWorkingDayClockInPolicy;
   isDefault: boolean;
 }
 
@@ -334,7 +341,12 @@ export const getWorkingDays = () =>
 
 export const updateWorkSchedule = (
   id: string,
-  data: { workingDays: number[]; hoursPerDay?: number },
+  data: {
+    workingDays?: number[];
+    hoursPerDay?: number;
+    holidayClockInPolicy?: NonWorkingDayClockInPolicy;
+    weekendClockInPolicy?: NonWorkingDayClockInPolicy;
+  },
 ) => apiClient.patch<{ success: boolean }>(`/admin/working-days/schedules/${id}`, data);
 
 export const createHoliday = (data: {
