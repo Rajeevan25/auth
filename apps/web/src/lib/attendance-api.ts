@@ -48,12 +48,19 @@ export interface AttendanceRecordDto {
   breaks: AttendanceBreakDto[];
 }
 
+export interface ApprovedLeaveTodayDto {
+  id: string;
+  durationType: 'FULL_DAY' | 'HALF_DAY_FIRST' | 'HALF_DAY_SECOND' | 'HOURLY';
+  leaveTypeName: string;
+}
+
 export interface TodayAttendanceResponse {
   success: boolean;
   eligible: boolean;
   workDate: string;
   shift: ShiftPolicyDto;
   record: AttendanceRecordDto | null;
+  approvedLeave: ApprovedLeaveTodayDto | null;
   activeBreak: AttendanceBreakDto | null;
   liveMetrics: {
     workingMinutes: number;

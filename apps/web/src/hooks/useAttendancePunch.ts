@@ -74,6 +74,8 @@ export function useAttendancePunch(onPunchSuccess?: () => void) {
 
   const today = todayQuery.data;
   const record = today?.record ?? null;
+  const approvedLeave = today?.approvedLeave ?? null;
+  const onFullDayLeave = Boolean(approvedLeave?.durationType === 'FULL_DAY');
   const isClockedIn = Boolean(record?.clockInAt && !record?.clockOutAt);
   const isClockedOut = Boolean(record?.clockOutAt);
   const onBreak = Boolean(today?.activeBreak);
@@ -87,6 +89,8 @@ export function useAttendancePunch(onPunchSuccess?: () => void) {
     todayQuery,
     today,
     record,
+    approvedLeave,
+    onFullDayLeave,
     isClockedIn,
     isClockedOut,
     onBreak,

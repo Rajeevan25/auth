@@ -60,6 +60,8 @@ export const AttendanceTab: React.FC = () => {
     todayQuery,
     today,
     record,
+    approvedLeave,
+    onFullDayLeave,
     isClockedIn,
     isClockedOut,
     onBreak,
@@ -170,7 +172,13 @@ export const AttendanceTab: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {!record?.clockInAt && (
+            {!record?.clockInAt && onFullDayLeave && approvedLeave && (
+              <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-indigo-50 dark:bg-indigo-900/30 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-sm font-medium">
+                On Approved Leave ({approvedLeave.leaveTypeName})
+              </span>
+            )}
+
+            {!record?.clockInAt && !onFullDayLeave && (
               <button
                 type="button"
                 disabled={busy}

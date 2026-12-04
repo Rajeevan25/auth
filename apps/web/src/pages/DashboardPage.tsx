@@ -31,6 +31,8 @@ export const DashboardPage: React.FC = () => {
     todayQuery,
     today,
     record,
+    approvedLeave,
+    onFullDayLeave,
     isClockedIn,
     isClockedOut,
     onBreak,
@@ -89,7 +91,13 @@ export const DashboardPage: React.FC = () => {
           ) : (
             today?.eligible && (
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                {!record?.clockInAt && (
+                {!record?.clockInAt && onFullDayLeave && approvedLeave && (
+                  <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 border border-white/25 text-white text-xs font-semibold backdrop-blur-md">
+                    <span>On Approved Leave ({approvedLeave.leaveTypeName})</span>
+                  </div>
+                )}
+
+                {!record?.clockInAt && !onFullDayLeave && (
                   <button
                     type="button"
                     disabled={busy}

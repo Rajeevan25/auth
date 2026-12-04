@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { BreakType, OvertimeStatus, ShiftConfig, UserRole } from '@prisma/client';
+import {
+  BreakType,
+  LeaveDurationType,
+  LeaveRequestStatus,
+  OvertimeStatus,
+  ShiftConfig,
+  UserRole,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { TimesheetCalculatorService } from '../timesheet/timesheet-calculator.service';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors';
@@ -76,10 +83,13 @@ export class AttendanceService {
     const workDateStr = this.getTodayDateStr();
     const workDate = this.calculator.parseUtcDate(workDateStr);
 
-    const record = await this.prisma.attendanceRecord.findUnique({
-      where: { userId_workDate: { userId, workDate } },
-      include: { breaks: { orderBy: { startAt: 'asc' } } },
-    });
+    const [record, approvedLeave] = await Promise.all([
+      this.prisma.attendanceRecord.findUnique({
+        where: { userId_workDate: { userId, workDate } },
+        include: { breaks: { orderBy: { startAt: 'asc' } } },
+      }),
+      this.findApprovedLeaveForDate(userId, workDate),
+    ]);
 
     const activeBreak = record?.breaks.find((b) => !b.endAt) ?? null;
 
@@ -114,11 +124,38 @@ export class AttendanceService {
         trackOvertime: shift.trackOvertime,
       },
       record,
+      approvedLeave,
       activeBreak,
       liveMetrics: {
         workingMinutes: liveWorkingMinutes,
         breakMinutes: liveBreakMinutes,
       },
+    };
+  }
+
+  private async findApprovedLeaveForDate(userId: string, workDate: Date) {
+    const leaves = await this.prisma.leaveRequest.findMany({
+      where: {
+        employeeId: userId,
+        status: LeaveRequestStatus.APPROVED,
+        startDate: { lte: workDate },
+        endDate: { gte: workDate },
+      },
+      select: {
+        id: true,
+        durationType: true,
+        leaveType: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (leaves.length === 0) return null;
+    const leave =
+      leaves.find((l) => l.durationType === LeaveDurationType.FULL_DAY) ?? leaves[0];
+    return {
+      id: leave.id,
+      durationType: leave.durationType,
+      leaveTypeName: leave.leaveType.name,
     };
   }
 
@@ -130,9 +167,18 @@ export class AttendanceService {
 
     const workDateStr = this.getTodayDateStr();
     const workDate = this.calculator.parseUtcDate(workDateStr);
-    const existing = await this.prisma.attendanceRecord.findUnique({
-      where: { userId_workDate: { userId, workDate } },
-    });
+    const [existing, approvedLeave] = await Promise.all([
+      this.prisma.attendanceRecord.findUnique({
+        where: { userId_workDate: { userId, workDate } },
+      }),
+      this.findApprovedLeaveForDate(userId, workDate),
+    ]);
+
+    if (approvedLeave?.durationType === LeaveDurationType.FULL_DAY) {
+      throw new BadRequestError(
+        `You are on approved full-day leave today (${approvedLeave.leaveTypeName}). Cancel the leave request first if you need to clock in.`,
+      );
+    }
 
     if (existing?.clockInAt) {
       throw new BadRequestError('You have already clocked in today');
@@ -209,10 +255,13 @@ export class AttendanceService {
     }
 
     const workDate = this.calculator.parseUtcDate(this.getTodayDateStr());
-    const record = await this.prisma.attendanceRecord.findUnique({
-      where: { userId_workDate: { userId, workDate } },
-      include: { breaks: { orderBy: { startAt: 'asc' } } },
-    });
+    const [record, approvedLeave] = await Promise.all([
+      this.prisma.attendanceRecord.findUnique({
+        where: { userId_workDate: { userId, workDate } },
+        include: { breaks: { orderBy: { startAt: 'asc' } } },
+      }),
+      this.findApprovedLeaveForDate(userId, workDate),
+    ]);
 
     if (!record?.clockInAt) {
       throw new BadRequestError('No active clock-in found for today');
@@ -259,10 +308,13 @@ export class AttendanceService {
 
     const workDateStr = this.getTodayDateStr();
     const workDate = this.calculator.parseUtcDate(workDateStr);
-    const record = await this.prisma.attendanceRecord.findUnique({
-      where: { userId_workDate: { userId, workDate } },
-      include: { breaks: { orderBy: { startAt: 'asc' } } },
-    });
+    const [record, approvedLeave] = await Promise.all([
+      this.prisma.attendanceRecord.findUnique({
+        where: { userId_workDate: { userId, workDate } },
+        include: { breaks: { orderBy: { startAt: 'asc' } } },
+      }),
+      this.findApprovedLeaveForDate(userId, workDate),
+    ]);
 
     if (!record?.clockInAt) {
       throw new BadRequestError('You must clock in before clocking out');
