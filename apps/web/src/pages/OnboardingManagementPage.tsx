@@ -51,8 +51,8 @@ export const OnboardingManagementPage: React.FC = () => {
   const createMutation = useMutation({
     mutationFn: () =>
       createOnboardingCase({
-        candidateName: candName,
-        candidateEmail: candEmail,
+        candidateName: candName.trim(),
+        candidateEmail: candEmail.trim(),
         joiningDate,
       }),
     onSuccess: () => {
@@ -344,13 +344,50 @@ export const OnboardingManagementPage: React.FC = () => {
 
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3 text-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              createMutation.mutate();
+            }}
+            className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-3 text-xs"
+          >
             <div className="flex justify-between items-center">
               <h3 className="text-sm font-bold">New Onboarding Case</h3>
-              <button type="button" onClick={() => setShowCreate(false)}>Close</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreate(false);
+                  createMutation.reset();
+                }}
+              >
+                Close
+              </button>
             </div>
+            {createMutation.isError && (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/40 px-3 py-2 text-rose-700 dark:text-rose-300">
+                {(() => {
+                  const data = (
+                    createMutation.error as {
+                      response?: {
+                        data?: {
+                          message?: string;
+                          details?: Array<{ field?: string; message?: string }>;
+                        };
+                      };
+                    }
+                  )?.response?.data;
+                  const detailText = data?.details
+                    ?.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
+                    .filter(Boolean)
+                    .join(', ');
+                  return detailText || data?.message || 'Failed to create onboarding case';
+                })()}
+              </div>
+            )}
             <input
               type="text"
+              required
+              minLength={2}
               placeholder="Candidate full name"
               value={candName}
               onChange={(e) => setCandName(e.target.value)}
@@ -358,6 +395,7 @@ export const OnboardingManagementPage: React.FC = () => {
             />
             <input
               type="email"
+              required
               placeholder="Personal email"
               value={candEmail}
               onChange={(e) => setCandEmail(e.target.value)}
@@ -365,19 +403,24 @@ export const OnboardingManagementPage: React.FC = () => {
             />
             <input
               type="date"
+              required
               value={joiningDate}
               onChange={(e) => setJoiningDate(e.target.value)}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
             />
             <button
-              type="button"
-              disabled={!candName.trim() || !candEmail.trim() || createMutation.isPending}
-              onClick={() => createMutation.mutate()}
+              type="submit"
+              disabled={
+                candName.trim().length < 2 ||
+                !candEmail.trim() ||
+                joiningDate.length < 8 ||
+                createMutation.isPending
+              }
               className="w-full py-2 rounded-lg bg-brand-600 text-white font-semibold disabled:opacity-50"
             >
-              Create Onboarding Case
+              {createMutation.isPending ? 'Creating...' : 'Create Onboarding Case'}
             </button>
-          </div>
+          </form>
         </div>
       )}
     </AppPageShell>

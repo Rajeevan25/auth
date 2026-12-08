@@ -45,8 +45,8 @@ const createTemplateSchema = z.object({
 });
 
 const createCaseSchema = z.object({
-  candidateName: z.string().min(2).max(160),
-  candidateEmail: z.string().email(),
+  candidateName: z.string().trim().min(2).max(160),
+  candidateEmail: z.string().trim().email(),
   joiningDate: z.string().min(8),
   legalEntityId: z.string().uuid().optional(),
   templateId: z.string().uuid().optional(),
