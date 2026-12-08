@@ -58,6 +58,7 @@ export class AdminConsoleController {
   }
 
   @Get('branches')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
   async listBranches() {
     const branches = await this.service.listBranches();
     return { success: true, branches };

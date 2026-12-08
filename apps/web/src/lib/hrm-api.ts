@@ -92,6 +92,8 @@ export const createUser = (data: {
   departmentId?: string | null;
   designationId?: string | null;
   managerId?: string | null;
+  branchId?: string | null;
+  shiftConfigId?: string | null;
   profile?: Partial<UserProfile>;
 }) =>
   apiClient.post<{
@@ -189,3 +191,14 @@ export const getRoles = () =>
 
 export const getAssignableRoles = () =>
   apiClient.get<{ success: boolean; roles: RoleMeta[] }>('/roles/assignable');
+
+export const LEADERSHIP_ROLES: ReadonlySet<UserRole> = new Set<UserRole>([
+  'SUPER_ADMIN',
+  'ADMIN',
+  'HR_MANAGER',
+  'FINANCE_MANAGER',
+  'MANAGER',
+]);
+
+export const isLeadershipRole = (role?: UserRole | null): boolean =>
+  Boolean(role && LEADERSHIP_ROLES.has(role));

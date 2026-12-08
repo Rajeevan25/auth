@@ -1,15 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import { User, UserRole, Designation, Department } from '@prisma/client';
+import {
+  BranchLocation,
+  Department,
+  Designation,
+  ShiftConfig,
+  User,
+  UserProfile,
+  UserRole,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export type UserWithOrg = User & {
   designation: Pick<Designation, 'id' | 'code' | 'name' | 'leaveQuota'> | null;
   department: Pick<Department, 'id' | 'code' | 'name'> | null;
+  branch: Pick<BranchLocation, 'id' | 'code' | 'name' | 'city'> | null;
+  shiftConfig: Pick<ShiftConfig, 'id' | 'name' | 'startTime' | 'endTime'> | null;
+  profile: Pick<UserProfile, 'workLocation'> | null;
 };
 
 const ORG_INCLUDE = {
   designation: { select: { id: true, code: true, name: true, leaveQuota: true } },
   department: { select: { id: true, code: true, name: true } },
+  branch: { select: { id: true, code: true, name: true, city: true } },
+  shiftConfig: { select: { id: true, name: true, startTime: true, endTime: true } },
+  profile: { select: { workLocation: true } },
 } as const;
 
 @Injectable()

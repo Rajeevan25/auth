@@ -115,6 +115,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/hr/dashboard': ROUTE_ROLES.hr,
   '/hr/employees': ROUTE_ROLES.hr,
   '/hr/lifecycle/onboarding': ROUTE_ROLES.hr,
+  '/hr/lifecycle/onboarding/:id': ROUTE_ROLES.hr,
   '/hr/lifecycle/probation': ROUTE_ROLES.hr,
   '/hr/lifecycle/offboarding': ROUTE_ROLES.hr,
   '/hr/lifecycle/changes': ROUTE_ROLES.hr,

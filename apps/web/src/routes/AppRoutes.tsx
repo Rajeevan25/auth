@@ -62,6 +62,7 @@ import { MyResignationPage } from '../pages/MyResignationPage';
 import { EmployeeDocumentsPage } from '../pages/EmployeeDocumentsPage';
 import { MyDocumentsPage } from '../pages/MyDocumentsPage';
 import { OnboardingManagementPage } from '../pages/OnboardingManagementPage';
+import { OnboardingCaseDetailPage } from '../pages/OnboardingCaseDetailPage';
 import { PreboardingPortalPage } from '../pages/PreboardingPortalPage';
 import { MyOnboardingPage } from '../pages/MyOnboardingPage';
 import { AssetManagementPage } from '../pages/AssetManagementPage';
@@ -186,6 +187,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/hr/dashboard" element={<HrOverviewPage />} />
         <Route path="/hr/employees" element={<Navigate to="/users" replace />} />
         <Route path="/hr/lifecycle/onboarding" element={<OnboardingManagementPage />} />
+        <Route path="/hr/lifecycle/onboarding/:id" element={<OnboardingCaseDetailPage />} />
         <Route path="/hr/lifecycle/probation" element={<ProbationManagementPage />} />
         <Route path="/hr/lifecycle/offboarding" element={<OffboardingPage />} />
         <Route path="/hr/lifecycle/changes" element={<PromotionsTransfersPage />} />

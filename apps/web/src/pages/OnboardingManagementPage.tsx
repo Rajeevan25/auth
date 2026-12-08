@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Link2, CheckCircle2, UserPlus } from 'lucide-react';
+import { Plus, Link2, CheckCircle2, UserPlus, Eye } from 'lucide-react';
 import { AppPageShell } from '../components/layout/AppPageShell';
 import { TabbedPage } from '../components/common/TabbedPage';
 import {
@@ -16,7 +17,26 @@ import {
 } from '../lib/onboarding-api';
 import { apiClient as api } from '../lib/api';
 
+const extractApiError = (error: unknown, fallback: string): string => {
+  const data = (
+    error as {
+      response?: {
+        data?: {
+          message?: string;
+          details?: Array<{ field?: string; message?: string }>;
+        };
+      };
+    }
+  )?.response?.data;
+  const detailText = data?.details
+    ?.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
+    .filter(Boolean)
+    .join(', ');
+  return detailText || data?.message || fallback;
+};
+
 export const OnboardingManagementPage: React.FC = () => {
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [candName, setCandName] = useState('');
@@ -203,13 +223,25 @@ export const OnboardingManagementPage: React.FC = () => {
                       <th className="px-4 py-3">Joiner</th>
                       <th className="px-4 py-3">Joining Date</th>
                       <th className="px-4 py-3">Tasks</th>
+                      <th className="px-4 py-3">Pre-boarding</th>
                       <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Pre-boarding</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {cases.map((c) => {
                       const done = c.tasks.filter((t) => t.status === 'COMPLETED').length;
+                      const linkedUser = c.employeeId
+                        ? usersList.find((u) => u.id === c.employeeId)
+                        : undefined;
+                      const p = c.preboardingProfile;
+                      const hasProfileSubmitted = Boolean(
+                        p?.phone ||
+                          p?.address ||
+                          p?.emergencyContactName ||
+                          p?.bankName ||
+                          p?.accountNumberMasked,
+                      );
                       return (
                         <tr key={c.id}>
                           <td className="px-4 py-3 font-mono font-semibold">{c.caseNumber}</td>
@@ -219,15 +251,52 @@ export const OnboardingManagementPage: React.FC = () => {
                           </td>
                           <td className="px-4 py-3">{c.joiningDate.slice(0, 10)}</td>
                           <td className="px-4 py-3">{done}/{c.tasks.length}</td>
-                          <td className="px-4 py-3">{c.status}</td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => linkMutation.mutate(c.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-600 text-white text-[11px] font-semibold"
+                          <td className="px-4 py-3">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold ${
+                                hasProfileSubmitted
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                              }`}
                             >
-                              <Link2 className="w-3 h-3" /> Send Portal Link
-                            </button>
+                              {hasProfileSubmitted ? 'Submitted' : 'Pending'}
+                            </span>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              {c.policyAcks.length} {c.policyAcks.length === 1 ? 'policy' : 'policies'} acked
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div>{c.status}</div>
+                            {c.employeeId && (
+                              <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                                Linked{linkedUser ? `: ${linkedUser.name}` : ''}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/hr/lifecycle/onboarding/${c.id}`)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-800"
+                              >
+                                <Eye className="w-3 h-3" /> View
+                              </button>
+                              {!c.employeeId && (
+                                <button
+                                  type="button"
+                                  onClick={() => linkMutation.mutate(c.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-brand-600 text-white text-[11px] font-semibold"
+                                >
+                                  <Link2 className="w-3 h-3" /> Send Portal Link
+                                </button>
+                              )}
+                              {c.employeeId && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                                  <CheckCircle2 className="w-3 h-3" /> Activated
+                                </span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -365,23 +434,7 @@ export const OnboardingManagementPage: React.FC = () => {
             </div>
             {createMutation.isError && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/40 px-3 py-2 text-rose-700 dark:text-rose-300">
-                {(() => {
-                  const data = (
-                    createMutation.error as {
-                      response?: {
-                        data?: {
-                          message?: string;
-                          details?: Array<{ field?: string; message?: string }>;
-                        };
-                      };
-                    }
-                  )?.response?.data;
-                  const detailText = data?.details
-                    ?.map((d) => (d.field ? `${d.field}: ${d.message}` : d.message))
-                    .filter(Boolean)
-                    .join(', ');
-                  return detailText || data?.message || 'Failed to create onboarding case';
-                })()}
+                {extractApiError(createMutation.error, 'Failed to create onboarding case')}
               </div>
             )}
             <input

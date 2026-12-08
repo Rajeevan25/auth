@@ -13,6 +13,27 @@ export interface OnboardingTaskItem {
   requiresReviewer: boolean;
 }
 
+export interface PreboardingProfileSummary {
+  id: string;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  country: string | null;
+  postalCode: string | null;
+  dateOfBirth: string | null;
+  gender: string | null;
+  maritalStatus: string | null;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  emergencyContactRelation: string | null;
+  bankName: string | null;
+  bankBranch: string | null;
+  accountHolderName: string | null;
+  accountNumberMasked: string | null;
+  updatedAt: string;
+}
+
 export interface OnboardingCaseItem {
   id: string;
   caseNumber: string;
@@ -24,6 +45,7 @@ export interface OnboardingCaseItem {
   employeeId: string | null;
   tasks: OnboardingTaskItem[];
   policyAcks: Array<{ id: string; policyTitle: string; acknowledgedAt: string }>;
+  preboardingProfile?: PreboardingProfileSummary | null;
 }
 
 export interface OnboardingTemplateItem {
@@ -48,6 +70,9 @@ export const listOnboardingTemplates = () =>
 export const listOnboardingCases = () =>
   api.get<{ success: boolean; data: OnboardingCaseItem[] }>('/onboarding/cases');
 
+export const getOnboardingCase = (caseId: string) =>
+  api.get<{ success: boolean; data: OnboardingCaseItem }>(`/onboarding/cases/${caseId}`);
+
 export const createOnboardingCase = (body: {
   candidateName: string;
   candidateEmail: string;
@@ -61,6 +86,9 @@ export const issuePreboardingLink = (caseId: string) =>
 
 export const assignOnboardingBuddy = (caseId: string, buddyId: string) =>
   api.post(`/onboarding/cases/${caseId}/buddy`, { buddyId });
+
+export const linkOnboardingEmployee = (caseId: string, userId: string) =>
+  api.post(`/onboarding/cases/${caseId}/link-employee`, { userId });
 
 export const completeOnboardingTask = (taskId: string, comments?: string) =>
   api.post(`/onboarding/tasks/${taskId}/complete`, { comments });

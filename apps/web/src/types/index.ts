@@ -977,6 +977,8 @@ export interface User {
   role: UserRole;
   designation?: { id: string; code: string; name: string; leaveQuota: number } | null;
   department?: { id: string; code: string; name: string } | null;
+  workLocation?: string | null;
+  shift?: { name: string; startTime: string; endTime: string } | null;
   manager?: { id: string; name: string; email: string; role?: UserRole } | null;
   directReports?: UserDirectReport[];
   isActive: boolean;

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Patch, Post, Query, Req } from '@nestjs/common';
+import { Gender } from '@prisma/client';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -8,8 +9,12 @@ const profileSchema = z.object({
   phone: z.string().max(40).optional(),
   address: z.string().max(300).optional(),
   city: z.string().max(100).optional(),
+  state: z.string().max(100).optional(),
   country: z.string().max(100).optional(),
+  postalCode: z.string().max(20).optional(),
   dateOfBirth: z.string().optional(),
+  gender: z.nativeEnum(Gender).optional(),
+  maritalStatus: z.string().max(30).optional(),
   emergencyContactName: z.string().max(120).optional(),
   emergencyContactPhone: z.string().max(40).optional(),
   emergencyContactRelation: z.string().max(60).optional(),

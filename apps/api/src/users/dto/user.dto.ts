@@ -36,6 +36,8 @@ export const createUserSchema = z.object({
   departmentId: z.string().uuid('Invalid departmentId').optional().nullable(),
   designationId: z.string().uuid('Invalid designationId').optional().nullable(),
   managerId: z.string().uuid('Invalid managerId').optional().nullable(),
+  branchId: z.string().uuid('Invalid branchId').optional().nullable(),
+  shiftConfigId: z.string().uuid('Invalid shiftConfigId').optional().nullable(),
   profile: userProfileSchema.optional(),
 });
 

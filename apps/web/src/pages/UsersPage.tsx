@@ -29,7 +29,10 @@ import {
   getDepartments,
   getDesignations,
   getAssignableRoles,
+  isLeadershipRole,
 } from '../lib/hrm-api';
+import { listBranches } from '../lib/admin-console-api';
+import { getHrShiftsAndUsers } from '../lib/attendance-api';
 import type { User, UserRole } from '../types';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
@@ -70,6 +73,8 @@ const createUserSchema = z.object({
   departmentId: z.string().optional().nullable(),
   designationId: z.string().optional().nullable(),
   managerId: z.string().optional().nullable(),
+  branchId: z.string().optional().nullable(),
+  shiftConfigId: z.string().optional().nullable(),
   employeeCode: z.string().optional(),
 });
 
@@ -150,7 +155,18 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
 
   const { data: managers } = useQuery({
     queryKey: ['users-managers'],
-    queryFn: () => getUsers({ isActive: true, limit: 100 }).then((r) => r.data.users ?? []),
+    queryFn: () =>
+      getUsers({ isActive: true, limit: 100 }).then((r) =>
+        (r.data.users ?? []).filter((u) => isLeadershipRole(u.role)),
+      ),
+  });
+  const { data: branches } = useQuery({
+    queryKey: ['branches-all'],
+    queryFn: () => listBranches().then((r) => (r.data.branches ?? []).filter((b) => b.isActive)),
+  });
+  const { data: shifts } = useQuery({
+    queryKey: ['shifts-all'],
+    queryFn: () => getHrShiftsAndUsers().then((r) => r.data.shifts ?? []),
   });
 
   const {
@@ -173,6 +189,8 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
         departmentId: data.departmentId || null,
         designationId: data.designationId || null,
         managerId: data.managerId || null,
+        branchId: data.branchId || null,
+        shiftConfigId: data.shiftConfigId || null,
         profile: Object.keys(profile).length > 0 ? profile : undefined,
       });
     },
@@ -310,7 +328,11 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
           </select>
         </FormField>
         <FormField label="Employee Code">
-          <input className={inputClass} {...register('employeeCode')} placeholder="EMP-014" />
+          <input
+            className={inputClass}
+            {...register('employeeCode')}
+            placeholder="Auto-generated if blank (e.g. EMP-0001)"
+          />
         </FormField>
 
         <FormField label="Department">
@@ -329,6 +351,27 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
             {desigs?.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name} (L{d.level})
+              </option>
+            ))}
+          </select>
+        </FormField>
+
+        <FormField label="Work Location / Branch">
+          <select className={inputClass} {...register('branchId')}>
+            <option value="">— None —</option>
+            {branches?.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name} {b.city ? `(${b.city})` : ''}
+              </option>
+            ))}
+          </select>
+        </FormField>
+        <FormField label="Shift">
+          <select className={inputClass} {...register('shiftConfigId')}>
+            <option value="">— Default Shift —</option>
+            {shifts?.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.startTime}–{s.endTime})
               </option>
             ))}
           </select>
@@ -387,9 +430,11 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
   });
   const { data: managers } = useQuery({
     queryKey: ['users-managers'],
-    queryFn: () => getUsers({ isActive: true, limit: 100 }).then((r) => r.data.users ?? []),
+    queryFn: () =>
+      getUsers({ isActive: true, limit: 100 }).then((r) =>
+        (r.data.users ?? []).filter((u) => isLeadershipRole(u.role)),
+      ),
   });
-
   const {
     register,
     handleSubmit,

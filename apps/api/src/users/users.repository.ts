@@ -160,6 +160,8 @@ export class UsersRepository {
     departmentId?: string | null;
     designationId?: string | null;
     managerId?: string | null;
+    branchId?: string | null;
+    shiftConfigId?: string | null;
     profile?: Prisma.UserProfileCreateWithoutUserInput;
   }) {
     return this.prisma.user.create({
@@ -171,6 +173,8 @@ export class UsersRepository {
         departmentId: data.departmentId ?? null,
         designationId: data.designationId ?? null,
         managerId: data.managerId ?? null,
+        branchId: data.branchId ?? null,
+        shiftConfigId: data.shiftConfigId ?? null,
         mustChangePassword: true,
         profile: {
           create: data.profile ?? {},

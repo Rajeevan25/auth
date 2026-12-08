@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import {
   EmploymentType,
+  Gender,
   OnboardingCaseStatus,
   OnboardingTaskPhase,
   OnboardingTaskStatus,
@@ -330,6 +331,28 @@ export class OnboardingService implements OnModuleInit {
       include: {
         tasks: { orderBy: { dueDate: 'asc' } },
         policyAcks: true,
+        preboardingProfile: {
+          select: {
+            id: true,
+            phone: true,
+            address: true,
+            city: true,
+            state: true,
+            country: true,
+            postalCode: true,
+            dateOfBirth: true,
+            gender: true,
+            maritalStatus: true,
+            emergencyContactName: true,
+            emergencyContactPhone: true,
+            emergencyContactRelation: true,
+            bankName: true,
+            bankBranch: true,
+            accountHolderName: true,
+            accountNumberMasked: true,
+            updatedAt: true,
+          },
+        },
       },
       orderBy: [{ joiningDate: 'asc' }, { createdAt: 'desc' }],
     });
@@ -417,8 +440,12 @@ export class OnboardingService implements OnModuleInit {
             phone: profile.phone,
             address: profile.address,
             city: profile.city,
+            state: profile.state,
             country: profile.country,
+            postalCode: profile.postalCode,
             dateOfBirth: profile.dateOfBirth,
+            gender: profile.gender,
+            maritalStatus: profile.maritalStatus,
             emergencyContactName: profile.emergencyContactName,
             emergencyContactPhone: profile.emergencyContactPhone,
             emergencyContactRelation: profile.emergencyContactRelation,
@@ -439,8 +466,12 @@ export class OnboardingService implements OnModuleInit {
       phone?: string;
       address?: string;
       city?: string;
+      state?: string;
       country?: string;
+      postalCode?: string;
       dateOfBirth?: string;
+      gender?: Gender;
+      maritalStatus?: string;
       emergencyContactName?: string;
       emergencyContactPhone?: string;
       emergencyContactRelation?: string;
@@ -462,8 +493,12 @@ export class OnboardingService implements OnModuleInit {
         phone: dto.phone ?? null,
         address: dto.address ?? null,
         city: dto.city ?? null,
+        state: dto.state ?? null,
         country: dto.country ?? null,
+        postalCode: dto.postalCode ?? null,
         dateOfBirth: dto.dateOfBirth ? new Date(dto.dateOfBirth) : null,
+        gender: dto.gender ?? null,
+        maritalStatus: dto.maritalStatus ?? null,
         emergencyContactName: dto.emergencyContactName ?? null,
         emergencyContactPhone: dto.emergencyContactPhone ?? null,
         emergencyContactRelation: dto.emergencyContactRelation ?? null,
@@ -477,8 +512,12 @@ export class OnboardingService implements OnModuleInit {
         ...(dto.phone !== undefined ? { phone: dto.phone } : {}),
         ...(dto.address !== undefined ? { address: dto.address } : {}),
         ...(dto.city !== undefined ? { city: dto.city } : {}),
+        ...(dto.state !== undefined ? { state: dto.state } : {}),
         ...(dto.country !== undefined ? { country: dto.country } : {}),
+        ...(dto.postalCode !== undefined ? { postalCode: dto.postalCode } : {}),
         ...(dto.dateOfBirth ? { dateOfBirth: new Date(dto.dateOfBirth) } : {}),
+        ...(dto.gender !== undefined ? { gender: dto.gender } : {}),
+        ...(dto.maritalStatus !== undefined ? { maritalStatus: dto.maritalStatus } : {}),
         ...(dto.emergencyContactName !== undefined ? { emergencyContactName: dto.emergencyContactName } : {}),
         ...(dto.emergencyContactPhone !== undefined ? { emergencyContactPhone: dto.emergencyContactPhone } : {}),
         ...(dto.emergencyContactRelation !== undefined ? { emergencyContactRelation: dto.emergencyContactRelation } : {}),
@@ -557,8 +596,12 @@ export class OnboardingService implements OnModuleInit {
             ...(p.phone ? { phone: p.phone } : {}),
             ...(p.address ? { address: p.address } : {}),
             ...(p.city ? { city: p.city } : {}),
+            ...(p.state ? { state: p.state } : {}),
             ...(p.country ? { country: p.country } : {}),
+            ...(p.postalCode ? { postalCode: p.postalCode } : {}),
             ...(p.dateOfBirth ? { dateOfBirth: p.dateOfBirth } : {}),
+            ...(p.gender ? { gender: p.gender } : {}),
+            ...(p.maritalStatus ? { maritalStatus: p.maritalStatus } : {}),
             ...(p.emergencyContactName ? { emergencyContactName: p.emergencyContactName } : {}),
             ...(p.emergencyContactPhone ? { emergencyContactPhone: p.emergencyContactPhone } : {}),
             ...(p.emergencyContactRelation ? { emergencyContactRelation: p.emergencyContactRelation } : {}),

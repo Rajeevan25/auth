@@ -39,12 +39,21 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    const isPublicPath = (pathname: string) =>
+      pathname.startsWith('/login') ||
+      pathname.startsWith('/forgot-password') ||
+      pathname.startsWith('/reset-password') ||
+      pathname.startsWith('/careers') ||
+      pathname.startsWith('/candidate/portal') ||
+      pathname.startsWith('/preboarding');
+
     const url = originalRequest.url || '';
     const isAuthRoute =
       url.includes('/auth/login') ||
       url.includes('/auth/refresh') ||
       url.includes('/auth/forgot-password') ||
-      url.includes('/auth/reset-password');
+      url.includes('/auth/reset-password') ||
+      url.includes('/preboarding/');
 
     // If response is 401 and this is NOT an auth route and has not been retried yet
     if (error.response?.status === 401 && !isAuthRoute && !originalRequest._retry) {
@@ -66,8 +75,8 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError as AxiosError);
-        // Clear local storage and redirect to login if outside an auth page
-        if (!window.location.pathname.startsWith('/login')) {
+        // Clear local storage and redirect to login if outside an auth/public page
+        if (!isPublicPath(window.location.pathname)) {
           window.location.href = `/login?session_expired=true&from=${encodeURIComponent(
             window.location.pathname,
           )}`;

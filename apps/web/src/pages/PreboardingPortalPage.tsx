@@ -14,10 +14,19 @@ export const PreboardingPortalPage: React.FC = () => {
   const qc = useQueryClient();
 
   const [phone, setPhone] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [gender, setGender] = useState('');
+  const [maritalStatus, setMaritalStatus] = useState('');
   const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('');
+  const [country, setCountry] = useState('');
+  const [postalCode, setPostalCode] = useState('');
   const [emergencyContactName, setEmergencyContactName] = useState('');
+  const [emergencyContactRelation, setEmergencyContactRelation] = useState('');
   const [emergencyContactPhone, setEmergencyContactPhone] = useState('');
   const [bankName, setBankName] = useState('');
+  const [bankBranch, setBankBranch] = useState('');
   const [accountHolderName, setAccountHolderName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
 
@@ -32,10 +41,19 @@ export const PreboardingPortalPage: React.FC = () => {
     mutationFn: () =>
       savePreboardingProfile(token, {
         ...(phone ? { phone } : {}),
+        ...(dateOfBirth ? { dateOfBirth } : {}),
+        ...(gender ? { gender } : {}),
+        ...(maritalStatus ? { maritalStatus } : {}),
         ...(address ? { address } : {}),
+        ...(city ? { city } : {}),
+        ...(state ? { state } : {}),
+        ...(country ? { country } : {}),
+        ...(postalCode ? { postalCode } : {}),
         ...(emergencyContactName ? { emergencyContactName } : {}),
+        ...(emergencyContactRelation ? { emergencyContactRelation } : {}),
         ...(emergencyContactPhone ? { emergencyContactPhone } : {}),
         ...(bankName ? { bankName } : {}),
+        ...(bankBranch ? { bankBranch } : {}),
         ...(accountHolderName ? { accountHolderName } : {}),
         ...(accountNumber ? { accountNumber } : {}),
       }),
@@ -98,11 +116,82 @@ export const PreboardingPortalPage: React.FC = () => {
                   onChange={(e) => setPhone(e.target.value)}
                   className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">
+                    Date of Birth{portal.profile?.dateOfBirth ? ` (Saved: ${String(portal.profile.dateOfBirth).slice(0, 10)})` : ''}
+                  </label>
+                  <input
+                    type="date"
+                    value={dateOfBirth}
+                    onChange={(e) => setDateOfBirth(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">
+                    Gender{portal.profile?.gender ? ` (Saved: ${portal.profile.gender})` : ''}
+                  </label>
+                  <select
+                    value={gender}
+                    onChange={(e) => setGender(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="">Select gender (optional)</option>
+                    <option value="MALE">Male</option>
+                    <option value="FEMALE">Female</option>
+                    <option value="OTHER">Other</option>
+                    <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-500 mb-1">
+                    Marital Status{portal.profile?.maritalStatus ? ` (Saved: ${portal.profile.maritalStatus})` : ''}
+                  </label>
+                  <select
+                    value={maritalStatus}
+                    onChange={(e) => setMaritalStatus(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  >
+                    <option value="">Select marital status (optional)</option>
+                    <option value="Single">Single</option>
+                    <option value="Married">Married</option>
+                    <option value="Divorced">Divorced</option>
+                    <option value="Widowed">Widowed</option>
+                  </select>
+                </div>
                 <input
                   type="text"
-                  placeholder={portal.profile?.address || 'Home address'}
+                  placeholder={portal.profile?.address || 'Street address'}
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
+                  className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="text"
+                  placeholder={portal.profile?.city || 'City'}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="text"
+                  placeholder={portal.profile?.state || 'State / Province'}
+                  value={state}
+                  onChange={(e) => setState(e.target.value)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="text"
+                  placeholder={portal.profile?.postalCode || 'Postal Code'}
+                  value={postalCode}
+                  onChange={(e) => setPostalCode(e.target.value)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="text"
+                  placeholder={portal.profile?.country || 'Country'}
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
                   className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
                 <input
@@ -114,16 +203,30 @@ export const PreboardingPortalPage: React.FC = () => {
                 />
                 <input
                   type="text"
+                  placeholder={portal.profile?.emergencyContactRelation || 'Emergency contact relation (e.g. Spouse, Parent)'}
+                  value={emergencyContactRelation}
+                  onChange={(e) => setEmergencyContactRelation(e.target.value)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="text"
                   placeholder={portal.profile?.emergencyContactPhone || 'Emergency contact phone'}
                   value={emergencyContactPhone}
                   onChange={(e) => setEmergencyContactPhone(e.target.value)}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
                 <input
                   type="text"
                   placeholder={portal.profile?.bankName || 'Bank name'}
                   value={bankName}
                   onChange={(e) => setBankName(e.target.value)}
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                />
+                <input
+                  type="text"
+                  placeholder={portal.profile?.bankBranch || 'Bank branch'}
+                  value={bankBranch}
+                  onChange={(e) => setBankBranch(e.target.value)}
                   className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
                 <input
@@ -142,7 +245,7 @@ export const PreboardingPortalPage: React.FC = () => {
                   }
                   value={accountNumber}
                   onChange={(e) => setAccountNumber(e.target.value)}
-                  className="sm:col-span-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
+                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2"
                 />
               </div>
               <button

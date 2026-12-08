@@ -98,6 +98,14 @@ export class AuthService {
         role: user.role,
         designation: user.designation?.code ?? null,
         department: user.department?.name ?? null,
+        workLocation: user.branch?.name ?? user.profile?.workLocation ?? null,
+        shift: user.shiftConfig
+          ? {
+              name: user.shiftConfig.name,
+              startTime: user.shiftConfig.startTime,
+              endTime: user.shiftConfig.endTime,
+            }
+          : null,
         mustChangePassword: user.mustChangePassword,
         createdAt: user.createdAt,
       },
@@ -135,6 +143,14 @@ export class AuthService {
       role: user.role,
       designation: user.designation?.code ?? null,
       department: user.department?.name ?? null,
+      workLocation: user.branch?.name ?? user.profile?.workLocation ?? null,
+      shift: user.shiftConfig
+        ? {
+            name: user.shiftConfig.name,
+            startTime: user.shiftConfig.startTime,
+            endTime: user.shiftConfig.endTime,
+          }
+        : null,
       mustChangePassword: user.mustChangePassword,
       createdAt: user.createdAt,
     };

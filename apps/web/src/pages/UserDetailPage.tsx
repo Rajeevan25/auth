@@ -24,6 +24,7 @@ import {
   getUserActivitySummary,
   getUserById,
   getUsers,
+  isLeadershipRole,
   updateUserOrg,
   updateUserStatus,
 } from '../lib/hrm-api';
@@ -171,7 +172,10 @@ export const UserDetailPage: React.FC = () => {
 
   const managersQuery = useQuery({
     queryKey: ['users', 'manager-options'],
-    queryFn: () => getUsers({ isActive: true, limit: 100 }).then((r) => r.data.users ?? []),
+    queryFn: () =>
+      getUsers({ isActive: true, limit: 100 }).then((r) =>
+        (r.data.users ?? []).filter((u) => isLeadershipRole(u.role)),
+      ),
     enabled: isAdmin && editingManager,
   });
 

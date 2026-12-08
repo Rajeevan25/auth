@@ -320,10 +320,20 @@ export class UsersService {
       throw new ConflictError('A user with this email already exists');
     }
 
-    if (dto.profile?.employeeCode) {
-      const existingCode = await this.usersRepository.findByEmployeeCode(dto.profile.employeeCode);
+    let resolvedEmployeeCode = dto.profile?.employeeCode?.trim() || undefined;
+    if (resolvedEmployeeCode) {
+      const existingCode = await this.usersRepository.findByEmployeeCode(resolvedEmployeeCode);
       if (existingCode) {
         throw new ConflictError('A user with this employee code already exists');
+      }
+    } else if (this.numbering) {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const candidate = await this.numbering.next('EMPLOYEE');
+        const collision = await this.usersRepository.findByEmployeeCode(candidate);
+        if (!collision) {
+          resolvedEmployeeCode = candidate;
+          break;
+        }
       }
     }
 
@@ -333,8 +343,33 @@ export class UsersService {
       managerId: dto.managerId,
     });
 
+    let resolvedWorkLocation = dto.profile?.workLocation?.trim() || undefined;
+    if (dto.branchId) {
+      const branch = await this.prisma.branchLocation.findUnique({
+        where: { id: dto.branchId },
+        select: { id: true, name: true, isActive: true },
+      });
+      if (!branch) throw new NotFoundError('Branch location not found');
+      if (!branch.isActive) throw new BadRequestError('Cannot assign an inactive branch location');
+      if (!resolvedWorkLocation) resolvedWorkLocation = branch.name;
+    }
+
+    if (dto.shiftConfigId) {
+      const shift = await this.prisma.shiftConfig.findUnique({
+        where: { id: dto.shiftConfigId },
+        select: { id: true },
+      });
+      if (!shift) throw new NotFoundError('Shift configuration not found');
+    }
+
     const rawTempPassword = dto.password || this.generateTempPassword();
     const passwordHash = await hashPassword(rawTempPassword);
+
+    const mergedProfile = {
+      ...(dto.profile ?? {}),
+      ...(resolvedEmployeeCode ? { employeeCode: resolvedEmployeeCode } : {}),
+      ...(resolvedWorkLocation ? { workLocation: resolvedWorkLocation } : {}),
+    };
 
     const created = await this.usersRepository.createWithProfile({
       email: dto.email,
@@ -344,7 +379,9 @@ export class UsersService {
       departmentId: dto.departmentId,
       designationId: dto.designationId,
       managerId: dto.managerId,
-      profile: dto.profile,
+      branchId: dto.branchId,
+      shiftConfigId: dto.shiftConfigId,
+      profile: Object.keys(mergedProfile).length > 0 ? mergedProfile : dto.profile,
     });
 
     const recipientEmail = dto.profile?.personalEmail || created.email;

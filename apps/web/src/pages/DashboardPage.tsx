@@ -243,7 +243,13 @@ export const DashboardPage: React.FC = () => {
             <dl className="space-y-3 text-xs">
               <div>
                 <dt className="text-slate-500 dark:text-slate-400">Shift Schedule</dt>
-                <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">9:00 AM – 5:00 PM</dd>
+                <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                  {(() => {
+                    const activeShift = today?.shift ?? user?.shift;
+                    if (!activeShift) return 'Not assigned';
+                    return `${activeShift.startTime} – ${activeShift.endTime} (${activeShift.name})`;
+                  })()}
+                </dd>
               </div>
               <div>
                 <dt className="text-slate-500 dark:text-slate-400">Department</dt>
@@ -290,7 +296,9 @@ export const DashboardPage: React.FC = () => {
               </div>
               <div>
                 <dt className="text-slate-500 dark:text-slate-400">Work Location</dt>
-                <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">Headquarters / Remote</dd>
+                <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                  {user?.workLocation || 'Not assigned'}
+                </dd>
               </div>
             </dl>
           </div>

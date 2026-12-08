@@ -8,6 +8,8 @@ export interface User {
   role: string;
   designation: string | null;
   department: string | null;
+  workLocation?: string | null;
+  shift?: { name: string; startTime: string; endTime: string } | null;
   mustChangePassword: boolean;
   createdAt: string;
 }
