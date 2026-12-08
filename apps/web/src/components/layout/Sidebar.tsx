@@ -18,10 +18,15 @@ import {
   Building2,
   Award,
   FolderKanban,
+  ChevronDown,
+  ChevronRight,
+  History,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import { usePermissions } from '../../hooks/usePermissions';
 import { getPendingApprovalCount } from '../../lib/leave-api';
+import { getApprovalInbox } from '../../lib/platform-api';
 
 const LEAVE_MANAGE_ROLES = [
   'SUPER_ADMIN',
@@ -37,6 +42,8 @@ interface SidebarItem {
   to: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: string[];
+  permission?: string;
+  children?: SidebarItem[];
 }
 
 interface SidebarSection {
@@ -62,6 +69,13 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
       { label: 'Timesheet', to: '/employee/timesheet', icon: Clock },
       { label: 'Payslips', to: '/employee/payslip', icon: FileText },
       { label: 'My Expenses', to: '/employee/expenses', icon: Receipt },
+      { label: 'My Approvals', to: '/me/approvals', icon: CheckSquare },
+      { label: 'My Documents', to: '/me/documents', icon: FileText },
+      { label: 'My Assets', to: '/me/assets', icon: Briefcase },
+      { label: 'My Loans', to: '/me/loans', icon: DollarSign },
+      { label: 'My Benefits', to: '/me/benefits', icon: Award },
+      { label: 'My Onboarding', to: '/me/onboarding', icon: CheckSquare },
+      { label: 'Resignation', to: '/me/resignation', icon: FileText },
     ],
   },
   {
@@ -122,10 +136,106 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
       },
       {
-        label: 'Attendance',
-        to: '/hr/attendance',
-        icon: Clock,
+        label: 'Employee Lifecycle',
+        to: '/hr/lifecycle',
+        icon: History,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+        children: [
+          {
+            label: 'Onboarding Management',
+            to: '/hr/lifecycle/onboarding',
+            icon: Users,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+          {
+            label: 'Offboarding & Exit',
+            to: '/hr/lifecycle/offboarding',
+            icon: FileText,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+          {
+            label: 'Probation Management',
+            to: '/hr/lifecycle/probation',
+            icon: Clock,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+          {
+            label: 'Promotions & Transfers',
+            to: '/hr/lifecycle/changes',
+            icon: TrendingUp,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+          {
+            label: 'Employment History',
+            to: '/hr/lifecycle/history',
+            icon: History,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+        ],
+      },
+      {
+        label: 'Employee Services',
+        to: '/hr/services',
+        icon: Briefcase,
+        roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+        children: [
+          {
+            label: 'Employee Documents',
+            to: '/hr/services/documents',
+            icon: FileText,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+          {
+            label: 'Asset Management',
+            to: '/hr/services/assets',
+            icon: Briefcase,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+          {
+            label: 'Loans & Salary Advances',
+            to: '/hr/services/loans',
+            icon: DollarSign,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE'],
+          },
+          {
+            label: 'Benefits Administration',
+            to: '/hr/services/benefits',
+            icon: Award,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+        ],
+      },
+      {
+        label: 'Workforce Management',
+        to: '/hr/workforce',
+        icon: Calendar,
+        roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+        children: [
+          {
+            label: 'Shift Rostering',
+            to: '/hr/workforce/rostering',
+            icon: Calendar,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+          },
+          {
+            label: 'Leave Management',
+            to: '/leave/manage',
+            icon: CheckSquare,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+          },
+          {
+            label: 'Attendance Management',
+            to: '/hr/attendance',
+            icon: Clock,
+            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+          },
+        ],
+      },
+      {
+        label: 'HR Reports & Analytics',
+        to: '/hr/reports',
+        icon: TrendingUp,
+        roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'FINANCE_MANAGER'],
       },
       {
         label: 'Payroll',
@@ -180,9 +290,13 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
+  const { hasPermission } = usePermissions();
   const location = useLocation();
   const desktopAsideRef = useRef<HTMLElement | null>(null);
   const userRole = user?.role ?? 'EMPLOYEE';
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
+    '/hr/lifecycle': true,
+  });
 
   useLayoutEffect(() => {
     const el = desktopAsideRef.current;
@@ -212,14 +326,30 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
   });
   const pendingLeaveCount = pendingCountData?.count ?? 0;
 
+  const { data: approvalInboxData } = useQuery({
+    queryKey: ['approval-inbox'],
+    queryFn: () => getApprovalInbox().then((r) => r.data.data),
+    enabled: Boolean(user?.id),
+    staleTime: 30_000,
+  });
+  const pendingWorkflowApprovals = approvalInboxData?.length ?? 0;
+
+  const isItemVisible = (item: SidebarItem) =>
+    (!item.roles || item.roles.includes(userRole)) && hasPermission(item.permission);
+
   const visibleSections = SIDEBAR_SECTIONS.filter(
     (section) => !section.roles || section.roles.includes(userRole),
   )
     .map((section) => ({
       ...section,
-      items: section.items.filter(
-        (item) => !item.roles || item.roles.includes(userRole),
-      ),
+      items: section.items
+        .filter(isItemVisible)
+        .map((item) =>
+          item.children
+            ? { ...item, children: item.children.filter(isItemVisible) }
+            : item,
+        )
+        .filter((item) => !item.children || item.children.length > 0),
     }))
     .filter((section) => section.items.length > 0);
 
@@ -233,6 +363,58 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
           <ul className="space-y-1">
             {section.items.map((item) => {
               const Icon = item.icon;
+              if (item.children && item.children.length > 0) {
+                const isGroupActive = location.pathname.startsWith(item.to);
+                const isExpanded = expandedGroups[item.to] ?? isGroupActive;
+                return (
+                  <li key={item.to}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedGroups((prev) => ({ ...prev, [item.to]: !isExpanded }))
+                      }
+                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                        isGroupActive
+                          ? 'text-brand-700 dark:text-brand-300 font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate flex-1 text-left">{item.label}</span>
+                      {isExpanded ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                    </button>
+                    {isExpanded && (
+                      <ul className="mt-1 ml-4 pl-3 border-l border-slate-200 dark:border-slate-800 space-y-1">
+                        {item.children.map((child) => {
+                          const ChildIcon = child.icon;
+                          return (
+                            <li key={child.to}>
+                              <NavLink
+                                to={child.to}
+                                onClick={onClose}
+                                className={({ isActive }) =>
+                                  `flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                                    isActive
+                                      ? 'bg-brand-50 dark:bg-brand-950/60 text-brand-700 dark:text-brand-300 font-semibold'
+                                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white'
+                                  }`
+                                }
+                              >
+                                <ChildIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate flex-1">{child.label}</span>
+                              </NavLink>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              }
               return (
                 <li key={item.to}>
                   <NavLink
@@ -251,6 +433,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
                     {item.to === '/leave/manage' && pendingLeaveCount > 0 && (
                       <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-500 text-white">
                         {pendingLeaveCount}
+                      </span>
+                    )}
+                    {item.to === '/me/approvals' && pendingWorkflowApprovals > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                        {pendingWorkflowApprovals}
                       </span>
                     )}
                   </NavLink>

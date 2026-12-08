@@ -21,6 +21,18 @@ const envSchema = z.object({
   MAIL_USERNAME: z.string().optional(),
   MAIL_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().optional(),
+  STORAGE_ROOT: z.string().optional(),
+  STORAGE_MASTER_KEY: z
+    .string()
+    .default('dev_32_byte_master_key_for_local_vault_0000='),
+  FILE_LINK_SECRET: z
+    .string()
+    .min(16)
+    .default('dev_file_link_hmac_secret_key_change_in_prod_12345'),
+  ENABLE_SCHEDULER: z
+    .string()
+    .default('true')
+    .transform((v) => v !== 'false'),
 });
 
 const parsed = envSchema.safeParse(process.env);

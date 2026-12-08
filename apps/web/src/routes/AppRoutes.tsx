@@ -52,6 +52,26 @@ import { AdminMonitoringPage } from '../pages/admin/AdminMonitoringPage';
 import { SuperAdminDashboardPage } from '../pages/super-admin/SuperAdminDashboardPage';
 import { SuperAdminSettingsPage } from '../pages/super-admin/SuperAdminSettingsPage';
 import { SuperAdminOpsPage } from '../pages/super-admin/SuperAdminOpsPage';
+import { MyApprovalsPage } from '../pages/MyApprovalsPage';
+import { SignDocumentPage } from '../pages/SignDocumentPage';
+import { EmploymentHistoryPage } from '../pages/EmploymentHistoryPage';
+import { ProbationManagementPage } from '../pages/ProbationManagementPage';
+import { PromotionsTransfersPage } from '../pages/PromotionsTransfersPage';
+import { OffboardingPage } from '../pages/OffboardingPage';
+import { MyResignationPage } from '../pages/MyResignationPage';
+import { EmployeeDocumentsPage } from '../pages/EmployeeDocumentsPage';
+import { MyDocumentsPage } from '../pages/MyDocumentsPage';
+import { OnboardingManagementPage } from '../pages/OnboardingManagementPage';
+import { PreboardingPortalPage } from '../pages/PreboardingPortalPage';
+import { MyOnboardingPage } from '../pages/MyOnboardingPage';
+import { AssetManagementPage } from '../pages/AssetManagementPage';
+import { MyAssetsPage } from '../pages/MyAssetsPage';
+import { LoansManagementPage } from '../pages/LoansManagementPage';
+import { MyLoansPage } from '../pages/MyLoansPage';
+import { ShiftRosteringPage } from '../pages/ShiftRosteringPage';
+import { BenefitsAdminPage } from '../pages/BenefitsAdminPage';
+import { MyBenefitsPage } from '../pages/MyBenefitsPage';
+import { LifecycleReportsPage } from '../pages/LifecycleReportsPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
 import { ROUTE_ROLES } from './routeAccess';
@@ -66,6 +86,7 @@ export const AppRoutes: React.FC = () => {
       <Route path="/careers" element={<CareersBoardPage />} />
       <Route path="/careers/:slug" element={<CareerDetailApplyPage />} />
       <Route path="/candidate/portal" element={<CandidatePortalPage />} />
+      <Route path="/preboarding" element={<PreboardingPortalPage />} />
 
       {/* Public Only Authentication Routes */}
       <Route element={<PublicOnlyRoute />}>
@@ -93,6 +114,14 @@ export const AppRoutes: React.FC = () => {
         <Route path="/employee/timesheet" element={<TimesheetPage />} />
         <Route path="/employee/payslip" element={<MyPayrollPage />} />
         <Route path="/employee/expenses" element={<MyExpensesPage />} />
+        <Route path="/me/approvals" element={<MyApprovalsPage />} />
+        <Route path="/me/documents" element={<MyDocumentsPage />} />
+        <Route path="/me/assets" element={<MyAssetsPage />} />
+        <Route path="/me/loans" element={<MyLoansPage />} />
+        <Route path="/me/benefits" element={<MyBenefitsPage />} />
+        <Route path="/me/onboarding" element={<MyOnboardingPage />} />
+        <Route path="/me/resignation" element={<MyResignationPage />} />
+        <Route path="/sign/:requestId" element={<SignDocumentPage />} />
         <Route path="/performance" element={<PerformancePage />} />
         <Route path="/recruitment" element={<RecruitmentPage />} />
       </Route>
@@ -156,9 +185,26 @@ export const AppRoutes: React.FC = () => {
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} />}>
         <Route path="/hr/dashboard" element={<HrOverviewPage />} />
         <Route path="/hr/employees" element={<Navigate to="/users" replace />} />
+        <Route path="/hr/lifecycle/onboarding" element={<OnboardingManagementPage />} />
+        <Route path="/hr/lifecycle/probation" element={<ProbationManagementPage />} />
+        <Route path="/hr/lifecycle/offboarding" element={<OffboardingPage />} />
+        <Route path="/hr/lifecycle/changes" element={<PromotionsTransfersPage />} />
+        <Route path="/hr/lifecycle/history" element={<EmploymentHistoryPage />} />
+        <Route path="/hr/services/documents" element={<EmployeeDocumentsPage />} />
+        <Route path="/hr/services/assets" element={<AssetManagementPage />} />
+        <Route path="/hr/services/benefits" element={<BenefitsAdminPage />} />
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
         <Route path="/hr/payroll" element={<HrPayrollPage />} />
         <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={[...ROUTE_ROLES.hr, 'MANAGER']} />}>
+        <Route path="/hr/workforce/rostering" element={<ShiftRosteringPage />} />
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={[...ROUTE_ROLES.hr, 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE']} />}>
+        <Route path="/hr/services/loans" element={<LoansManagementPage />} />
+        <Route path="/hr/reports" element={<LifecycleReportsPage />} />
       </Route>
 
       {/* ── Recruiter only ────────────────────────────────────────────────── */}

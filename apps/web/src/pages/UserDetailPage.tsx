@@ -25,6 +25,12 @@ import {
   updateUserStatus,
 } from '../lib/hrm-api';
 import {
+  EmploymentRecordItem,
+  getEmployeeRecords,
+  getEmployeeTimeline,
+  LifecycleEventItem,
+} from '../lib/lifecycle-api';
+import {
   formatLkr,
   getUserSalaryHistory,
   listHrPayslips,
@@ -59,7 +65,7 @@ const ROLE_BADGE: Record<string, string> = {
   EMPLOYEE: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
 };
 
-type TabKey = 'overview' | 'organization' | 'activity' | 'payroll';
+type TabKey = 'overview' | 'organization' | 'employment' | 'activity' | 'payroll';
 
 function formatDate(val?: string | null): string {
   if (!val) return '—';
@@ -110,6 +116,7 @@ export const UserDetailPage: React.FC = () => {
   const qc = useQueryClient();
   const { user: currentUser } = useAuth();
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [asOfDate, setAsOfDate] = useState('');
 
   const actorRole = currentUser?.role ?? '';
   const isAdmin = ADMIN_ROLES.includes(actorRole);
@@ -157,9 +164,25 @@ export const UserDetailPage: React.FC = () => {
     },
   });
 
+  const employmentTimelineQuery = useQuery<{
+    records: EmploymentRecordItem[];
+    events: LifecycleEventItem[];
+  }>({
+    queryKey: ['employee-timeline', id],
+    queryFn: () => getEmployeeTimeline(id).then((r) => r.data.data),
+    enabled: Boolean(id) && activeTab === 'employment',
+  });
+
+  const asOfRecordsQuery = useQuery<EmploymentRecordItem[]>({
+    queryKey: ['employee-records-asof', id, asOfDate],
+    queryFn: () => getEmployeeRecords(id, asOfDate).then((r) => r.data.data),
+    enabled: Boolean(id) && activeTab === 'employment' && Boolean(asOfDate),
+  });
+
   const tabs: Array<{ key: TabKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { key: 'overview', label: 'Overview', icon: UserIcon },
     { key: 'organization', label: 'Org & Team', icon: Users },
+    { key: 'employment', label: 'Employment History', icon: Briefcase },
     ...(canSeeActivity ? [{ key: 'activity' as const, label: 'Leave & Attendance', icon: Calendar }] : []),
     ...(canSeePayroll ? [{ key: 'payroll' as const, label: 'Payroll', icon: DollarSign }] : []),
   ];
@@ -643,6 +666,120 @@ export const UserDetailPage: React.FC = () => {
                       </div>
                     ) : (
                       <p className="text-xs text-slate-500">No payslips found.</p>
+                    )}
+                  </SectionCard>
+                </div>
+              )}
+
+              {activeTab === 'employment' && (
+                <div className="space-y-6">
+                  <SectionCard title="As-Of Employment Lookup" icon={Briefcase}>
+                    <div className="flex flex-wrap items-center gap-3 mb-4">
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                        Inspect effective record as of:
+                      </label>
+                      <input
+                        type="date"
+                        value={asOfDate}
+                        onChange={(e) => setAsOfDate(e.target.value)}
+                        className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-1.5 text-xs"
+                      />
+                      {asOfDate && (
+                        <button
+                          type="button"
+                          onClick={() => setAsOfDate('')}
+                          className="text-xs text-slate-500 hover:underline"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {asOfDate && asOfRecordsQuery.data && (
+                      <div className="space-y-2">
+                        {asOfRecordsQuery.data.length === 0 ? (
+                          <p className="text-xs text-slate-500">
+                            No employment record active on {asOfDate}.
+                          </p>
+                        ) : (
+                          asOfRecordsQuery.data.map((r) => (
+                            <div
+                              key={r.id}
+                              className="rounded-lg bg-slate-50 dark:bg-slate-800/50 p-3 text-xs flex flex-wrap justify-between gap-2"
+                            >
+                              <span>
+                                <strong>{r.assignmentType}</strong> · {r.legalEntity?.legalName ?? r.legalEntityId} ·{' '}
+                                {r.employmentStatus} ({r.employmentType})
+                              </span>
+                              <span className="text-slate-500">
+                                {r.validFrom.slice(0, 10)} → {r.validTo ? r.validTo.slice(0, 10) : 'Present'}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard title="Effective-Dated Employment Records" icon={Briefcase}>
+                    {employmentTimelineQuery.isLoading ? (
+                      <p className="text-xs text-slate-500">Loading history...</p>
+                    ) : !employmentTimelineQuery.data?.records.length ? (
+                      <p className="text-xs text-slate-500">No employment records yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {employmentTimelineQuery.data.records.map((rec) => (
+                          <div
+                            key={rec.id}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-b border-slate-100 dark:border-slate-800 last:border-b-0 text-xs"
+                          >
+                            <div>
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                {rec.legalEntity?.legalName ?? 'Entity'} · {rec.assignmentType}
+                              </span>
+                              <div className="text-[11px] text-slate-500">
+                                Status: {rec.employmentStatus} · Type: {rec.employmentType}
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-mono text-slate-500">
+                              {rec.validFrom.slice(0, 10)} →{' '}
+                              {rec.validTo ? rec.validTo.slice(0, 10) : 'Present'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard title="Lifecycle Events" icon={Calendar}>
+                    {!employmentTimelineQuery.data?.events.length ? (
+                      <p className="text-xs text-slate-500">No lifecycle events recorded.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {employmentTimelineQuery.data.events.map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-100 dark:border-slate-800 last:border-b-0 text-xs"
+                          >
+                            <div>
+                              <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                                {ev.eventNumber}
+                              </span>{' '}
+                              · {ev.eventType.replace(/_/g, ' ')}
+                              {ev.reason && (
+                                <p className="text-[11px] text-slate-500">{ev.reason}</p>
+                              )}
+                            </div>
+                            <div className="text-right">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800">
+                                {ev.status}
+                              </span>
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                {ev.effectiveDate.slice(0, 10)}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
                     )}
                   </SectionCard>
                 </div>

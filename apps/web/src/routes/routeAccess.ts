@@ -60,6 +60,13 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/employee/leave': null,
   '/employee/timesheet': null,
   '/employee/payslip': null,
+  '/me/approvals': null,
+  '/me/documents': null,
+  '/me/assets': null,
+  '/me/loans': null,
+  '/me/benefits': null,
+  '/me/onboarding': null,
+  '/me/resignation': null,
   '/performance': null,
   '/recruitment': null,
 
@@ -107,6 +114,17 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
 
   '/hr/dashboard': ROUTE_ROLES.hr,
   '/hr/employees': ROUTE_ROLES.hr,
+  '/hr/lifecycle/onboarding': ROUTE_ROLES.hr,
+  '/hr/lifecycle/probation': ROUTE_ROLES.hr,
+  '/hr/lifecycle/offboarding': ROUTE_ROLES.hr,
+  '/hr/lifecycle/changes': ROUTE_ROLES.hr,
+  '/hr/lifecycle/history': ROUTE_ROLES.hr,
+  '/hr/services/documents': ROUTE_ROLES.hr,
+  '/hr/services/assets': ROUTE_ROLES.hr,
+  '/hr/services/loans': [...ROUTE_ROLES.hr, 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE'],
+  '/hr/services/benefits': ROUTE_ROLES.hr,
+  '/hr/workforce/rostering': [...ROUTE_ROLES.hr, 'MANAGER'],
+  '/hr/reports': [...ROUTE_ROLES.hr, 'FINANCE_MANAGER'],
   '/hr/attendance': ROUTE_ROLES.hr,
   '/hr/payroll': ROUTE_ROLES.hr,
   '/hr/leave': ROUTE_ROLES.hr,
@@ -142,7 +160,8 @@ export function canRoleAccessPath(role: string, pathname: string): boolean {
   if (!role) {
     return false;
   }
-  if (pathname.startsWith('/users/')) {
+  if (pathname.startsWith('/users/') || pathname.startsWith('/sign/')) {
+    if (pathname.startsWith('/sign/')) return true;
     return ROUTE_ROLES.usersDirectory.includes(role);
   }
   if (

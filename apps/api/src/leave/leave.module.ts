@@ -11,6 +11,8 @@ import { LeaveTeamController } from './leave-team.controller';
 import { LeaveTeamService } from './leave-team.service';
 import { LeaveWorkflowService } from './leave-workflow.service';
 import { LeaveService } from './leave.service';
+import { LeaveExtensionsController } from './leave-extensions.controller';
+import { LeaveExtensionsService } from './leave-extensions.service';
 
 @Module({
   imports: [AuthModule],
@@ -19,6 +21,7 @@ import { LeaveService } from './leave.service';
     LeaveApprovalController,
     LeaveTeamController,
     LeaveAdminController,
+    LeaveExtensionsController,
   ],
   providers: [
     LeaveCalculatorService,
@@ -28,7 +31,8 @@ import { LeaveService } from './leave.service';
     LeaveApprovalService,
     LeaveTeamService,
     LeaveAdminService,
+    LeaveExtensionsService,
   ],
-  exports: [LeaveService, LeaveBalanceService, LeaveCalculatorService],
+  exports: [LeaveService, LeaveBalanceService, LeaveCalculatorService, LeaveExtensionsService],
 })
 export class LeaveModule {}

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   PayrollAdjustmentStatus,
   PayrollAdjustmentType,
@@ -10,6 +10,7 @@ import {
   SalaryStructureStatus,
   TaxTableType,
 } from '@prisma/client';
+import { LoansService } from '../loans/loans.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../utils/errors';
 import { CreatePayrollRunDto } from './dto/payroll.dto';
@@ -24,6 +25,7 @@ export class PayrollRunService {
     private readonly configService: PayrollConfigService,
     private readonly integrationService: PayrollIntegrationService,
     private readonly calculatorService: PayrollCalculatorService,
+    @Optional() private readonly loans?: LoansService,
   ) {}
 
   async listRuns(filters?: { status?: PayrollRunStatus }) {
@@ -445,7 +447,7 @@ export class PayrollRunService {
   async finalizeRun(runId: string, actorId: string, comment?: string) {
     const run = await this.requireRunInStatus(runId, [PayrollRunStatus.PAID]);
 
-    return this.prisma.$transaction(async (tx) => {
+    const finalized = await this.prisma.$transaction(async (tx) => {
       await tx.payrollAdjustment.updateMany({
         where: {
           status: PayrollAdjustmentStatus.PENDING,
@@ -482,6 +484,24 @@ export class PayrollRunService {
 
       return updated;
     });
+
+    // Post loan recovery ledger entries only after payroll finalization
+    if (this.loans && this.prisma.payrollAdjustment?.findMany) {
+      const loanAdjustments = await this.prisma.payrollAdjustment.findMany({
+        where: {
+          payrollRunId: runId,
+          status: PayrollAdjustmentStatus.APPLIED,
+          sourceType: 'LOAN_SCHEDULE_LINE',
+        },
+      });
+      for (const adj of loanAdjustments) {
+        if (adj.sourceId) {
+          await this.loans.recordPayrollRecovery(adj.sourceId, Number(adj.amount), runId);
+        }
+      }
+    }
+
+    return finalized;
   }
 
   async cancelRun(runId: string, actorId: string, comment?: string) {

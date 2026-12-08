@@ -4,11 +4,16 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import {
   ApplicationStatus,
+  AssignmentType,
+  EmploymentStatus,
   HandoverStatus,
+  LifecycleEventStatus,
+  LifecycleEventType,
   OfferStatus,
   PreEmploymentCheckStatus,
   PreEmploymentCheckType,
@@ -19,6 +24,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { MailService } from '../mail/mail.service';
+import { NumberingService } from '../platform/numbering/numbering.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { hashPassword } from '../utils/password.utils';
 import { CandidatePortalService } from './candidate-portal.service';
@@ -71,6 +77,7 @@ export class RecruitmentPhase4Service {
     private readonly mailService: MailService,
     private readonly storageService: RecruitmentStorageService,
     private readonly portalService: CandidatePortalService,
+    @Optional() private readonly numbering?: NumberingService,
   ) {}
 
   private assertHrOps(actor: RecruitmentActor): void {
@@ -744,12 +751,21 @@ export class RecruitmentPhase4Service {
     );
 
     const result = await this.prisma.$transaction(async (tx) => {
+      const defaultEntity = await tx.legalEntity.findFirst({
+        where: { isDefault: true, isActive: true },
+        select: { id: true },
+      });
+      const employeeCode = this.numbering
+        ? await this.numbering.next('EMPLOYEE', tx)
+        : `EMP-${String((await tx.userProfile.count()) + 1).padStart(4, '0')}`;
+
       const user = await tx.user.create({
         data: {
           email: workEmail,
           passwordHash,
           name: handover.application.candidate.fullName,
           role: UserRole.EMPLOYEE,
+          legalEntityId: defaultEntity?.id ?? null,
           departmentId: handover.offer.departmentId,
           designationId: handover.offer.designationId,
           managerId: handover.offer.reportingManagerId,
@@ -758,18 +774,68 @@ export class RecruitmentPhase4Service {
         },
       });
 
-      const userCount = await tx.userProfile.count();
+      const initialStatus =
+        handover.offer.probationMonths > 0
+          ? EmploymentStatus.PROBATION
+          : EmploymentStatus.ACTIVE;
+
       await tx.userProfile.create({
         data: {
           userId: user.id,
-          employeeCode: `EMP-${String(userCount + 1).padStart(4, '0')}`,
+          employeeCode,
           phone: handover.application.candidate.phone,
           personalEmail: handover.application.candidate.email,
           joiningDate,
           employmentType: handover.offer.employmentType,
+          employmentStatus: initialStatus,
+          probationEndDate:
+            handover.offer.probationMonths > 0 ? probationEndDate : null,
           workLocation: handover.offer.workLocation,
         },
       });
+
+      if (defaultEntity) {
+        const hireEventNumber = this.numbering
+          ? await this.numbering.next('LIFECYCLE_EVENT', tx)
+          : `EVT-${Date.now()}`;
+        const hireEvent = await tx.lifecycleEvent.create({
+          data: {
+            eventNumber: hireEventNumber,
+            employeeId: user.id,
+            legalEntityId: defaultEntity.id,
+            eventType: LifecycleEventType.HIRE,
+            effectiveDate: joiningDate,
+            status: LifecycleEventStatus.APPLIED,
+            proposedJson: {
+              legalEntityId: defaultEntity.id,
+              departmentId: handover.offer.departmentId,
+              designationId: handover.offer.designationId,
+              managerId: handover.offer.reportingManagerId,
+              employmentType: handover.offer.employmentType,
+              employmentStatus: initialStatus,
+            },
+            reason: `Hired via Offer ${handover.offer.offerNumber}`,
+            appliedAt: new Date(),
+            appliedById: actor.userId,
+            source: 'RECRUITMENT_HANDOVER',
+            createdById: actor.userId,
+          },
+        });
+        await tx.employmentRecord.create({
+          data: {
+            employeeId: user.id,
+            legalEntityId: defaultEntity.id,
+            departmentId: handover.offer.departmentId,
+            designationId: handover.offer.designationId,
+            managerId: handover.offer.reportingManagerId,
+            employmentType: handover.offer.employmentType,
+            employmentStatus: initialStatus,
+            assignmentType: AssignmentType.PRIMARY,
+            validFrom: joiningDate,
+            sourceEventId: hireEvent.id,
+          },
+        });
+      }
 
       await tx.employeePayrollProfile.create({
         data: {
@@ -796,9 +862,27 @@ export class RecruitmentPhase4Service {
 
       const leaveTypes = await tx.leaveType.findMany({
         where: { isActive: true },
+        include: { policies: { where: { isActive: true } } },
       });
       const joiningYear = joiningDate.getFullYear();
+      const remainingMonths = 12 - joiningDate.getMonth();
       for (const lt of leaveTypes) {
+        const policy =
+          lt.policies.find(
+            (p) =>
+              p.employmentType === handover.offer.employmentType &&
+              p.designationId === handover.offer.designationId,
+          ) ??
+          lt.policies.find(
+            (p) => p.employmentType === handover.offer.employmentType && !p.designationId,
+          ) ??
+          lt.policies.find((p) => !p.employmentType && !p.designationId);
+
+        let entitled = policy ? Number(policy.annualQuota) : handover.offer.leaveQuota;
+        if (policy?.prorateOnJoin && remainingMonths < 12) {
+          entitled = Math.round(((entitled * remainingMonths) / 12) * 2) / 2;
+        }
+
         await tx.leaveBalance.upsert({
           where: {
             employeeId_leaveTypeId_year: {
@@ -811,7 +895,7 @@ export class RecruitmentPhase4Service {
             employeeId: user.id,
             leaveTypeId: lt.id,
             year: joiningYear,
-            entitled: handover.offer.leaveQuota,
+            entitled,
           },
           update: {},
         });

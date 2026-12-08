@@ -1,7 +1,13 @@
 import crypto from 'crypto';
 import { Injectable, Optional } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import {
+  AssignmentType,
+  LifecycleEventStatus,
+  LifecycleEventType,
+  UserRole,
+} from '@prisma/client';
 import { MailService } from '../mail/mail.service';
+import { NumberingService } from '../platform/numbering/numbering.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BadRequestError,
@@ -26,6 +32,7 @@ export class UsersService {
     private readonly usersRepository: UsersRepository,
     private readonly prisma: PrismaService,
     @Optional() private readonly mailService?: MailService,
+    @Optional() private readonly numbering?: NumberingService,
   ) {}
 
   private generateTempPassword(): string {
@@ -412,7 +419,80 @@ export class UsersService {
       managerId: dto.managerId,
     });
 
-    return this.usersRepository.updateOrg(targetUserId, dto);
+    const updated = await this.usersRepository.updateOrg(targetUserId, dto);
+
+    if (this.prisma.lifecycleEvent && this.prisma.employmentRecord) {
+      const openPrimary = await this.prisma.employmentRecord.findFirst({
+        where: {
+          employeeId: targetUserId,
+          assignmentType: AssignmentType.PRIMARY,
+          validTo: null,
+          supersededAt: null,
+        },
+      });
+      if (openPrimary) {
+        const eventNumber = this.numbering
+          ? await this.numbering.next('LIFECYCLE_EVENT')
+          : `EVT-${Date.now()}`;
+        const today = new Date();
+        today.setUTCHours(0, 0, 0, 0);
+        const ev = await this.prisma.lifecycleEvent.create({
+          data: {
+            eventNumber,
+            employeeId: targetUserId,
+            legalEntityId: openPrimary.legalEntityId,
+            eventType: LifecycleEventType.CORRECTION,
+            effectiveDate: today,
+            status: LifecycleEventStatus.APPLIED,
+            previousJson: {
+              departmentId: target.departmentId,
+              designationId: target.designationId,
+              managerId: target.managerId,
+            },
+            proposedJson: {
+              departmentId: dto.departmentId ?? target.departmentId,
+              designationId: dto.designationId ?? target.designationId,
+              managerId: dto.managerId ?? target.managerId,
+            },
+            reason: 'Direct org update via Employee Management',
+            appliedAt: new Date(),
+            appliedById: actorUserId,
+            source: 'USERS_ORG_UPDATE',
+            createdById: actorUserId,
+          },
+        });
+        if (openPrimary.validFrom < today) {
+          await this.prisma.employmentRecord.update({
+            where: { id: openPrimary.id },
+            data: { validTo: today },
+          });
+        } else {
+          await this.prisma.employmentRecord.update({
+            where: { id: openPrimary.id },
+            data: { supersededAt: new Date(), supersededById: ev.id },
+          });
+        }
+        await this.prisma.employmentRecord.create({
+          data: {
+            employeeId: targetUserId,
+            legalEntityId: openPrimary.legalEntityId,
+            departmentId: dto.departmentId !== undefined ? dto.departmentId : openPrimary.departmentId,
+            designationId: dto.designationId !== undefined ? dto.designationId : openPrimary.designationId,
+            gradeId: openPrimary.gradeId,
+            managerId: dto.managerId !== undefined ? dto.managerId : openPrimary.managerId,
+            branchId: openPrimary.branchId,
+            employmentType: openPrimary.employmentType,
+            employeeCategoryId: openPrimary.employeeCategoryId,
+            employmentStatus: openPrimary.employmentStatus,
+            assignmentType: AssignmentType.PRIMARY,
+            validFrom: today,
+            sourceEventId: ev.id,
+          },
+        });
+      }
+    }
+
+    return updated;
   }
 
   async updateStatus(

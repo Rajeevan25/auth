@@ -62,6 +62,8 @@ model Department {
   updatedAt          DateTime @updatedAt
 
   head                  User?                   @relation("DepartmentHead", fields: [headId], references: [id], onDelete: SetNull)
+  legalEntityId         String?
+  legalEntity           LegalEntity?            @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
   parentDepartment      Department?             @relation("DepartmentHierarchy", fields: [parentDepartmentId], references: [id], onDelete: SetNull)
   subDepartments        Department[]            @relation("DepartmentHierarchy")
   users                 User[]                  @relation("DepartmentUsers")
@@ -112,6 +114,10 @@ model User {
   designationId     String?
   departmentId      String?
   managerId         String?
+  legalEntityId     String?
+  gradeId           String?
+  branchId          String?
+  employeeCategoryId String?
   isActive          Boolean              @default(true)
   requiresAttendance Boolean             @default(true)
   shiftConfigId     String?
@@ -124,6 +130,12 @@ model User {
   designation       Designation?         @relation(fields: [designationId], references: [id], onDelete: SetNull)
   department        Department?          @relation("DepartmentUsers", fields: [departmentId], references: [id], onDelete: SetNull)
   manager           User?                @relation("UserManager", fields: [managerId], references: [id], onDelete: SetNull)
+  legalEntity       LegalEntity?         @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  grade             SalaryGrade?         @relation("UserGrade", fields: [gradeId], references: [id], onDelete: SetNull)
+  branch            BranchLocation?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  employeeCategory  EmployeeCategory?    @relation(fields: [employeeCategoryId], references: [id], onDelete: SetNull)
+  employmentRecords EmploymentRecord[]
+  lifecycleEvents   LifecycleEvent[]
   shiftConfig       ShiftConfig?         @relation(fields: [shiftConfigId], references: [id], onDelete: SetNull)
   directReports     User[]               @relation("UserManager")
   headedDepartments Department[]         @relation("DepartmentHead")
@@ -347,6 +359,11 @@ enum LeaveLedgerChangeType {
   DEDUCT
   REFUND
   ADJUSTMENT
+  ENCASHMENT
+  LAPSE
+  COMP_OFF_CREDIT
+  COMP_OFF_USE
+  COMP_OFF_EXPIRY
 }
 
 model LeaveYearConfig {
@@ -666,6 +683,8 @@ model ShiftConfig {
   trackLateArrival         Boolean  @default(true)
   trackOvertime            Boolean  @default(true)
   timezone                 String   @default("UTC")
+  shiftType                String   @default("FIXED") // FIXED | NIGHT | ROTATING | FLEXIBLE | SPLIT | ON_CALL | WEEKEND | HOLIDAY
+  allowanceAmount          Decimal  @default(0) @db.Decimal(12, 2)
   isDefault                Boolean  @default(false)
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
@@ -1026,6 +1045,8 @@ enum PayslipPaymentStatus {
 enum PayrollAdjustmentType {
   BONUS
   SALARY_ADVANCE_RECOVERY
+  LOAN_RECOVERY
+  LEAVE_ENCASHMENT
   RETRO_LEAVE_ADJUSTMENT
   OTHER_DEDUCTION
   REIMBURSEMENT
@@ -1091,6 +1112,8 @@ model SalaryGrade {
   id            String   @id @default(uuid())
   code          String   @unique
   name          String   @unique
+  rank          Int      @default(1)
+  legalEntityId String?
   designationId String?
   minSalary     Decimal  @db.Decimal(14, 2)
   midSalary     Decimal  @db.Decimal(14, 2)
@@ -1100,10 +1123,12 @@ model SalaryGrade {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  legalEntity LegalEntity?              @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
   designation Designation?              @relation(fields: [designationId], references: [id], onDelete: SetNull)
   bands       SalaryBand[]
   structures  EmployeeSalaryStructure[]
   positions   Position[]
+  users       User[]                    @relation("UserGrade")
 
   @@index([designationId])
   @@map("salary_grades")
@@ -1257,6 +1282,7 @@ model TaxSlab {
 model PayrollRun {
   id                        String           @id @default(uuid())
   runCode                   String           @unique
+  legalEntityId             String?
   frequency                 PayrollFrequency @default(MONTHLY)
   periodStart               DateTime         @db.Date
   periodEnd                 DateTime         @db.Date
@@ -1287,6 +1313,8 @@ model PayrollRun {
   paymentBatches PayrollPaymentBatch[]
 
   @@index([status])
+  legalEntity               LegalEntity?     @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+
   @@index([periodStart, periodEnd])
   @@map("payroll_runs")
 }
@@ -1383,6 +1411,8 @@ model PayrollAdjustment {
   isEpfEtfLiable    Boolean                 @default(false)
   targetPeriodStart DateTime                @db.Date
   status            PayrollAdjustmentStatus @default(PENDING)
+  sourceType        String?
+  sourceId          String?
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
@@ -4167,6 +4197,7 @@ model CompanyProfile {
 
 model BranchLocation {
   id             String   @id @default(uuid())
+  legalEntityId  String?
   name           String
   code           String   @unique
   address        String?
@@ -4178,6 +4209,9 @@ model BranchLocation {
   isActive       Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  users       User[]
 
   @@map("branch_locations")
 }
@@ -4212,11 +4246,23 @@ model Permission {
 model RolePermission {
   roleId       String
   permissionId String
-  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  scope        PermissionScope @default(ALL)
+  role         Role            @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission      @relation(fields: [permissionId], references: [id], onDelete: Cascade)
 
   @@id([roleId, permissionId])
   @@map("role_permissions")
+}
+
+model UserEntityAccess {
+  id            String   @id @default(uuid())
+  userId        String
+  legalEntityId String
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, legalEntityId])
+  @@index([userId])
+  @@map("user_entity_access")
 }
 
 model UserRoleAssignment {
@@ -4362,29 +4408,43 @@ model SecurityEvent {
 // ─── Phase 3: Workflows, Integrations & Data Management ──────────────────────
 
 model ApprovalWorkflow {
-  id          String          @id @default(uuid())
-  module      String          // LEAVE, EXPENSE, RECRUITMENT, PAYROLL
-  name        String
-  description String?
-  isActive    Boolean         @default(true)
-  levels      ApprovalLevel[]
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
+  id             String          @id @default(uuid())
+  module         String          // LEAVE, EXPENSE, RECRUITMENT, PAYROLL, LIFECYCLE, OFFBOARDING, ASSETS, LOANS
+  processKey     String?         // e.g. LIFECYCLE.PROMOTION, OFFBOARDING.RESIGNATION
+  legalEntityId  String?
+  name           String
+  description    String?
+  conditionsJson Json?
+  priority       Int             @default(100)
+  version        Int             @default(1)
+  isActive       Boolean         @default(true)
+  levels         ApprovalLevel[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([module])
+  @@index([processKey, isActive, priority])
   @@map("approval_workflows")
 }
 
 model ApprovalLevel {
-  id               String           @id @default(uuid())
-  workflowId       String
-  levelOrder       Int
-  approverType     String           @default("ROLE") // MANAGER | ROLE | USER
-  approverRoleCode String?
-  approverUserId   String?
-  minAmount        Decimal?         @db.Decimal(16, 2)
-  maxAmount        Decimal?         @db.Decimal(16, 2)
-  workflow         ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  id                    String           @id @default(uuid())
+  workflowId            String
+  levelOrder            Int
+  approverType          String           @default("ROLE") // REPORTING_MANAGER | SKIP_LEVEL_MANAGER | DEPARTMENT_HEAD | TARGET_DEPARTMENT_HEAD | ENTITY_HR | ROLE | PERMISSION | USER | MANAGER
+  approverRoleCode      String?
+  approverPermissionKey String?
+  approverUserId        String?
+  minAmount             Decimal?         @db.Decimal(16, 2)
+  maxAmount             Decimal?         @db.Decimal(16, 2)
+  slaHours              Int?
+  escalationType        String?          // NOTIFY_HR | AUTO_ESCALATE_ROLE | AUTO_ESCALATE_USER
+  escalationTarget      String?
+  isOptional            Boolean          @default(false)
+  conditionJson         Json?
+  requireComment        Boolean          @default(false)
+  allowDelegation       Boolean          @default(true)
+  workflow              ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
 
   @@index([workflowId, levelOrder])
   @@map("approval_levels")
@@ -4511,4 +4571,1975 @@ model SupportTicket {
 
   @@index([status, createdAt])
   @@map("support_tickets")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 0: EMPLOYEE LIFECYCLE PLATFORM FOUNDATIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum PermissionScope {
+  OWN
+  TEAM
+  DEPARTMENT
+  ENTITY
+  ALL
+}
+
+enum ApprovalInstanceStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  RETURNED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum ApprovalTaskStatus {
+  WAITING
+  PENDING
+  APPROVED
+  REJECTED
+  RETURNED
+  SKIPPED
+  DELEGATED
+  CANCELLED
+}
+
+enum ScheduledActionStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+enum DocumentSensitivity {
+  NORMAL
+  CONFIDENTIAL
+  RESTRICTED
+}
+
+enum MalwareScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  SKIPPED
+}
+
+enum TemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum GeneratedDocumentStatus {
+  DRAFT
+  ISSUED
+  VOID
+}
+
+enum SignatureOrderMode {
+  SEQUENTIAL
+  PARALLEL
+}
+
+enum SignatureRequestStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+
+enum SignatureSignatoryStatus {
+  WAITING
+  PENDING
+  SIGNED
+  DECLINED
+  EXPIRED
+}
+
+model ApprovalInstance {
+  id                   String                 @id @default(uuid())
+  processKey           String
+  subjectType          String
+  subjectId            String
+  legalEntityId        String?
+  requesterId          String
+  status               ApprovalInstanceStatus @default(PENDING)
+  currentLevel         Int                    @default(1)
+  workflowId           String?
+  workflowSnapshotJson Json
+  contextJson          Json?
+  completedAt          DateTime?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  tasks   ApprovalTask[]
+  actions ApprovalAction[]
+
+  @@index([subjectType, subjectId])
+  @@index([status, processKey])
+  @@index([requesterId])
+  @@map("approval_instances")
+}
+
+model ApprovalTask {
+  id              String             @id @default(uuid())
+  instanceId      String
+  levelOrder      Int
+  assigneeId      String?
+  delegatedFromId String?
+  status          ApprovalTaskStatus @default(WAITING)
+  dueAt           DateTime?
+  remindedAt      DateTime?
+  escalatedAt     DateTime?
+  actedAt         DateTime?
+  actedById       String?
+  comment         String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  instance ApprovalInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([assigneeId, status])
+  @@index([instanceId, levelOrder])
+  @@map("approval_tasks")
+}
+
+model ApprovalAction {
+  id         String   @id @default(uuid())
+  instanceId String
+  taskId     String?
+  actorId    String
+  action     String   // SUBMITTED | APPROVED | REJECTED | RETURNED | WITHDRAWN | CANCELLED | SKIPPED | DELEGATED | ESCALATED
+  comment    String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  instance ApprovalInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, createdAt])
+  @@map("approval_actions")
+}
+
+model ScheduledAction {
+  id             String                @id @default(uuid())
+  actionType     String
+  runAt          DateTime
+  payloadJson    Json
+  status         ScheduledActionStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  maxAttempts    Int                   @default(3)
+  lastError      String?
+  subjectType    String?
+  subjectId      String?
+  idempotencyKey String?               @unique
+  executedAt     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  @@index([status, runAt])
+  @@index([subjectType, subjectId])
+  @@map("scheduled_actions")
+}
+
+model Notification {
+  id         String    @id @default(uuid())
+  userId     String
+  type       String
+  title      String
+  body       String
+  linkUrl    String?
+  entityType String?
+  entityId   String?
+  readAt     DateTime?
+  emailedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model NotificationTemplate {
+  id           String   @id @default(uuid())
+  key          String   @unique
+  subject      String
+  bodyTemplate String
+  channels     String[] @default(["IN_APP"])
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("notification_templates")
+}
+
+model StoredObject {
+  id                String              @id @default(uuid())
+  storageKey        String              @unique
+  driver            String              @default("LOCAL_ENCRYPTED")
+  originalName      String
+  detectedMime      String
+  sizeBytes         Int
+  sha256            String
+  keyId             String
+  wrappedKey        String
+  iv                String
+  authTag           String
+  isLegacyPlaintext Boolean             @default(false)
+  scanStatus        MalwareScanStatus   @default(PENDING)
+  sensitivity       DocumentSensitivity @default(NORMAL)
+  retentionUntil    DateTime?
+  createdById       String?
+  deletedAt         DateTime?
+  createdAt         DateTime            @default(now())
+
+  accessLogs FileAccessLog[]
+
+  @@index([createdById])
+  @@index([scanStatus])
+  @@index([deletedAt])
+  @@map("stored_objects")
+}
+
+model FileAccessLog {
+  id        String   @id @default(uuid())
+  objectId  String
+  actorId   String?
+  action    String   // UPLOAD | LINK_ISSUED | DOWNLOAD | DELETE
+  purpose   String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  object StoredObject @relation(fields: [objectId], references: [id], onDelete: Cascade)
+
+  @@index([objectId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("file_access_logs")
+}
+
+model LetterTemplate {
+  id                       String                  @id @default(uuid())
+  key                      String
+  name                     String
+  category                 String
+  legalEntityId            String?
+  requiresExternalProvider Boolean                 @default(false)
+  isActive                 Boolean                 @default(true)
+  createdById              String?
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt
+  versions                 LetterTemplateVersion[]
+
+  @@unique([key, legalEntityId])
+  @@index([category])
+  @@map("letter_templates")
+}
+
+model LetterTemplateVersion {
+  id                  String              @id @default(uuid())
+  templateId          String
+  version             Int
+  status              TemplateStatus      @default(DRAFT)
+  bodyHtml            String
+  variablesSchemaJson Json?
+  publishedAt         DateTime?
+  publishedById       String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  template            LetterTemplate      @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  generatedDocuments  GeneratedDocument[]
+
+  @@unique([templateId, version])
+  @@map("letter_template_versions")
+}
+
+model GeneratedDocument {
+  id                String                  @id @default(uuid())
+  documentNumber    String                  @unique
+  templateVersionId String
+  employeeId        String
+  subjectType       String?
+  subjectId         String?
+  dataSnapshotJson  Json
+  renderedHtml      String
+  pdfObjectId       String?
+  sha256            String
+  status            GeneratedDocumentStatus @default(DRAFT)
+  issuedById        String?
+  issuedAt          DateTime?
+  voidReason        String?
+  voidedAt          DateTime?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  templateVersion   LetterTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  signatureRequests SignatureRequest[]
+
+  @@index([employeeId, createdAt])
+  @@index([subjectType, subjectId])
+  @@map("generated_documents")
+}
+
+model ConsentText {
+  id        String   @id @default(uuid())
+  key       String
+  version   Int
+  title     String
+  bodyText  String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([key, version])
+  @@map("consent_texts")
+}
+
+model SignatureRequest {
+  id                  String                 @id @default(uuid())
+  documentId          String
+  provider            String                 @default("INTERNAL_CLICK_TO_ACCEPT")
+  providerRef         String?
+  orderMode           SignatureOrderMode     @default(SEQUENTIAL)
+  requireStepUpOtp    Boolean                @default(false)
+  consentTextId       String
+  status              SignatureRequestStatus @default(PENDING)
+  expiresAt           DateTime?
+  completedAt         DateTime?
+  certificateObjectId String?
+  createdById         String?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  document    GeneratedDocument    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  signatories SignatureSignatory[]
+  evidences   SignatureEvidence[]
+
+  @@index([documentId])
+  @@index([status])
+  @@map("signature_requests")
+}
+
+model SignatureSignatory {
+  id            String                   @id @default(uuid())
+  requestId     String
+  userId        String?
+  externalEmail String?
+  externalName  String?
+  roleLabel     String
+  signOrder     Int                      @default(1)
+  status        SignatureSignatoryStatus @default(WAITING)
+  signedAt      DateTime?
+  declinedReason String?
+  otpCodeHash   String?
+  otpExpiresAt  DateTime?
+  otpVerifiedAt DateTime?
+  createdAt     DateTime                 @default(now())
+  updatedAt     DateTime                 @updatedAt
+
+  request SignatureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, signOrder])
+  @@index([userId, status])
+  @@map("signature_signatories")
+}
+
+model SignatureEvidence {
+  id                 String   @id @default(uuid())
+  requestId          String
+  signatoryId        String
+  eventType          String   // VIEWED | OTP_SENT | OTP_VERIFIED | SIGNED | DECLINED | COMPLETED
+  actorUserId        String?
+  actorEmail         String?
+  ipAddress          String?
+  userAgent          String?
+  documentSha256     String
+  consentTextVersion Int?
+  metadataJson       Json?
+  prevHash           String?
+  hash               String
+  createdAt          DateTime @default(now())
+
+  request SignatureRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@map("signature_evidences")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 1: LEGAL ENTITIES & EMPLOYMENT HISTORY
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum AssignmentType {
+  PRIMARY
+  TEMPORARY
+  SECONDMENT
+}
+
+enum LifecycleEventType {
+  HIRE
+  REHIRE
+  CONFIRMATION
+  PROBATION_EXTENSION
+  PROMOTION
+  DEMOTION
+  GRADE_CHANGE
+  DESIGNATION_CHANGE
+  SALARY_REVISION
+  DEPARTMENT_TRANSFER
+  BRANCH_TRANSFER
+  TEAM_TRANSFER
+  MANAGER_CHANGE
+  ENTITY_TRANSFER
+  EMPLOYMENT_TYPE_CHANGE
+  CATEGORY_CHANGE
+  TEMPORARY_ASSIGNMENT_START
+  TEMPORARY_ASSIGNMENT_END
+  SECONDMENT_START
+  SECONDMENT_END
+  STATUS_CHANGE
+  SEPARATION
+  CORRECTION
+}
+
+enum LifecycleEventStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SCHEDULED
+  APPLIED
+  REJECTED
+  CANCELLED
+  FAILED
+}
+
+enum ServiceContinuityMode {
+  CONTINUOUS
+  NEW_SERVICE
+}
+
+enum EntitySettlementMode {
+  NONE
+  SETTLE_IN_SOURCE_ENTITY
+}
+
+model LegalEntity {
+  id                   String   @id @default(uuid())
+  code                 String   @unique
+  legalName            String
+  tradingName          String?
+  registrationNo       String?
+  taxId                String?
+  epfEmployerNo        String?
+  etfEmployerNo        String?
+  country              String   @default("Sri Lanka")
+  baseCurrency         String   @default("LKR")
+  timezone             String   @default("Asia/Colombo")
+  address              String?
+  fiscalYearStartMonth Int      @default(1)
+  isActive             Boolean  @default(true)
+  isDefault            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  branches           BranchLocation[]
+  departments        Department[]
+  employeeCategories EmployeeCategory[]
+  salaryGrades       SalaryGrade[]
+  employmentRecords  EmploymentRecord[]
+  lifecycleEvents    LifecycleEvent[]
+  users              User[]
+  payrollRuns        PayrollRun[]
+
+  @@map("legal_entities")
+}
+
+model EmployeeCategory {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  name          String
+  legalEntityId String?
+  description   String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+  users       User[]
+
+  @@map("employee_categories")
+}
+
+model EmploymentRecord {
+  id                 String           @id @default(uuid())
+  employeeId         String
+  legalEntityId      String
+  departmentId       String?
+  designationId      String?
+  gradeId            String?
+  managerId          String?
+  branchId           String?
+  costCenterId       String?
+  employmentType     EmploymentType   @default(FULL_TIME)
+  employeeCategoryId String?
+  employmentStatus   EmploymentStatus @default(ACTIVE)
+  assignmentType     AssignmentType   @default(PRIMARY)
+  contractEndDate    DateTime?        @db.Date
+  workScheduleId     String?
+  shiftConfigId      String?
+  validFrom          DateTime         @db.Date
+  validTo            DateTime?        @db.Date
+  sourceEventId      String?
+  recordedAt         DateTime         @default(now())
+  supersededAt       DateTime?
+  supersededById     String?
+
+  employee    User        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, assignmentType, validFrom])
+  @@index([legalEntityId, validFrom])
+  @@map("employment_records")
+}
+
+model LifecycleEvent {
+  id                   String                 @id @default(uuid())
+  eventNumber          String                 @unique
+  employeeId           String
+  legalEntityId        String?
+  eventType            LifecycleEventType
+  effectiveDate        DateTime               @db.Date
+  endDate              DateTime?              @db.Date
+  status               LifecycleEventStatus   @default(DRAFT)
+  previousJson         Json?
+  proposedJson         Json
+  reason               String?
+  justification        String?
+  attachmentIds        String[]               @default([])
+  approvalInstanceId   String?
+  salaryStructureId    String?
+  generatedDocumentIds String[]               @default([])
+  serviceContinuity    ServiceContinuityMode?
+  settlementMode       EntitySettlementMode?
+  appliedAt            DateTime?
+  appliedById          String?
+  failureReason        String?
+  source               String                 @default("UI")
+  createdById          String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+
+  employee    User         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId, effectiveDate])
+  @@index([status, effectiveDate])
+  @@map("lifecycle_events")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 2: PROBATION, PROMOTIONS & TRANSFERS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum ProbationStatus {
+  ACTIVE
+  EXTENDED
+  CONFIRMED
+  NOT_CONFIRMED
+  CANCELLED
+}
+
+enum ProbationReviewType {
+  MILESTONE
+  FINAL
+}
+
+enum ProbationReviewStatus {
+  SCHEDULED
+  MANAGER_SUBMITTED
+  HR_REVIEWED
+  DECISION_PENDING
+  COMPLETED
+}
+
+enum ProbationRecommendation {
+  CONFIRM
+  EXTEND
+  NOT_CONFIRM
+  OTHER
+}
+
+model ProbationPolicy {
+  id                 String          @id @default(uuid())
+  name               String
+  legalEntityId      String?
+  gradeId            String?
+  employmentType     EmploymentType?
+  employeeCategoryId String?
+  durationMonths     Int             @default(3)
+  reviewScheduleDays Int[]           @default([30, 60, 90])
+  maxExtensions      Int             @default(2)
+  maxExtensionMonths Int             @default(3)
+  isDefault          Boolean         @default(false)
+  isActive           Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  records ProbationRecord[]
+
+  @@index([legalEntityId, isActive])
+  @@map("probation_policies")
+}
+
+model ProbationRecord {
+  id                  String                   @id @default(uuid())
+  employeeId          String
+  legalEntityId       String
+  policyId            String?
+  startDate           DateTime                 @db.Date
+  originalEndDate     DateTime                 @db.Date
+  currentEndDate      DateTime                 @db.Date
+  status              ProbationStatus          @default(ACTIVE)
+  extensionsCount     Int                      @default(0)
+  finalDecision       ProbationRecommendation?
+  decisionNotes       String?
+  approvalInstanceId  String?
+  decisionEventId     String?
+  generatedDocumentId String?
+  confirmedAt         DateTime?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  policy  ProbationPolicy?  @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  reviews ProbationReview[]
+
+  @@index([employeeId, status])
+  @@index([currentEndDate, status])
+  @@map("probation_records")
+}
+
+model ProbationReview {
+  id                  String                   @id @default(uuid())
+  recordId            String
+  milestoneLabel      String                   // e.g. "Day 30", "Day 60", "Final Review"
+  reviewType          ProbationReviewType      @default(MILESTONE)
+  dueDate             DateTime                 @db.Date
+  status              ProbationReviewStatus    @default(SCHEDULED)
+  managerId           String?
+  managerAssessment   Json?                    // { skills, conduct, goals, summary }
+  performanceRating   Int?
+  managerSubmittedAt  DateTime?
+  hrReviewerId        String?
+  hrAssessment        Json?
+  hrReviewedAt        DateTime?
+  recommendation      ProbationRecommendation?
+  extensionMonths     Int?
+  performanceReviewId String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  record ProbationRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+
+  @@index([recordId, dueDate])
+  @@index([status, dueDate])
+  @@map("probation_reviews")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 3: OFFBOARDING, EXIT MANAGEMENT & MANUAL F&F SETTLEMENT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum ResignationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum ExitType {
+  RESIGNATION
+  TERMINATION
+  END_OF_CONTRACT
+  RETIREMENT
+  DEATH
+  ENTITY_SETTLEMENT
+  OTHER
+}
+
+enum ExitCaseStatus {
+  OPEN
+  NOTICE
+  CLEARANCE
+  SETTLEMENT
+  READY_TO_CLOSE
+  CLOSED
+  CANCELLED
+}
+
+enum NoticeBuyoutType {
+  NONE
+  PAY_IN_LIEU
+  RECOVERY
+}
+
+enum ClearanceDepartment {
+  MANAGER
+  IT
+  ASSETS
+  FINANCE
+  HR
+  ADMIN
+  SECURITY
+  OTHER
+}
+
+enum ClearanceItemStatus {
+  PENDING
+  IN_PROGRESS
+  CLEARED
+  WAIVED
+  NOT_APPLICABLE
+}
+
+enum RehireEligibilityStatus {
+  ELIGIBLE
+  NOT_ELIGIBLE
+  REVIEW_REQUIRED
+}
+
+enum SettlementStatus {
+  DRAFT
+  HR_REVIEW
+  FINANCE_VERIFICATION
+  PENDING_APPROVAL
+  APPROVED
+  PAYMENT_PROCESSING
+  PAID
+  FINALIZED
+  REVERSED
+}
+
+enum SettlementComponentType {
+  FINAL_SALARY
+  OVERTIME
+  ALLOWANCE
+  LEAVE_ENCASHMENT
+  GRATUITY
+  REIMBURSEMENT
+  BONUS
+  OTHER_EARNING
+  LOAN_RECOVERY
+  ADVANCE_RECOVERY
+  NOTICE_RECOVERY
+  EXPENSE_RECOVERY
+  OTHER_DEDUCTION
+}
+
+enum SettlementDirection {
+  EARNING
+  DEDUCTION
+}
+
+enum SettlementComponentSource {
+  MANUAL
+  PROVIDER
+}
+
+enum SettlementComponentStatus {
+  PROPOSED
+  ACCEPTED
+  REJECTED
+}
+
+model ResignationReason {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  name          String
+  legalEntityId String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  resignations Resignation[]
+
+  @@map("resignation_reasons")
+}
+
+model Resignation {
+  id                    String            @id @default(uuid())
+  resignationNumber     String            @unique
+  employeeId            String
+  legalEntityId         String
+  submittedAt           DateTime          @default(now())
+  proposedLwd           DateTime          @db.Date
+  reasonId              String
+  description           String
+  attachmentIds         String[]          @default([])
+  contractualNoticeDays Int               @default(30)
+  employeeConfirmed     Boolean           @default(true)
+  status                ResignationStatus @default(SUBMITTED)
+  approvalInstanceId    String?
+  withdrawnAt           DateTime?
+  withdrawnReason       String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  reason   ResignationReason @relation(fields: [reasonId], references: [id], onDelete: Restrict)
+  exitCase ExitCase?
+
+  @@index([employeeId, status])
+  @@map("resignations")
+}
+
+model ExitCase {
+  id                   String         @id @default(uuid())
+  caseNumber           String         @unique
+  employeeId           String
+  legalEntityId        String
+  exitType             ExitType       @default(RESIGNATION)
+  resignationId        String?        @unique
+  status               ExitCaseStatus @default(OPEN)
+  approvedLwd          DateTime       @db.Date
+  exitPayrollMode      String         @default("SETTLEMENT") // SETTLEMENT | REGULAR_PAYROLL
+  separationEventId    String?
+  ownerHrId            String?
+  noSettlementRequired Boolean        @default(false)
+  closedAt             DateTime?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  resignation       Resignation?           @relation(fields: [resignationId], references: [id], onDelete: SetNull)
+  noticePeriod      NoticePeriod?
+  clearanceItems    ClearanceItem[]
+  ktPlan            KnowledgeTransferPlan?
+  exitInterview     ExitInterview?
+  rehireEligibility RehireEligibility?
+  finalSettlement   FinalSettlement?
+
+  @@index([employeeId, status])
+  @@index([approvedLwd, status])
+  @@map("exit_cases")
+}
+
+model NoticePeriod {
+  id              String           @id @default(uuid())
+  exitCaseId      String           @unique
+  contractualDays Int              @default(30)
+  requiredDays    Int              @default(30)
+  startDate       DateTime         @db.Date
+  expectedLwd     DateTime         @db.Date
+  approvedLwd     DateTime         @db.Date
+  servedDays      Int              @default(0)
+  waivedDays      Int              @default(0)
+  shortfallDays   Int              @default(0)
+  buyoutType      NoticeBuyoutType @default(NONE)
+  notes           String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  exitCase ExitCase @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+
+  @@map("notice_periods")
+}
+
+model ClearanceTemplate {
+  id            String                  @id @default(uuid())
+  name          String
+  legalEntityId String?
+  isDefault     Boolean                 @default(false)
+  isActive      Boolean                 @default(true)
+  createdAt     DateTime                @default(now())
+  items         ClearanceTemplateItem[]
+
+  @@map("clearance_templates")
+}
+
+model ClearanceTemplateItem {
+  id               String              @id @default(uuid())
+  templateId       String
+  department       ClearanceDepartment
+  title            String
+  dueOffsetDays    Int                 @default(0)
+  requiresEvidence Boolean             @default(false)
+  providerKey      String?
+  template         ClearanceTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@map("clearance_template_items")
+}
+
+model ClearanceItem {
+  id                String              @id @default(uuid())
+  exitCaseId        String
+  department        ClearanceDepartment
+  title             String
+  assigneeId        String?
+  dueDate           DateTime            @db.Date
+  status            ClearanceItemStatus @default(PENDING)
+  comments          String?
+  evidenceIds       String[]            @default([])
+  verifiedById      String?
+  verifiedAt        DateTime?
+  waiverReason      String?
+  waiverEvidenceIds String[]            @default([])
+  waivedById        String?
+  waivedAt          DateTime?
+  providerKey       String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  exitCase ExitCase @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+
+  @@index([exitCaseId, status])
+  @@index([assigneeId, status])
+  @@map("clearance_items")
+}
+
+model KnowledgeTransferPlan {
+  id         String   @id @default(uuid())
+  exitCaseId String   @unique
+  summary    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  exitCase ExitCase @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+  items    KtItem[]
+
+  @@map("knowledge_transfer_plans")
+}
+
+model KtItem {
+  id           String    @id @default(uuid())
+  planId       String
+  topic        String
+  receiverId   String?
+  dueDate      DateTime  @db.Date
+  status       String    @default("PENDING") // PENDING | COMPLETED
+  signedOffBy  String?
+  signedOffAt  DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+
+  plan KnowledgeTransferPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@map("kt_items")
+}
+
+model ExitInterview {
+  id             String    @id @default(uuid())
+  exitCaseId     String    @unique
+  scheduledAt    DateTime?
+  interviewerId  String?
+  answersJson    Json?
+  isConfidential Boolean   @default(true)
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  exitCase ExitCase @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+
+  @@map("exit_interviews")
+}
+
+model RehireEligibility {
+  id          String                  @id @default(uuid())
+  exitCaseId  String                  @unique
+  employeeId  String
+  status      RehireEligibilityStatus @default(REVIEW_REQUIRED)
+  reason      String
+  decidedById String
+  decidedAt   DateTime                @default(now())
+  reviewDate  DateTime?               @db.Date
+
+  exitCase ExitCase @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+
+  @@map("rehire_eligibilities")
+}
+
+model FinalSettlement {
+  id                  String           @id @default(uuid())
+  settlementNumber    String           @unique
+  exitCaseId          String           @unique
+  employeeId          String
+  legalEntityId       String
+  currency            String           @default("LKR")
+  status              SettlementStatus @default(DRAFT)
+  totalEarnings       Decimal          @default(0) @db.Decimal(14, 2)
+  totalDeductions     Decimal          @default(0) @db.Decimal(14, 2)
+  netPayable          Decimal          @default(0) @db.Decimal(14, 2)
+  approvalInstanceId  String?
+  hrReviewedById      String?
+  hrReviewedAt        DateTime?
+  financeVerifiedById String?
+  financeVerifiedAt   DateTime?
+  finalizedAt         DateTime?
+  statementDocId      String?
+  version             Int              @default(1)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  exitCase    ExitCase               @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+  components  SettlementComponent[]
+  adjustments SettlementAdjustment[]
+  payment     SettlementPayment?
+
+  @@index([employeeId, status])
+  @@map("final_settlements")
+}
+
+model SettlementComponent {
+  id             String                    @id @default(uuid())
+  settlementId   String
+  componentType  SettlementComponentType
+  direction      SettlementDirection
+  description    String
+  amount         Decimal                   @db.Decimal(14, 2)
+  source         SettlementComponentSource @default(MANUAL)
+  providerKey    String?
+  ruleVersionRef String?
+  inputsJson     Json?
+  breakdownJson  Json?
+  legalBasis     String?
+  effectiveDate  DateTime                  @db.Date
+  evidenceIds    String[]                  @default([])
+  justification  String?
+  enteredById    String?
+  reviewedById   String?
+  status         SettlementComponentStatus @default(ACCEPTED)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  settlement FinalSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+
+  @@index([settlementId])
+  @@map("settlement_components")
+}
+
+model SettlementAdjustment {
+  id                 String                  @id @default(uuid())
+  settlementId       String
+  componentType      SettlementComponentType
+  direction          SettlementDirection
+  amount             Decimal                 @db.Decimal(14, 2)
+  reason             String
+  approvalInstanceId String?
+  status             String                  @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdById        String
+  createdAt          DateTime                @default(now())
+
+  settlement FinalSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+
+  @@map("settlement_adjustments")
+}
+
+model SettlementPayment {
+  id               String   @id @default(uuid())
+  settlementId     String   @unique
+  paymentMethod    String   @default("BANK_TRANSFER")
+  bankAccountId    String?
+  paymentReference String
+  paidAmount       Decimal  @db.Decimal(14, 2)
+  paidAt           DateTime
+  journalEntryId   String?
+  recordedById     String
+  createdAt        DateTime @default(now())
+
+  settlement FinalSettlement @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+
+  @@map("settlement_payments")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 4: EMPLOYEE DOCUMENT VAULT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum DocumentVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum DocumentRequestStatus {
+  PENDING
+  SUBMITTED
+  COMPLETED
+  CANCELLED
+}
+
+model DocumentCategory {
+  id                   String              @id @default(uuid())
+  code                 String              @unique
+  name                 String
+  sensitivity          DocumentSensitivity @default(NORMAL)
+  requiresVerification Boolean             @default(false)
+  trackExpiry          Boolean             @default(false)
+  retentionDays        Int?
+  allowedMimes         String[]            @default(["application/pdf", "image/png", "image/jpeg"])
+  isActive             Boolean             @default(true)
+  createdAt            DateTime            @default(now())
+
+  documents EmployeeDocument[]
+  requests  DocumentRequest[]
+
+  @@map("document_categories")
+}
+
+model EmployeeDocument {
+  id               String   @id @default(uuid())
+  documentCode     String   @unique
+  employeeId       String
+  legalEntityId    String?
+  categoryId       String
+  title            String
+  source           String   @default("UPLOAD") // UPLOAD | GENERATED | ONBOARDING | RECRUITMENT
+  expiryDate       DateTime? @db.Date
+  currentVersionId String?
+  isArchived       Boolean  @default(false)
+  legalHold        Boolean  @default(false)
+  createdById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  category   DocumentCategory    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  versions   DocumentVersion[]
+  accessLogs DocumentAccessLog[]
+
+  @@index([employeeId, categoryId])
+  @@index([expiryDate])
+  @@map("employee_documents")
+}
+
+model DocumentVersion {
+  id                 String                     @id @default(uuid())
+  documentId         String
+  versionNumber      Int
+  objectId           String
+  sha256             String
+  verificationStatus DocumentVerificationStatus @default(PENDING)
+  verifiedById       String?
+  verifiedAt         DateTime?
+  rejectionReason    String?
+  uploadedById       String?
+  createdAt          DateTime                   @default(now())
+
+  document EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, versionNumber])
+  @@map("document_versions")
+}
+
+model DocumentRequest {
+  id          String                @id @default(uuid())
+  employeeId  String
+  categoryId  String
+  title       String
+  dueDate     DateTime?             @db.Date
+  status      DocumentRequestStatus @default(PENDING)
+  documentId  String?
+  requestedBy String?
+  notes       String?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  category DocumentCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, status])
+  @@map("document_requests")
+}
+
+model DocumentAccessLog {
+  id         String   @id @default(uuid())
+  documentId String
+  actorId    String
+  action     String   // VIEW | DOWNLOAD_LINK | UPLOAD | VERIFY | REJECT
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  document EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+  @@map("document_access_logs")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 5: ONBOARDING & PRE-BOARDING
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum OnboardingCaseStatus {
+  PREBOARDING
+  READY_TO_JOIN
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum OnboardingTaskPhase {
+  PRE_BOARDING
+  DAY_1
+  WEEK_1
+  DAY_30
+  DAY_60
+  DAY_90
+}
+
+enum OnboardingTaskStatus {
+  PENDING
+  IN_PROGRESS
+  WAITING_REVIEW
+  COMPLETED
+  SKIPPED
+  OVERDUE
+}
+
+model OnboardingTemplate {
+  id                 String          @id @default(uuid())
+  code               String          @unique
+  name               String
+  legalEntityId      String?
+  departmentId       String?
+  designationId      String?
+  employmentType     EmploymentType?
+  employeeCategoryId String?
+  isDefault          Boolean         @default(false)
+  isActive           Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  versions OnboardingTemplateVersion[]
+
+  @@map("onboarding_templates")
+}
+
+model OnboardingTemplateVersion {
+  id          String                      @id @default(uuid())
+  templateId  String
+  version     Int
+  status      TemplateStatus              @default(DRAFT)
+  publishedAt DateTime?
+  createdAt   DateTime                    @default(now())
+  template    OnboardingTemplate          @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  tasks       OnboardingTemplateTask[]
+  cases       OnboardingCase[]
+
+  @@unique([templateId, version])
+  @@map("onboarding_template_versions")
+}
+
+model OnboardingTemplateTask {
+  id               String                    @id @default(uuid())
+  versionId        String
+  title            String
+  description      String?
+  phase            OnboardingTaskPhase       @default(PRE_BOARDING)
+  ownerRole        String                    @default("HR") // EMPLOYEE | HR | IT | ASSET_MANAGER | MANAGER | DEPT_HEAD | BUDDY
+  dueOffsetDays    Int                       @default(0) // negative = before joiningDate, positive = after
+  actionType       String                    @default("TASK") // TASK | DOCUMENT_REQUEST | POLICY_ACK | ASSET_REQUEST | IT_REQUEST | TRAINING | REVIEW
+  requiresEvidence Boolean                   @default(false)
+  requiresReviewer Boolean                   @default(false)
+  isMandatory      Boolean                   @default(true)
+  sortOrder        Int                       @default(1)
+  version          OnboardingTemplateVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@map("onboarding_template_tasks")
+}
+
+model OnboardingCase {
+  id                  String               @id @default(uuid())
+  caseNumber          String               @unique
+  handoverId          String?              @unique
+  applicationId       String?              @unique
+  employeeId          String?
+  legalEntityId       String
+  templateVersionId   String?
+  candidateName       String
+  candidateEmail      String
+  joiningDate         DateTime             @db.Date
+  status              OnboardingCaseStatus @default(PREBOARDING)
+  buddyId             String?
+  activatedAt         DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  templateVersion      OnboardingTemplateVersion? @relation(fields: [templateVersionId], references: [id], onDelete: SetNull)
+  tasks                OnboardingTask[]
+  preboardingTokens    PreboardingAccessToken[]
+  preboardingProfile   PreboardingProfile?
+  policyAcks           PolicyAcknowledgment[]
+
+  @@index([status, joiningDate])
+  @@index([employeeId])
+  @@map("onboarding_cases")
+}
+
+model OnboardingTask {
+  id               String               @id @default(uuid())
+  caseId           String
+  title            String
+  description      String?
+  phase            OnboardingTaskPhase  @default(PRE_BOARDING)
+  ownerRole        String               @default("HR")
+  assigneeId       String?
+  actionType       String               @default("TASK")
+  dueDate          DateTime             @db.Date
+  status           OnboardingTaskStatus @default(PENDING)
+  requiresEvidence Boolean              @default(false)
+  requiresReviewer Boolean              @default(false)
+  isMandatory      Boolean              @default(true)
+  evidenceIds      String[]             @default([])
+  comments         String?
+  completedById    String?
+  completedAt      DateTime?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  onboardingCase OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, phase])
+  @@index([assigneeId, status])
+  @@map("onboarding_tasks")
+}
+
+model PreboardingAccessToken {
+  id        String    @id @default(uuid())
+  caseId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  onboardingCase OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@map("preboarding_access_tokens")
+}
+
+model PreboardingProfile {
+  id                       String    @id @default(uuid())
+  caseId                   String    @unique
+  phone                    String?
+  address                  String?
+  city                     String?
+  country                  String?
+  dateOfBirth              DateTime? @db.Date
+  emergencyContactName     String?
+  emergencyContactPhone    String?
+  emergencyContactRelation String?
+  bankName                 String?
+  bankBranch               String?
+  accountHolderName        String?
+  accountNumberEncrypted   String?
+  accountNumberMasked      String?
+  updatedAt                DateTime  @updatedAt
+
+  onboardingCase OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@map("preboarding_profiles")
+}
+
+model PolicyAcknowledgment {
+  id             String   @id @default(uuid())
+  caseId         String
+  policyTitle    String
+  acknowledgedAt DateTime @default(now())
+  ipAddress      String?
+
+  onboardingCase OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@map("policy_acknowledgments")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 6: ASSET MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  IN_REPAIR
+  LOST
+  RETIRED
+  DISPOSED
+}
+
+enum AssetCondition {
+  NEW
+  GOOD
+  FAIR
+  DAMAGED
+}
+
+enum AssetRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+model AssetCategory {
+  id                 String   @id @default(uuid())
+  code               String   @unique
+  name               String
+  requiresSerial     Boolean  @default(true)
+  isReturnable       Boolean  @default(true)
+  depreciationMethod String?  // STRAIGHT_LINE | DECLINING_BALANCE
+  usefulLifeMonths   Int?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+
+  assets Asset[]
+
+  @@map("asset_categories")
+}
+
+model Asset {
+  id               String         @id @default(uuid())
+  assetNumber      String         @unique
+  legalEntityId    String
+  categoryId       String
+  manufacturer     String?
+  model            String
+  serialNumber     String?        @unique
+  purchaseDate     DateTime?      @db.Date
+  purchaseCost     Decimal?       @db.Decimal(14, 2)
+  currency         String         @default("LKR")
+  vendorId         String?
+  warrantyExpiry   DateTime?      @db.Date
+  branchId         String?
+  condition        AssetCondition @default(NEW)
+  status           AssetStatus    @default(AVAILABLE)
+  currentHolderId  String?
+  notes            String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  category     AssetCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  assignments  AssetAssignment[]
+  maintenances AssetMaintenance[]
+  disposals    AssetDisposal[]
+
+  @@index([status, legalEntityId])
+  @@index([currentHolderId])
+  @@map("assets")
+}
+
+model AssetRequest {
+  id                 String             @id @default(uuid())
+  requestNumber      String             @unique
+  employeeId         String
+  legalEntityId      String
+  categoryId         String?
+  title              String
+  justification      String?
+  source             String             @default("EMPLOYEE") // EMPLOYEE | ONBOARDING
+  onboardingTaskId   String?
+  status             AssetRequestStatus @default(PENDING)
+  approvalInstanceId String?
+  fulfilledAssetId   String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([employeeId, status])
+  @@map("asset_requests")
+}
+
+model AssetAssignment {
+  id                 String         @id @default(uuid())
+  assetId            String
+  employeeId         String
+  issuedById         String
+  assignedAt         DateTime       @default(now())
+  expectedReturnDate DateTime?      @db.Date
+  conditionAtIssue   AssetCondition @default(GOOD)
+  accessories        String?
+  handoverDocId      String?
+  signatureReqId     String?
+  acknowledgedAt     DateTime?
+  returnedAt         DateTime?
+  conditionAtReturn  AssetCondition?
+  returnNotes        String?
+  inspectedById      String?
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId, returnedAt])
+  @@index([employeeId, returnedAt])
+  @@map("asset_assignments")
+}
+
+model AssetMaintenance {
+  id          String    @id @default(uuid())
+  assetId     String
+  issue       String
+  vendorName  String?
+  cost        Decimal?  @db.Decimal(14, 2)
+  startedAt   DateTime  @default(now())
+  completedAt DateTime?
+  notes       String?
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("asset_maintenances")
+}
+
+model AssetDisposal {
+  id           String   @id @default(uuid())
+  assetId      String
+  method       String   // SOLD | SCRAPPED | DONATED | WRITTEN_OFF
+  proceeds     Decimal? @db.Decimal(14, 2)
+  reason       String
+  disposedAt   DateTime @default(now())
+  approvedById String?
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@map("asset_disposals")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 7: LOANS & SALARY ADVANCES
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum LoanProductCategory {
+  PERSONAL_LOAN
+  EMERGENCY_LOAN
+  EDUCATION_LOAN
+  MEDICAL_LOAN
+  VEHICLE_LOAN
+  HOUSING_LOAN
+  SALARY_ADVANCE
+  OTHER
+}
+
+enum LoanInterestMethod {
+  INTEREST_FREE
+  FLAT
+  REDUCING_BALANCE
+  CUSTOM
+}
+
+enum LoanApplicationStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  AGREEMENT_PENDING
+  DISBURSED
+  REJECTED
+  CANCELLED
+}
+
+enum LoanAccountStatus {
+  ACTIVE
+  CLOSED
+  WRITTEN_OFF
+  RESTRUCTURED
+}
+
+enum RepaymentLineStatus {
+  DUE
+  DEDUCTED
+  PARTIAL
+  MISSED
+  SETTLED
+}
+
+enum LoanLedgerEntryType {
+  DISBURSEMENT
+  INTEREST_ACCRUAL
+  RECOVERY_PAYROLL
+  RECOVERY_MANUAL
+  EARLY_SETTLEMENT
+  RESTRUCTURE
+  WRITE_OFF
+  REVERSAL
+}
+
+model LoanProduct {
+  id                     String              @id @default(uuid())
+  code                   String              @unique
+  name                   String
+  category               LoanProductCategory @default(PERSONAL_LOAN)
+  legalEntityId          String?
+  interestMethod         LoanInterestMethod  @default(INTEREST_FREE)
+  annualInterestRate     Decimal             @default(0) @db.Decimal(6, 3)
+  minAmount              Decimal             @default(0) @db.Decimal(14, 2)
+  maxAmount              Decimal             @db.Decimal(14, 2)
+  maxInstallments        Int                 @default(12)
+  minServiceMonths       Int                 @default(0)
+  excludeProbation       Boolean             @default(true)
+  maxSalaryMultiple      Decimal?            @db.Decimal(5, 2)
+  maxDeductionPercentNet Decimal             @default(40) @db.Decimal(5, 2)
+  isActive               Boolean             @default(true)
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  applications LoanApplication[]
+  accounts     LoanAccount[]
+
+  @@map("loan_products")
+}
+
+model LoanApplication {
+  id                  String                @id @default(uuid())
+  applicationNumber   String                @unique
+  employeeId          String
+  legalEntityId       String
+  productId           String
+  requestedAmount     Decimal               @db.Decimal(14, 2)
+  installments        Int
+  purpose             String
+  eligibilitySnapshot Json?
+  status              LoanApplicationStatus @default(PENDING_APPROVAL)
+  approvalInstanceId  String?
+  agreementDocId      String?
+  signatureReqId      String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  product LoanProduct  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  account LoanAccount?
+
+  @@index([employeeId, status])
+  @@map("loan_applications")
+}
+
+model LoanAccount {
+  id                  String             @id @default(uuid())
+  accountNumber       String             @unique
+  applicationId       String             @unique
+  employeeId          String
+  legalEntityId       String
+  productId           String
+  principal           Decimal            @db.Decimal(14, 2)
+  annualInterestRate  Decimal            @db.Decimal(6, 3)
+  interestMethod      LoanInterestMethod
+  installments        Int
+  monthlyInstallment  Decimal            @db.Decimal(14, 2)
+  outstandingBalance  Decimal            @db.Decimal(14, 2)
+  disbursedAt         DateTime?
+  disbursementRef     String?
+  status              LoanAccountStatus  @default(ACTIVE)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  application LoanApplication         @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  product     LoanProduct             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  schedule    RepaymentScheduleLine[]
+  ledger      LoanLedgerEntry[]
+
+  @@index([employeeId, status])
+  @@map("loan_accounts")
+}
+
+model RepaymentScheduleLine {
+  id                String              @id @default(uuid())
+  accountId         String
+  installmentNumber Int
+  dueDate           DateTime            @db.Date
+  principalDue      Decimal             @db.Decimal(14, 2)
+  interestDue       Decimal             @db.Decimal(14, 2)
+  totalDue          Decimal             @db.Decimal(14, 2)
+  amountPaid        Decimal             @default(0) @db.Decimal(14, 2)
+  status            RepaymentLineStatus @default(DUE)
+  payrollRunId      String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  account LoanAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, installmentNumber])
+  @@index([dueDate, status])
+  @@map("loan_repayment_schedule")
+}
+
+model LoanLedgerEntry {
+  id           String              @id @default(uuid())
+  accountId    String
+  entryType    LoanLedgerEntryType
+  amount       Decimal             @db.Decimal(14, 2) // + increases balance (disbursement/interest), - reduces balance (recovery)
+  balanceAfter Decimal             @db.Decimal(14, 2)
+  referenceId  String?
+  note         String?
+  createdById  String?
+  createdAt    DateTime            @default(now())
+
+  account LoanAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
+  @@map("loan_ledger_entries")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 8: LEAVE EXTENSIONS & F&F AUTOMATION
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model LeaveEncashmentPolicy {
+  id                  String   @id @default(uuid())
+  legalEntityId       String?
+  leaveTypeId         String
+  minDays             Decimal  @default(1) @db.Decimal(6, 2)
+  maxDaysPerYear      Decimal  @default(15) @db.Decimal(6, 2)
+  allowEmployeeApply  Boolean  @default(true)
+  encashOnExit        Boolean  @default(true)
+  dailyRateDivisor    Int      @default(30)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@unique([legalEntityId, leaveTypeId])
+  @@map("leave_encashment_policies")
+}
+
+model LeaveEncashmentRequest {
+  id                 String   @id @default(uuid())
+  requestNumber      String   @unique
+  employeeId         String
+  legalEntityId      String?
+  leaveTypeId        String
+  year               Int
+  daysRequested      Decimal  @db.Decimal(6, 2)
+  estimatedAmount    Decimal  @db.Decimal(14, 2)
+  status             String   @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | APPLIED | REJECTED
+  approvalInstanceId String?
+  payrollAdjId       String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([employeeId, year])
+  @@map("leave_encashment_requests")
+}
+
+model CompOffCredit {
+  id           String    @id @default(uuid())
+  employeeId   String
+  workDate     DateTime  @db.Date
+  hoursWorked  Decimal   @db.Decimal(5, 2)
+  daysCredited Decimal   @db.Decimal(4, 2)
+  daysUsed     Decimal   @default(0) @db.Decimal(4, 2)
+  expiresAt    DateTime  @db.Date
+  status       String    @default("ACTIVE") // ACTIVE | EXHAUSTED | EXPIRED
+  approvedById String?
+  reason       String
+  createdAt    DateTime  @default(now())
+
+  @@index([employeeId, status])
+  @@map("comp_off_credits")
+}
+
+model SandwichRule {
+  id                  String   @id @default(uuid())
+  legalEntityId       String?
+  leaveTypeId         String
+  countWeekends       Boolean  @default(false)
+  countHolidays       Boolean  @default(false)
+  requireBothSidesOff Boolean  @default(true)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+
+  @@unique([legalEntityId, leaveTypeId])
+  @@map("leave_sandwich_rules")
+}
+
+model GratuityRuleVersion {
+  id                     String    @id @default(uuid())
+  legalEntityId          String?
+  version                Int       @default(1)
+  name                   String
+  minServiceYears        Decimal   @default(5) @db.Decimal(5, 2)
+  employerMinHeadcount   Int       @default(15)
+  halfMonthDivisor       Decimal   @default(2) @db.Decimal(4, 2) // 0.5 month per completed year
+  respectContinuityFlag  Boolean   @default(true)
+  legalBasis             String
+  effectiveFrom          DateTime  @db.Date
+  effectiveTo            DateTime? @db.Date
+  isActive               Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+
+  @@map("gratuity_rule_versions")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 9: SHIFT ROSTERING
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum RosterStatus {
+  DRAFT
+  PUBLISHED
+  LOCKED
+}
+
+model ShiftPattern {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  sequenceJson Json    // array of { dayIndex, shiftConfigId }
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@map("shift_patterns")
+}
+
+model Roster {
+  id            String       @id @default(uuid())
+  name          String
+  legalEntityId String?
+  departmentId  String?
+  periodStart   DateTime     @db.Date
+  periodEnd     DateTime     @db.Date
+  status        RosterStatus @default(DRAFT)
+  publishedAt   DateTime?
+  publishedById String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  assignments RosterAssignment[]
+
+  @@index([periodStart, periodEnd])
+  @@map("rosters")
+}
+
+model RosterAssignment {
+  id            String   @id @default(uuid())
+  rosterId      String
+  employeeId    String
+  shiftConfigId String
+  workDate      DateTime @db.Date
+  isOnCall      Boolean  @default(false)
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  roster Roster @relation(fields: [rosterId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, workDate, shiftConfigId])
+  @@index([rosterId, workDate])
+  @@map("roster_assignments")
+}
+
+model ShiftSwapRequest {
+  id                 String   @id @default(uuid())
+  requesterId        String
+  targetEmployeeId   String
+  fromAssignmentId   String
+  toAssignmentId     String?
+  reason             String
+  status             String   @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | REJECTED
+  approvalInstanceId String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("shift_swap_requests")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 10: BENEFITS ADMINISTRATION
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum BenefitCategory {
+  MEDICAL_INSURANCE
+  LIFE_INSURANCE
+  ACCIDENT_INSURANCE
+  DEPENDANT_COVERAGE
+  WELLNESS
+  TRANSPORT
+  MEAL
+  COMMUNICATION
+  EDUCATION
+  FLEXIBLE
+  RETIREMENT
+  OTHER
+}
+
+model BenefitProvider {
+  id           String   @id @default(uuid())
+  name         String   @unique
+  contactEmail String?
+  contactPhone String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  plans BenefitPlan[]
+
+  @@map("benefit_providers")
+}
+
+model BenefitPlan {
+  id                   String          @id @default(uuid())
+  code                 String          @unique
+  name                 String
+  category             BenefitCategory
+  legalEntityId        String?
+  providerId           String?
+  employerContribution Decimal         @default(0) @db.Decimal(14, 2)
+  employeeContribution Decimal         @default(0) @db.Decimal(14, 2)
+  currency             String          @default("LKR")
+  coverageLimit        Decimal?        @db.Decimal(14, 2)
+  isActive             Boolean         @default(true)
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  provider   BenefitProvider?   @relation(fields: [providerId], references: [id], onDelete: SetNull)
+  enrolments BenefitEnrolment[]
+
+  @@map("benefit_plans")
+}
+
+model EnrolmentWindow {
+  id        String   @id @default(uuid())
+  name      String
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@map("benefit_enrolment_windows")
+}
+
+model BenefitEnrolment {
+  id            String    @id @default(uuid())
+  planId        String
+  employeeId    String
+  status        String    @default("PENDING") // PENDING | ACTIVE | TERMINATED
+  effectiveFrom DateTime  @db.Date
+  effectiveTo   DateTime? @db.Date
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  plan       BenefitPlan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  dependants BenefitDependant[]
+  claims     BenefitClaim[]
+
+  @@index([employeeId, status])
+  @@map("benefit_enrolments")
+}
+
+model BenefitDependant {
+  id           String    @id @default(uuid())
+  enrolmentId  String
+  fullName     String
+  relationship String    // SPOUSE | CHILD | PARENT
+  dateOfBirth  DateTime? @db.Date
+  createdAt    DateTime  @default(now())
+
+  enrolment BenefitEnrolment @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+
+  @@map("benefit_dependants")
+}
+
+model BenefitClaim {
+  id             String   @id @default(uuid())
+  claimNumber    String   @unique
+  enrolmentId    String
+  employeeId     String
+  claimDate      DateTime @db.Date
+  amount         Decimal  @db.Decimal(14, 2)
+  medicalDetails String?  // Restricted: visible only with benefits.medical.read
+  status         String   @default("SUBMITTED") // SUBMITTED | APPROVED | PAID | REJECTED
+  createdAt      DateTime @default(now())
+
+  enrolment BenefitEnrolment @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, status])
+  @@map("benefit_claims")
 }

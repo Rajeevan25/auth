@@ -29,6 +29,15 @@ import { ExpensesModule } from './expenses/expenses.module';
 import { AuditModule } from './audit/audit.module';
 import { AdminConsoleModule } from './admin-console/admin-console.module';
 import { SuperAdminModule } from './super-admin/super-admin.module';
+import { PlatformModule } from './platform/platform.module';
+import { LifecycleModule } from './lifecycle/lifecycle.module';
+import { OffboardingModule } from './offboarding/offboarding.module';
+import { DocumentsModule } from './documents/documents.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
+import { AssetsModule } from './assets/assets.module';
+import { LoansModule } from './loans/loans.module';
+import { RosteringModule } from './rostering/rostering.module';
+import { BenefitsModule } from './benefits/benefits.module';
 
 @Module({
   imports: [
@@ -42,6 +51,15 @@ import { SuperAdminModule } from './super-admin/super-admin.module';
       },
     ]),
     PrismaModule,
+    PlatformModule,
+    LifecycleModule,
+    OffboardingModule,
+    DocumentsModule,
+    OnboardingModule,
+    AssetsModule,
+    LoansModule,
+    RosteringModule,
+    BenefitsModule,
     WorkAccessModule,
     MailModule,
     HealthModule,
