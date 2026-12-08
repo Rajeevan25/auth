@@ -69,6 +69,11 @@ async function main() {
   const perms = [
     { key: 'assets.read', module: 'assets', description: 'View company asset register' },
     { key: 'assets.manage', module: 'assets', description: 'Register, assign, inspect, and dispose assets' },
+    {
+      key: 'assets.direct_assign',
+      module: 'assets',
+      description: 'Assign assets directly to employees without an approved asset request',
+    },
   ];
   for (const p of perms) {
     const perm = await prisma.permission.upsert({

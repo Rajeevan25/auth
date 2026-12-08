@@ -53,6 +53,7 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
       updateCompanySetting(key, value),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-company-settings'] });
+      qc.invalidateQueries({ queryKey: ['asset-assignment-policy'] });
       setSavedMsg('Configuration saved.');
       setTimeout(() => setSavedMsg(''), 3000);
     },
@@ -76,6 +77,10 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
     dailyDigestEnabled: false,
   });
 
+  const [assetSettings, setAssetSettings] = useState({
+    allowDirectAssignment: true,
+  });
+
   useEffect(() => {
     if (!settingsQuery.data) return;
     const g = settingsQuery.data.find((s) => s.key === 'company.general_settings')
@@ -84,6 +89,9 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
     const n = settingsQuery.data.find((s) => s.key === 'company.email_notifications')
       ?.value as Partial<typeof notifications> | undefined;
     if (n) setNotifications((p) => ({ ...p, ...n }));
+    const a = settingsQuery.data.find((s) => s.key === 'company.asset_management_settings')
+      ?.value as Partial<typeof assetSettings> | undefined;
+    if (a) setAssetSettings((p) => ({ ...p, ...a }));
   }, [settingsQuery.data]);
 
   // Working days & holidays
@@ -273,6 +281,53 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
                     className="px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
                   >
                     Save Regional Settings
+                  </button>
+                </div>
+              </form>
+            )}
+            {!settingsQuery.isLoading && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveSettingMutation.mutate({
+                    key: 'company.asset_management_settings',
+                    value: assetSettings,
+                  });
+                }}
+                className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-4"
+              >
+                <div>
+                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                    Asset Management Settings
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Control whether authorized roles (with the <code>assets.direct_assign</code> permission) can assign assets directly to employees without an approved asset request.
+                  </p>
+                </div>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={assetSettings.allowDirectAssignment}
+                    onChange={(e) =>
+                      setAssetSettings((p) => ({ ...p, allowDirectAssignment: e.target.checked }))
+                    }
+                    className="mt-0.5 rounded border-slate-300 dark:border-slate-600"
+                  />
+                  <div>
+                    <div className="text-sm font-medium text-slate-900 dark:text-white">
+                      Allow Direct Asset Assignment (without an approved request)
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      When disabled, all asset assignments must fulfill an approved asset request. When enabled, only roles granted <code>assets.direct_assign</code> in Roles &amp; Permissions can perform direct assignments.
+                    </div>
+                  </div>
+                </label>
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
+                  >
+                    Save Asset Settings
                   </button>
                 </div>
               </form>

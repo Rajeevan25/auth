@@ -6,6 +6,7 @@ import {
   ClearanceDepartment,
   ClearanceItemStatus,
   OnboardingTaskStatus,
+  UserRole,
 } from '@prisma/client';
 import { LegalEntitiesService } from '../lifecycle/legal-entities.service';
 import { OffboardingService } from '../offboarding/offboarding.service';
@@ -15,7 +16,7 @@ import { ESignService } from '../platform/esign/esign.service';
 import { NumberingService } from '../platform/numbering/numbering.service';
 import { TemplatesService } from '../platform/templates/templates.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors';
 
 @Injectable()
 export class AssetsService implements OnModuleInit {
@@ -170,11 +171,101 @@ export class AssetsService implements OnModuleInit {
     });
   }
 
+  async getAssignmentPolicy(actorUserId: string, actorRole: string) {
+    const setting = await this.prisma.systemSetting.findUnique({
+      where: { key: 'company.asset_management_settings' },
+      select: { value: true },
+    });
+    const val = (setting?.value ?? null) as { allowDirectAssignment?: boolean } | null;
+    const allowDirectAssignment = val?.allowDirectAssignment ?? true;
+
+    let hasDirectAssignPermission = false;
+    if (actorRole === UserRole.SUPER_ADMIN) {
+      hasDirectAssignPermission = true;
+    } else {
+      const perm = await this.prisma.permission.findUnique({
+        where: { key: 'assets.direct_assign' },
+        select: { id: true },
+      });
+      if (!perm) {
+        hasDirectAssignPermission = (
+          [UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
+        ).includes(actorRole);
+      } else {
+        const [primaryMatch, assignedMatch] = await Promise.all([
+          this.prisma.rolePermission.findFirst({
+            where: {
+              permissionId: perm.id,
+              role: { code: actorRole, isActive: true },
+            },
+            select: { roleId: true },
+          }),
+          this.prisma.userRoleAssignment.findFirst({
+            where: {
+              userId: actorUserId,
+              role: {
+                isActive: true,
+                permissions: { some: { permissionId: perm.id } },
+              },
+            },
+            select: { id: true },
+          }),
+        ]);
+        hasDirectAssignPermission = Boolean(primaryMatch || assignedMatch);
+      }
+    }
+
+    return {
+      allowDirectAssignment,
+      hasDirectAssignPermission,
+      canDirectAssign: allowDirectAssignment && hasDirectAssignPermission,
+    };
+  }
+
   async listRequests(employeeId?: string) {
-    return this.prisma.assetRequest.findMany({
+    const requests = await this.prisma.assetRequest.findMany({
       where: employeeId ? { employeeId } : {},
       orderBy: { createdAt: 'desc' },
     });
+    if (requests.length === 0) return [];
+
+    const employeeIds = Array.from(new Set(requests.map((r) => r.employeeId)));
+    const categoryIds = Array.from(
+      new Set(requests.map((r) => r.categoryId).filter(Boolean) as string[]),
+    );
+    const fulfilledAssetIds = Array.from(
+      new Set(requests.map((r) => r.fulfilledAssetId).filter(Boolean) as string[]),
+    );
+
+    const [employees, categories, fulfilledAssets] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: employeeIds } },
+        select: { id: true, name: true, email: true },
+      }),
+      categoryIds.length > 0
+        ? this.prisma.assetCategory.findMany({
+            where: { id: { in: categoryIds } },
+            select: { id: true, name: true, code: true },
+          })
+        : Promise.resolve([]),
+      fulfilledAssetIds.length > 0
+        ? this.prisma.asset.findMany({
+            where: { id: { in: fulfilledAssetIds } },
+            select: { id: true, assetNumber: true, model: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const empMap = new Map(employees.map((e) => [e.id, e]));
+    const catMap = new Map(categories.map((c) => [c.id, c]));
+    const assetMap = new Map(fulfilledAssets.map((a) => [a.id, a]));
+
+    return requests.map((r) => ({
+      ...r,
+      employee: empMap.get(r.employeeId) ?? null,
+      category: r.categoryId ? catMap.get(r.categoryId) ?? null : null,
+      fulfilledAsset: r.fulfilledAssetId ? assetMap.get(r.fulfilledAssetId) ?? null : null,
+    }));
   }
 
   async createRequest(
@@ -232,7 +323,31 @@ export class AssetsService implements OnModuleInit {
     employeeId: string,
     issuedById: string,
     dto: { accessories?: string; expectedReturnDate?: string; requestId?: string },
+    actorRole?: string,
   ) {
+    if (dto.requestId) {
+      const req = await this.prisma.assetRequest.findUnique({ where: { id: dto.requestId } });
+      if (!req) throw new NotFoundError('Asset request not found');
+      if (req.employeeId !== employeeId) {
+        throw new BadRequestError('Asset request does not belong to the selected employee');
+      }
+      if (req.status !== AssetRequestStatus.APPROVED) {
+        throw new BadRequestError('Only APPROVED asset requests can be fulfilled');
+      }
+    } else if (actorRole) {
+      const policy = await this.getAssignmentPolicy(issuedById, actorRole);
+      if (!policy.allowDirectAssignment) {
+        throw new ForbiddenError(
+          'Direct asset assignment without an approved request is disabled in company asset-management settings.',
+        );
+      }
+      if (!policy.hasDirectAssignPermission) {
+        throw new ForbiddenError(
+          'You do not have permission (assets.direct_assign) to assign assets directly without an approved request.',
+        );
+      }
+    }
+
     const asset = await this.prisma.asset.findUnique({ where: { id: assetId } });
     if (!asset) throw new NotFoundError('Asset not found');
     if (asset.status !== AssetStatus.AVAILABLE) {

@@ -58,6 +58,13 @@ export class AssetsController {
     return { success: true, data };
   }
 
+  @Get('assignment-policy')
+  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  async assignmentPolicy(@Req() req: AuthenticatedRequest) {
+    const data = await this.service.getAssignmentPolicy(req.user!.userId, req.user!.role);
+    return { success: true, data };
+  }
+
   @Get('categories')
   async categories() {
     const data = await this.service.listCategories();
@@ -119,7 +126,13 @@ export class AssetsController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(assignSchema)) body: z.infer<typeof assignSchema>,
   ) {
-    const data = await this.service.assignAsset(id, body.employeeId, req.user!.userId, body);
+    const data = await this.service.assignAsset(
+      id,
+      body.employeeId,
+      req.user!.userId,
+      body,
+      req.user!.role,
+    );
     return { success: true, data };
   }
 

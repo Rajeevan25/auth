@@ -39,14 +39,29 @@ export interface AssetRequestItem {
   id: string;
   requestNumber: string;
   employeeId: string;
+  categoryId?: string | null;
   title: string;
+  justification?: string | null;
   source: string;
   status: string;
+  fulfilledAssetId?: string | null;
   createdAt: string;
+  employee?: { id: string; name: string; email: string } | null;
+  category?: { id: string; name: string; code: string } | null;
+  fulfilledAsset?: { id: string; assetNumber: string; model: string } | null;
+}
+
+export interface AssetAssignmentPolicy {
+  allowDirectAssignment: boolean;
+  hasDirectAssignPermission: boolean;
+  canDirectAssign: boolean;
 }
 
 export const getAssetsOverview = () =>
   api.get<{ success: boolean; data: Record<string, number> }>('/assets/overview');
+
+export const getAssetAssignmentPolicy = () =>
+  api.get<{ success: boolean; data: AssetAssignmentPolicy }>('/assets/assignment-policy');
 
 export const listAssetCategories = () =>
   api.get<{ success: boolean; data: AssetCategoryItem[] }>('/assets/categories');

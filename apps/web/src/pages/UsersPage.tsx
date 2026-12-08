@@ -405,9 +405,17 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
   });
 
   const mutation = useMutation({
-    mutationFn: (data: EditOrgForm) => updateUserOrg(target.id, data),
+    mutationFn: (data: EditOrgForm) =>
+      updateUserOrg(target.id, {
+        role: data.role,
+        departmentId: data.departmentId || null,
+        designationId: data.designationId || null,
+        managerId: data.managerId || null,
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['user-detail', target.id] });
+      qc.invalidateQueries({ queryKey: ['employee-timeline', target.id] });
       onClose();
     },
   });
