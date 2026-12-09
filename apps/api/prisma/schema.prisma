@@ -6547,3 +6547,1081 @@ model BenefitClaim {
   @@index([employeeId, status])
   @@map("benefit_claims")
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 1 (HCM): HR HELPDESK & KNOWLEDGE BASE (MODULE 17)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model HrCaseCategory {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  name            String
+  description     String?
+  defaultPriority String   @default("NORMAL") // CRITICAL | HIGH | NORMAL | LOW
+  isConfidential  Boolean  @default(false)
+  subcategories   String[] @default([])
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  cases HrCase[]
+
+  @@map("hr_case_categories")
+}
+
+model HrCaseSlaPolicy {
+  id                   String   @id @default(uuid())
+  priority             String   @unique // CRITICAL | HIGH | NORMAL | LOW
+  firstResponseMinutes Int
+  resolutionMinutes    Int
+  isActive             Boolean  @default(true)
+  updatedAt            DateTime @updatedAt
+
+  @@map("hr_case_sla_policies")
+}
+
+model HrCase {
+  id               String    @id @default(uuid())
+  caseNumber       String    @unique
+  employeeId       String
+  categoryId       String?
+  subcategoryName  String?
+  subject          String
+  description      String
+  priority         String    @default("NORMAL") // CRITICAL | HIGH | NORMAL | LOW
+  status           String    @default("OPEN") // OPEN | TRIAGED | ASSIGNED | IN_PROGRESS | WAITING_FOR_EMPLOYEE | WAITING_FOR_DEPARTMENT | RESOLVED | CLOSED | REOPENED | CANCELLED | ESCALATED
+  isConfidential   Boolean   @default(false)
+  assignedTeam     String?
+  assignedToId     String?
+  firstRespondedAt DateTime?
+  resolvedAt       DateTime?
+  closedAt         DateTime?
+  slaResponseDueAt DateTime?
+  slaResolveDueAt  DateTime?
+  slaBreached      Boolean   @default(false)
+  rating           Int?
+  feedbackComment  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  category      HrCaseCategory?       @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  messages      HrCaseMessage[]
+  statusHistory HrCaseStatusHistory[]
+  accessMembers HrCaseAccessMember[]
+
+  @@index([employeeId, status])
+  @@index([assignedToId, status])
+  @@index([isConfidential, status])
+  @@map("hr_cases")
+}
+
+model HrCaseMessage {
+  id             String   @id @default(uuid())
+  caseId         String
+  senderId       String
+  isInternalNote Boolean  @default(false)
+  body           String
+  createdAt      DateTime @default(now())
+
+  hrCase HrCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("hr_case_messages")
+}
+
+model HrCaseStatusHistory {
+  id          String   @id @default(uuid())
+  caseId      String
+  fromStatus  String?
+  toStatus    String
+  changedById String
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  hrCase HrCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("hr_case_status_history")
+}
+
+model HrCaseAccessMember {
+  id          String   @id @default(uuid())
+  caseId      String
+  userId      String
+  grantedById String
+  createdAt   DateTime @default(now())
+
+  hrCase HrCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@unique([caseId, userId])
+  @@map("hr_case_access_members")
+}
+
+model HrKnowledgeArticle {
+  id              String    @id @default(uuid())
+  slug            String    @unique
+  title           String
+  category        String
+  summary         String?
+  content         String
+  tags            String[]  @default([])
+  version         Int       @default(1)
+  status          String    @default("PUBLISHED") // DRAFT | PUBLISHED | ARCHIVED
+  helpfulCount    Int       @default(0)
+  notHelpfulCount Int       @default(0)
+  authorId        String
+  publishedAt     DateTime?
+  reviewDate      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, category])
+  @@map("hr_knowledge_articles")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 1 (HCM): POLICY MANAGEMENT (MODULE 18)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model CompanyPolicy {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  title           String
+  category        String
+  description     String?
+  ownerId         String
+  status          String   @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  requiresAck     Boolean  @default(true)
+  reviewCycleDays Int      @default(365)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  versions   CompanyPolicyVersion[]
+  exceptions PolicyException[]
+
+  @@index([status, category])
+  @@map("company_policies")
+}
+
+model CompanyPolicyVersion {
+  id            String    @id @default(uuid())
+  policyId      String
+  versionNumber String
+  content       String
+  changeSummary String?
+  effectiveDate DateTime  @db.Date
+  expiryDate    DateTime? @db.Date
+  status        String    @default("DRAFT") // DRAFT | IN_REVIEW | PUBLISHED | SUPERSEDED
+  authorId      String
+  approvedById  String?
+  publishedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  policy    CompanyPolicy       @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  campaigns PolicyAckCampaign[]
+  acks      CompanyPolicyAck[]
+
+  @@unique([policyId, versionNumber])
+  @@index([policyId, status])
+  @@map("company_policy_versions")
+}
+
+model PolicyAckCampaign {
+  id              String    @id @default(uuid())
+  policyVersionId String
+  title           String
+  targetScope     String    @default("ALL") // ALL | DEPARTMENT | ROLE
+  targetIds       String[]  @default([])
+  dueDate         DateTime? @db.Date
+  status          String    @default("ACTIVE") // ACTIVE | CLOSED
+  createdById     String
+  createdAt       DateTime  @default(now())
+
+  policyVersion CompanyPolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+  acks          CompanyPolicyAck[]
+
+  @@index([status, dueDate])
+  @@map("policy_ack_campaigns")
+}
+
+model CompanyPolicyAck {
+  id              String   @id @default(uuid())
+  campaignId      String?
+  policyVersionId String
+  employeeId      String
+  acknowledgedAt  DateTime @default(now())
+  ackStatement    String?
+  ipAddress       String?
+  userAgent       String?
+
+  campaign      PolicyAckCampaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  policyVersion CompanyPolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([policyVersionId, employeeId])
+  @@index([employeeId, acknowledgedAt])
+  @@map("company_policy_acks")
+}
+
+model PolicyException {
+  id           String    @id @default(uuid())
+  policyId     String
+  employeeId   String?
+  departmentId String?
+  reason       String
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED | EXPIRED
+  validUntil   DateTime? @db.Date
+  reviewedById String?
+  reviewNote   String?
+  createdAt    DateTime  @default(now())
+
+  policy CompanyPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@index([policyId, status])
+  @@map("policy_exceptions")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 2 (HCM): SKILLS & CAREER FRAMEWORK (MODULE 13)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model Skill {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  name            String   @unique
+  category        String
+  description     String?
+  skillType       String   @default("TECHNICAL") // TECHNICAL | SOFT | LEADERSHIP | DOMAIN
+  relatedSkillIds String[] @default([])
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  employeeSkills   EmployeeSkill[]
+  jobProfileSkills JobProfileSkill[]
+
+  @@index([category, isActive])
+  @@map("skills")
+}
+
+model EmployeeSkill {
+  id                 String    @id @default(uuid())
+  employeeId         String
+  skillId            String
+  selfLevel          Int       @default(1) // 1..5
+  managerLevel       Int?
+  verifiedLevel      Int?
+  verificationSource String?   // COURSE | CERTIFICATION | ASSESSMENT | MANAGER
+  lastAssessedAt     DateTime  @default(now())
+  expiresAt          DateTime? @db.Date
+  updatedAt          DateTime  @updatedAt
+
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, skillId])
+  @@index([employeeId])
+  @@map("employee_skills")
+}
+
+model JobProfile {
+  id               String   @id @default(uuid())
+  code             String   @unique
+  title            String
+  jobFamily        String
+  gradeLevel       String?
+  designationId    String?
+  description      String?
+  responsibilities String?
+  nextRoleIds      String[] @default([])
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  skills          JobProfileSkill[]
+  careerPathSteps CareerPathStep[]
+
+  @@index([jobFamily, isActive])
+  @@map("job_profiles")
+}
+
+model JobProfileSkill {
+  id            String  @id @default(uuid())
+  jobProfileId  String
+  skillId       String
+  requiredLevel Int     @default(3) // 1..5
+  isMandatory   Boolean @default(true)
+
+  jobProfile JobProfile @relation(fields: [jobProfileId], references: [id], onDelete: Cascade)
+  skill      Skill      @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([jobProfileId, skillId])
+  @@map("job_profile_skills")
+}
+
+model CareerPath {
+  id          String   @id @default(uuid())
+  name        String
+  jobFamily   String
+  description String?
+  createdAt   DateTime @default(now())
+
+  steps CareerPathStep[]
+
+  @@map("career_paths")
+}
+
+model CareerPathStep {
+  id           String @id @default(uuid())
+  careerPathId String
+  jobProfileId String
+  stepOrder    Int
+  track        String @default("TECHNICAL") // TECHNICAL | MANAGEMENT | SPECIALIST
+
+  careerPath CareerPath @relation(fields: [careerPathId], references: [id], onDelete: Cascade)
+  jobProfile JobProfile @relation(fields: [jobProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([careerPathId, jobProfileId])
+  @@map("career_path_steps")
+}
+
+model InternalOpportunity {
+  id               String   @id @default(uuid())
+  title            String
+  type             String   @default("VACANCY") // VACANCY | GIG | PROJECT | MENTORSHIP
+  departmentName   String?
+  description      String
+  requiredSkillIds String[] @default([])
+  commitmentHours  Int?
+  durationWeeks    Int?
+  status           String   @default("OPEN") // OPEN | CLOSED
+  publishedById    String
+  createdAt        DateTime @default(now())
+
+  applications InternalApplication[]
+
+  @@index([status, type])
+  @@map("internal_opportunities")
+}
+
+model InternalApplication {
+  id            String   @id @default(uuid())
+  opportunityId String
+  employeeId    String
+  coverNote     String?
+  status        String   @default("APPLIED") // APPLIED | SHORTLISTED | INTERVIEWING | SELECTED | DECLINED
+  reviewerNote  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  opportunity InternalOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, employeeId])
+  @@index([employeeId])
+  @@map("internal_applications")
+}
+
+model MentorshipRelationship {
+  id        String    @id @default(uuid())
+  mentorId  String
+  menteeId  String
+  focusArea String
+  status    String    @default("REQUESTED") // REQUESTED | ACTIVE | COMPLETED | CANCELLED
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+  createdAt DateTime  @default(now())
+
+  @@index([mentorId, status])
+  @@index([menteeId, status])
+  @@map("mentorship_relationships")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 2 (HCM): LEARNING MANAGEMENT SYSTEM (MODULE 10)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model LearningCourse {
+  id              String   @id @default(uuid())
+  code            String   @unique
+  title           String
+  description     String?
+  category        String
+  level           String   @default("BEGINNER") // BEGINNER | INTERMEDIATE | ADVANCED
+  durationMinutes Int      @default(60)
+  format          String   @default("VIDEO") // VIDEO | DOCUMENT | SCORM | CLASSROOM | LIVE | EXTERNAL
+  provider        String   @default("Internal")
+  language        String   @default("English")
+  isMandatory     Boolean  @default(false)
+  validityDays    Int?
+  skillIds        String[] @default([])
+  prerequisiteIds String[] @default([])
+  status          String   @default("PUBLISHED") // DRAFT | PUBLISHED | ARCHIVED
+  createdById     String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  modules      LearningCourseModule[]
+  enrollments  LearningEnrollment[]
+  pathLinks    LearningPathCourse[]
+  questions    LearningQuizQuestion[]
+  sessions     LearningSession[]
+  certificates LearningCertificate[]
+
+  @@index([status, category])
+  @@map("learning_courses")
+}
+
+model LearningCourseModule {
+  id              String  @id @default(uuid())
+  courseId        String
+  title           String
+  sortOrder       Int     @default(1)
+  contentType     String  @default("VIDEO") // VIDEO | PDF | SCORM | LINK | QUIZ | ASSIGNMENT
+  contentUrl      String?
+  durationMinutes Int     @default(15)
+  scormVersion    String?
+
+  course LearningCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, sortOrder])
+  @@map("learning_course_modules")
+}
+
+model LearningPath {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  title        String
+  description  String?
+  targetRole   String?
+  isSequential Boolean  @default(true)
+  status       String   @default("PUBLISHED") // DRAFT | PUBLISHED | ARCHIVED
+  createdAt    DateTime @default(now())
+
+  courses LearningPathCourse[]
+
+  @@map("learning_paths")
+}
+
+model LearningPathCourse {
+  id             String  @id @default(uuid())
+  learningPathId String
+  courseId       String
+  sortOrder      Int     @default(1)
+  isMandatory    Boolean @default(true)
+
+  learningPath LearningPath   @relation(fields: [learningPathId], references: [id], onDelete: Cascade)
+  course       LearningCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([learningPathId, courseId])
+  @@map("learning_path_courses")
+}
+
+model LearningEnrollment {
+  id                  String    @id @default(uuid())
+  courseId            String
+  employeeId          String
+  assignedById        String?
+  assignmentType      String    @default("VOLUNTARY") // VOLUNTARY | MANDATORY | IDP | PATH
+  developmentActionId String?
+  dueDate             DateTime? @db.Date
+  status              String    @default("ENROLLED") // ENROLLED | IN_PROGRESS | COMPLETED | OVERDUE
+  progressPercent     Int       @default(0)
+  score               Int?
+  scormRuntimeData    Json?
+  startedAt           DateTime?
+  completedAt         DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  course   LearningCourse        @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  attempts LearningQuizAttempt[]
+
+  @@unique([courseId, employeeId])
+  @@index([employeeId, status])
+  @@map("learning_enrollments")
+}
+
+model LearningQuizQuestion {
+  id            String @id @default(uuid())
+  courseId      String
+  questionText  String
+  questionType  String @default("MCQ") // MCQ | MULTI_SELECT | TRUE_FALSE
+  options       Json
+  correctAnswer Json
+  points        Int    @default(1)
+
+  course LearningCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId])
+  @@map("learning_quiz_questions")
+}
+
+model LearningQuizAttempt {
+  id           String   @id @default(uuid())
+  enrollmentId String
+  employeeId   String
+  scorePercent Int
+  passed       Boolean
+  answers      Json
+  attemptedAt  DateTime @default(now())
+
+  enrollment LearningEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+
+  @@index([enrollmentId])
+  @@map("learning_quiz_attempts")
+}
+
+model LearningCertificate {
+  id                String    @id @default(uuid())
+  certificateNumber String    @unique
+  employeeId        String
+  courseId          String
+  issuedAt          DateTime  @default(now())
+  expiresAt         DateTime? @db.Date
+  verificationCode  String    @unique
+  status            String    @default("ACTIVE") // ACTIVE | REVOKED
+
+  course LearningCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("learning_certificates")
+}
+
+model LearningSession {
+  id                String   @id @default(uuid())
+  courseId          String
+  title             String
+  trainerName       String
+  isExternalTrainer Boolean  @default(false)
+  locationOrUrl     String?
+  startsAt          DateTime
+  endsAt            DateTime
+  maxParticipants   Int      @default(30)
+  status            String   @default("SCHEDULED") // SCHEDULED | COMPLETED | CANCELLED
+
+  course       LearningCourse               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  participants LearningSessionParticipant[]
+
+  @@index([courseId, startsAt])
+  @@map("learning_sessions")
+}
+
+model LearningSessionParticipant {
+  id              String   @id @default(uuid())
+  sessionId       String
+  employeeId      String
+  registeredAt    DateTime @default(now())
+  attended        Boolean  @default(false)
+  feedbackRating  Int?
+  feedbackComment String?
+
+  session LearningSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, employeeId])
+  @@map("learning_session_participants")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 2 (HCM): EMPLOYEE REFERRAL PROGRAM (MODULE 14)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model ReferralCampaign {
+  id            String    @id @default(uuid())
+  code          String    @unique
+  title         String
+  description   String?
+  bonusAmount   Decimal   @db.Decimal(14, 2)
+  currency      String    @default("LKR")
+  retentionDays Int       @default(180)
+  startsAt      DateTime  @db.Date
+  endsAt        DateTime? @db.Date
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  referrals EmployeeReferral[]
+
+  @@map("referral_campaigns")
+}
+
+model EmployeeReferral {
+  id                String    @id @default(uuid())
+  referralCode      String    @unique
+  referrerId        String
+  campaignId        String?
+  vacancyId         String?
+  positionTitle     String
+  candidateName     String
+  candidateEmail    String
+  candidatePhone    String?
+  relationship      String?
+  consentConfirmed  Boolean   @default(true)
+  notes             String?
+  status            String    @default("SUBMITTED") // SUBMITTED | SCREENING | INTERVIEWING | OFFERED | HIRED | RETENTION_MET | BONUS_APPROVED | PAID | REJECTED
+  hiredAt           DateTime? @db.Date
+  eligibleBonusDate DateTime? @db.Date
+  bonusAmount       Decimal?  @db.Decimal(14, 2)
+  bonusStatus       String    @default("PENDING") // PENDING | APPROVED | PAID | INELIGIBLE
+  reviewedById      String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  campaign ReferralCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@index([referrerId, status])
+  @@index([candidateEmail])
+  @@map("employee_referrals")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 3 (HCM): COMPENSATION PLANNING (MODULE 12)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model CompensationCycle {
+  id            String    @id @default(uuid())
+  code          String    @unique
+  title         String
+  cycleYear     Int
+  currency      String    @default("LKR")
+  totalBudget   Decimal   @db.Decimal(14, 2)
+  effectiveDate DateTime  @db.Date
+  status        String    @default("DRAFT") // DRAFT | OPEN | IN_REVIEW | APPROVED | LOCKED
+  createdById   String
+  approvedById  String?
+  approvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  budgetPools  CompensationBudgetPool[]
+  meritRules   CompensationMeritRule[]
+  proposals    CompensationProposal[]
+
+  @@map("compensation_cycles")
+}
+
+model CompensationBudgetPool {
+  id              String  @id @default(uuid())
+  cycleId         String
+  departmentName  String
+  allocatedBudget Decimal @db.Decimal(14, 2)
+  proposedAmount  Decimal @default(0) @db.Decimal(14, 2)
+  approvedAmount  Decimal @default(0) @db.Decimal(14, 2)
+
+  cycle CompensationCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, departmentName])
+  @@map("compensation_budget_pools")
+}
+
+model CompensationMeritRule {
+  id               String  @id @default(uuid())
+  cycleId          String
+  performanceLabel String  // EXCEPTIONAL | EXCEEDS | MEETS | NEEDS_IMPROVEMENT
+  minPercent       Decimal @db.Decimal(5, 2)
+  maxPercent       Decimal @db.Decimal(5, 2)
+
+  cycle CompensationCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, performanceLabel])
+  @@map("compensation_merit_rules")
+}
+
+model CompensationProposal {
+  id                 String    @id @default(uuid())
+  cycleId            String
+  employeeId         String
+  managerId          String
+  departmentName     String?
+  currentSalary      Decimal   @db.Decimal(14, 2)
+  performanceRating  String?
+  proposedIncreasePct Decimal  @default(0) @db.Decimal(5, 2)
+  proposedNewSalary  Decimal   @db.Decimal(14, 2)
+  proposedBonus      Decimal   @default(0) @db.Decimal(14, 2)
+  justification      String?
+  hrComment          String?
+  status             String    @default("DRAFT") // DRAFT | SUBMITTED | HR_REVIEWED | APPROVED | REJECTED
+  approvedById       String?
+  approvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  cycle CompensationCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, employeeId])
+  @@index([managerId, status])
+  @@map("compensation_proposals")
+}
+
+model TotalRewardsSnapshot {
+  id                    String   @id @default(uuid())
+  employeeId            String
+  year                  Int
+  currency              String   @default("LKR")
+  baseSalaryAnnual      Decimal  @db.Decimal(14, 2)
+  allowancesAnnual      Decimal  @default(0) @db.Decimal(14, 2)
+  bonusActual           Decimal  @default(0) @db.Decimal(14, 2)
+  employerBenefitsValue Decimal  @default(0) @db.Decimal(14, 2)
+  retirementContrib     Decimal  @default(0) @db.Decimal(14, 2)
+  notes                 String?
+  generatedAt           DateTime @default(now())
+
+  @@unique([employeeId, year])
+  @@map("employee_total_rewards_snapshots")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 3 (HCM): SUCCESSION PLANNING & TALENT REVIEW (MODULE 11)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model TalentReviewCycle {
+  id        String   @id @default(uuid())
+  code      String   @unique
+  title     String
+  year      Int
+  status    String   @default("OPEN") // OPEN | CALIBRATION | CLOSED
+  createdAt DateTime @default(now())
+
+  placements TalentNineBoxPlacement[]
+
+  @@map("talent_review_cycles")
+}
+
+model TalentNineBoxPlacement {
+  id                  String   @id @default(uuid())
+  cycleId             String
+  employeeId          String
+  assessorId          String
+  originalPerformance String   // LOW | MODERATE | HIGH
+  originalPotential   String   // LOW | MODERATE | HIGH
+  calibratedPerf      String?
+  calibratedPotential String?
+  boxLabel            String
+  calibrationNote     String?
+  calibratedById      String?
+  flightRiskLevel     String   @default("LOW") // LOW | MEDIUM | HIGH
+  flightRiskBasis     String?
+  updatedAt           DateTime @updatedAt
+
+  cycle TalentReviewCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, employeeId])
+  @@map("talent_nine_box_placements")
+}
+
+model CriticalPosition {
+  id                  String   @id @default(uuid())
+  title               String
+  departmentName      String
+  currentHolderId     String?
+  criticalityLevel    String   @default("HIGH") // CRITICAL | HIGH | MEDIUM
+  vacancyImpact       String?
+  requiredSkills      String[] @default([])
+  vacancyRisk         String   @default("MEDIUM") // LOW | MEDIUM | HIGH
+  replacementTimeline String?
+  createdAt           DateTime @default(now())
+
+  successors SuccessionCandidate[]
+
+  @@map("critical_positions")
+}
+
+model SuccessionCandidate {
+  id                  String    @id @default(uuid())
+  criticalPositionId  String
+  candidateEmployeeId String
+  readinessLevel      String    @default("ONE_TO_TWO_YEARS") // READY_NOW | WITHIN_1_YEAR | ONE_TO_TWO_YEARS | LONG_TERM
+  competencyGaps      String?
+  developmentNotes    String?
+  assessedById        String
+  lastReviewDate      DateTime  @default(now())
+
+  criticalPosition CriticalPosition @relation(fields: [criticalPositionId], references: [id], onDelete: Cascade)
+
+  @@unique([criticalPositionId, candidateEmployeeId])
+  @@map("succession_candidates")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 3 (HCM): GRIEVANCE & DISCIPLINARY MANAGEMENT (MODULE 19 - RESTRICTED)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model GrievanceCase {
+  id               String    @id @default(uuid())
+  caseNumber       String    @unique
+  reporterId       String?   // Null for anonymous ethics hotline reports
+  isAnonymous      Boolean   @default(false)
+  subjectEmployeeId String?
+  caseType         String    @default("GRIEVANCE") // GRIEVANCE | MISCONDUCT | HARASSMENT | WHISTLEBLOW | DISCIPLINARY
+  severity         String    @default("MEDIUM") // LOW | MEDIUM | HIGH | CRITICAL
+  title            String
+  description      String
+  status           String    @default("INTAKE") // INTAKE | TRIAGE | INVESTIGATION | HEARING | OUTCOME | APPEAL | CLOSED
+  leadInvestigatorId String?
+  legalHold        Boolean   @default(false)
+  outcomeSummary   String?
+  closedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  accessMembers       GrievanceAccessMember[]
+  investigations      GrievanceInvestigationNote[]
+  disciplinaryActions DisciplinaryAction[]
+  appeals             GrievanceAppeal[]
+
+  @@index([status, severity])
+  @@map("grievance_cases")
+}
+
+model GrievanceAccessMember {
+  id          String   @id @default(uuid())
+  caseId      String
+  userId      String
+  roleInCase  String   @default("INVESTIGATOR") // INVESTIGATOR | LEGAL | COMMITTEE | HR_LEAD
+  grantedById String
+  createdAt   DateTime @default(now())
+
+  grievanceCase GrievanceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@unique([caseId, userId])
+  @@map("grievance_access_members")
+}
+
+model GrievanceInvestigationNote {
+  id        String   @id @default(uuid())
+  caseId    String
+  authorId  String
+  noteType  String   @default("FINDING") // FINDING | INTERVIEW | EVIDENCE
+  content   String
+  createdAt DateTime @default(now())
+
+  grievanceCase GrievanceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId, createdAt])
+  @@map("grievance_investigation_notes")
+}
+
+model DisciplinaryAction {
+  id          String    @id @default(uuid())
+  caseId      String
+  employeeId  String
+  actionType  String    // VERBAL_WARNING | WRITTEN_WARNING | FINAL_WARNING | SUSPENSION | PIP | TERMINATION_REC
+  description String
+  issuedById  String
+  effectiveAt DateTime  @db.Date
+  expiresAt   DateTime? @db.Date
+  status      String    @default("ACTIVE") // ACTIVE | EXPIRED | APPEALED | OVERTURNED
+  createdAt   DateTime  @default(now())
+
+  grievanceCase GrievanceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, status])
+  @@map("disciplinary_actions")
+}
+
+model GrievanceAppeal {
+  id           String    @id @default(uuid())
+  caseId       String
+  appellantId  String
+  grounds      String
+  status       String    @default("SUBMITTED") // SUBMITTED | UNDER_REVIEW | UPHELD | DISMISSED
+  decisionNote String?
+  decidedById  String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  grievanceCase GrievanceCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@map("grievance_appeals")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 4 (HCM): ENGAGEMENT & SURVEYS (MODULE 15)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model EngagementSurvey {
+  id             String    @id @default(uuid())
+  title          String
+  description    String?
+  surveyType     String    @default("PULSE") // PULSE | ANNUAL | ONBOARDING | EXIT | ENPS | CULTURE
+  isAnonymous    Boolean   @default(true)
+  minGroupSize   Int       @default(5)
+  status         String    @default("DRAFT") // DRAFT | ACTIVE | CLOSED
+  opensAt        DateTime?
+  closesAt       DateTime?
+  createdById    String
+  createdAt      DateTime  @default(now())
+
+  questions      EngagementSurveyQuestion[]
+  participations EngagementSurveyParticipation[]
+  responses      EngagementSurveyResponse[]
+  actionPlans    EngagementActionPlan[]
+
+  @@map("engagement_surveys")
+}
+
+model EngagementSurveyQuestion {
+  id           String  @id @default(uuid())
+  surveyId     String
+  sortOrder    Int     @default(1)
+  questionText String
+  questionType String  @default("LIKERT") // LIKERT | NPS | SINGLE_CHOICE | TEXT | YES_NO
+  options      Json?
+  isRequired   Boolean @default(true)
+
+  survey EngagementSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@map("engagement_survey_questions")
+}
+
+model EngagementSurveyParticipation {
+  id          String   @id @default(uuid())
+  surveyId    String
+  employeeId  String
+  submittedAt DateTime @default(now())
+
+  survey EngagementSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@unique([surveyId, employeeId])
+  @@map("engagement_survey_participations")
+}
+
+// Intentionally has NO employeeId column when survey.isAnonymous = true
+model EngagementSurveyResponse {
+  id             String   @id @default(uuid())
+  surveyId       String
+  employeeId     String?  // Only populated for non-anonymous surveys
+  departmentName String?
+  npsScore       Int?     // 0..10 for eNPS
+  answers        Json
+  submittedAt    DateTime @default(now())
+
+  survey EngagementSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@index([surveyId])
+  @@map("engagement_survey_responses")
+}
+
+model EngagementActionPlan {
+  id             String    @id @default(uuid())
+  surveyId       String
+  issue          String
+  action         String
+  ownerId        String
+  dueDate        DateTime? @db.Date
+  successMeasure String?
+  status         String    @default("OPEN") // OPEN | IN_PROGRESS | COMPLETED
+  createdAt      DateTime  @default(now())
+
+  survey EngagementSurvey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+
+  @@map("engagement_action_plans")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 4 (HCM): SOCIAL INTRANET & ANNOUNCEMENTS (MODULE 16)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model IntranetPost {
+  id          String    @id @default(uuid())
+  authorId    String
+  postType    String    @default("NEWS") // NEWS | ANNOUNCEMENT | KUDOS | EVENT | POLL
+  title       String
+  body        String
+  isPinned    Boolean   @default(false)
+  requiresAck Boolean   @default(false)
+  expiresAt   DateTime?
+  eventDate   DateTime?
+  eventLoc    String?
+  createdAt   DateTime  @default(now())
+
+  reactions IntranetPostReaction[]
+  comments  IntranetPostComment[]
+  acks      IntranetAnnouncementAck[]
+  pollOpts  IntranetPollOption[]
+
+  @@index([postType, createdAt])
+  @@map("intranet_posts")
+}
+
+model IntranetPostReaction {
+  id        String   @id @default(uuid())
+  postId    String
+  userId    String
+  emoji     String   @default("LIKE") // LIKE | CELEBRATE | HEART | APPLAUSE
+  createdAt DateTime @default(now())
+
+  post IntranetPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("intranet_post_reactions")
+}
+
+model IntranetPostComment {
+  id        String   @id @default(uuid())
+  postId    String
+  authorId  String
+  body      String
+  createdAt DateTime @default(now())
+
+  post IntranetPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@map("intranet_post_comments")
+}
+
+model IntranetAnnouncementAck {
+  id             String   @id @default(uuid())
+  postId         String
+  employeeId     String
+  acknowledgedAt DateTime @default(now())
+
+  post IntranetPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, employeeId])
+  @@map("intranet_announcement_acks")
+}
+
+model IntranetPollOption {
+  id        String @id @default(uuid())
+  postId    String
+  label     String
+  voteCount Int    @default(0)
+
+  post  IntranetPost       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  votes IntranetPollVote[]
+
+  @@map("intranet_poll_options")
+}
+
+model IntranetPollVote {
+  id       String @id @default(uuid())
+  optionId String
+  postId   String
+  userId   String
+
+  option IntranetPollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("intranet_poll_votes")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PHASE 4 (HCM): TRAVEL REQUESTS (MODULE 20 - INTEGRATES WITH EXPENSES)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+model TravelRequest {
+  id             String    @id @default(uuid())
+  requestNumber  String    @unique
+  employeeId     String
+  purpose        String
+  destination    String
+  departureDate  DateTime  @db.Date
+  returnDate     DateTime  @db.Date
+  estimatedCost  Decimal   @db.Decimal(14, 2)
+  currency       String    @default("LKR")
+  travelMode     String    @default("FLIGHT") // FLIGHT | TRAIN | VEHICLE | OTHER
+  advanceNeeded  Boolean   @default(false)
+  advanceAmount  Decimal   @default(0) @db.Decimal(14, 2)
+  status         String    @default("SUBMITTED") // SUBMITTED | APPROVED | REJECTED | COMPLETED | CANCELLED
+  approvedById   String?
+  approvedAt     DateTime?
+  notes          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([employeeId, status])
+  @@map("travel_requests")
+}

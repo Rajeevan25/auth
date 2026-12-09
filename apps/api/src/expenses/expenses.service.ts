@@ -70,6 +70,41 @@ export class ExpensesService {
       throw new BadRequestException('At least one expense item is required.');
     }
 
+    const tripRef = input.tripReference?.trim();
+    if (tripRef) {
+      const travelReq = await this.prisma.travelRequest.findUnique({
+        where: { requestNumber: tripRef },
+      });
+      if (!travelReq) {
+        throw new BadRequestException(`Travel request ${tripRef} not found.`);
+      }
+      if (travelReq.employeeId !== employeeId) {
+        throw new BadRequestException(
+          'You can only claim expenses against your own travel request.',
+        );
+      }
+      if (!['APPROVED', 'COMPLETED'].includes(travelReq.status)) {
+        throw new BadRequestException(
+          'Travel request must be approved before claiming travel expenses.',
+        );
+      }
+    } else {
+      const cats = await this.prisma.expenseCategory.findMany({
+        where: { id: { in: input.items.map((i) => i.categoryId) } },
+        select: { code: true, name: true },
+      });
+      const hasTravelCat = cats.some(
+        (c) =>
+          c.code.toUpperCase().includes('TRAVEL') ||
+          c.name.toUpperCase().includes('TRAVEL'),
+      );
+      if (hasTravelCat) {
+        throw new BadRequestException(
+          'An approved Travel Request reference (e.g. TRV-00001) is required for travel expenses.',
+        );
+      }
+    }
+
     const user = await this.prisma.user.findUnique({
       where: { id: employeeId },
       select: { departmentId: true },

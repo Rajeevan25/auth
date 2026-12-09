@@ -73,6 +73,21 @@ import { ShiftRosteringPage } from '../pages/ShiftRosteringPage';
 import { BenefitsAdminPage } from '../pages/BenefitsAdminPage';
 import { MyBenefitsPage } from '../pages/MyBenefitsPage';
 import { LifecycleReportsPage } from '../pages/LifecycleReportsPage';
+import { MyHelpdeskPage } from '../pages/MyHelpdeskPage';
+import { HrHelpdeskAdminPage } from '../pages/HrHelpdeskAdminPage';
+import { MyPoliciesPage } from '../pages/MyPoliciesPage';
+import { PolicyManagementPage } from '../pages/PolicyManagementPage';
+import { MyLearningPage } from '../pages/MyLearningPage';
+import { MySkillsCareerPage } from '../pages/MySkillsCareerPage';
+import { MyReferralsPage } from '../pages/MyReferralsPage';
+import { LmsAdminPage } from '../pages/LmsAdminPage';
+import { MyTotalRewardsPage } from '../pages/MyTotalRewardsPage';
+import { CompensationPlanningPage } from '../pages/CompensationPlanningPage';
+import { SuccessionTalentPage } from '../pages/SuccessionTalentPage';
+import { GrievanceManagementPage } from '../pages/GrievanceManagementPage';
+import { EngagementSurveysPage } from '../pages/EngagementSurveysPage';
+import { IntranetFeedPage } from '../pages/IntranetFeedPage';
+import { TravelRequestsPage } from '../pages/TravelRequestsPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
 import { ROUTE_ROLES } from './routeAccess';
@@ -120,6 +135,16 @@ export const AppRoutes: React.FC = () => {
         <Route path="/me/assets" element={<MyAssetsPage />} />
         <Route path="/me/loans" element={<MyLoansPage />} />
         <Route path="/me/benefits" element={<MyBenefitsPage />} />
+        <Route path="/me/helpdesk" element={<MyHelpdeskPage />} />
+        <Route path="/me/policies" element={<MyPoliciesPage />} />
+        <Route path="/me/learning" element={<MyLearningPage />} />
+        <Route path="/me/skills-career" element={<MySkillsCareerPage />} />
+        <Route path="/me/referrals" element={<MyReferralsPage />} />
+        <Route path="/me/total-rewards" element={<MyTotalRewardsPage />} />
+        <Route path="/me/grievances" element={<GrievanceManagementPage mode="employee" />} />
+        <Route path="/me/engagement" element={<EngagementSurveysPage mode="employee" />} />
+        <Route path="/intranet" element={<IntranetFeedPage />} />
+        <Route path="/me/travel" element={<TravelRequestsPage />} />
         <Route path="/me/onboarding" element={<MyOnboardingPage />} />
         <Route path="/me/resignation" element={<MyResignationPage />} />
         <Route path="/sign/:requestId" element={<SignDocumentPage />} />
@@ -195,6 +220,13 @@ export const AppRoutes: React.FC = () => {
         <Route path="/hr/services/documents" element={<EmployeeDocumentsPage />} />
         <Route path="/hr/services/assets" element={<AssetManagementPage />} />
         <Route path="/hr/services/benefits" element={<BenefitsAdminPage />} />
+        <Route path="/hr/helpdesk" element={<HrHelpdeskAdminPage />} />
+        <Route path="/hr/policies" element={<PolicyManagementPage />} />
+        <Route path="/hr/learning" element={<LmsAdminPage />} />
+        <Route path="/hr/compensation" element={<CompensationPlanningPage />} />
+        <Route path="/hr/succession" element={<SuccessionTalentPage />} />
+        <Route path="/hr/grievances" element={<GrievanceManagementPage mode="restricted" />} />
+        <Route path="/hr/engagement" element={<EngagementSurveysPage mode="hr" />} />
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
         <Route path="/hr/payroll" element={<HrPayrollPage />} />
         <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />

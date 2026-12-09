@@ -38,6 +38,17 @@ import { AssetsModule } from './assets/assets.module';
 import { LoansModule } from './loans/loans.module';
 import { RosteringModule } from './rostering/rostering.module';
 import { BenefitsModule } from './benefits/benefits.module';
+import { HrHelpdeskModule } from './hr-helpdesk/hr-helpdesk.module';
+import { PoliciesModule } from './policies/policies.module';
+import { SkillsCareerModule } from './skills-career/skills-career.module';
+import { LmsModule } from './lms/lms.module';
+import { ReferralsModule } from './referrals/referrals.module';
+import { CompensationModule } from './compensation/compensation.module';
+import { SuccessionModule } from './succession/succession.module';
+import { GrievanceModule } from './grievance/grievance.module';
+import { EngagementModule } from './engagement/engagement.module';
+import { IntranetModule } from './intranet/intranet.module';
+import { TravelModule } from './travel/travel.module';
 
 @Module({
   imports: [
@@ -60,6 +71,17 @@ import { BenefitsModule } from './benefits/benefits.module';
     LoansModule,
     RosteringModule,
     BenefitsModule,
+    HrHelpdeskModule,
+    PoliciesModule,
+    SkillsCareerModule,
+    LmsModule,
+    ReferralsModule,
+    CompensationModule,
+    SuccessionModule,
+    GrievanceModule,
+    EngagementModule,
+    IntranetModule,
+    TravelModule,
     WorkAccessModule,
     MailModule,
     HealthModule,

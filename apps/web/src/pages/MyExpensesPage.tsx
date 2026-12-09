@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Plus, Receipt, Send, Trash2, X } from 'lucide-react';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
@@ -23,15 +24,23 @@ const formatLkr = (v: string | number) =>
   );
 
 export const MyExpensesPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
+  const initialTripRef = searchParams.get('tripReference') ?? '';
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'claims' | 'submit' | 'approvals'>('claims');
+  const [activeTab, setActiveTab] = useState<'claims' | 'submit' | 'approvals'>(
+    initialTripRef ? 'submit' : 'claims',
+  );
   const queryClient = useQueryClient();
 
-  const [purpose, setPurpose] = useState('');
-  const [tripReference, setTripReference] = useState('');
+  const [purpose, setPurpose] = useState(searchParams.get('purpose') ?? '');
+  const [tripReference, setTripReference] = useState(initialTripRef);
   const [costCenterId, setCostCenterId] = useState('');
-  const [periodStart, setPeriodStart] = useState(new Date().toISOString().slice(0, 10));
-  const [periodEnd, setPeriodEnd] = useState(new Date().toISOString().slice(0, 10));
+  const [periodStart, setPeriodStart] = useState(
+    searchParams.get('start') ?? new Date().toISOString().slice(0, 10),
+  );
+  const [periodEnd, setPeriodEnd] = useState(
+    searchParams.get('end') ?? new Date().toISOString().slice(0, 10),
+  );
   const [items, setItems] = useState([
     {
       categoryId: '',
