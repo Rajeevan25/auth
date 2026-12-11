@@ -4,9 +4,12 @@ import {
   RecurrenceFrequency,
   TaskDependencyType,
   TaskParticipantRole,
+  TaskReviewDecision,
   TaskStatus,
   WorkflowScope,
 } from '@prisma/client';
+import { NotificationsService } from '../platform/notifications/notifications.service';
+import { NumberingService } from '../platform/numbering/numbering.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BadRequestError,
@@ -16,17 +19,25 @@ import {
 } from '../utils/errors';
 import { FileStorageService } from '../work-access/file-storage.service';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { TaskWorkflowRuleConfig, WorkActorRole, WorkUserContext } from '../work-access/work-access.types';
 import { WorkflowEngineService } from '../work-access/workflow-engine.service';
+import { computeBoardRank } from './board-rank.util';
 import {
   AddDependencyDto,
   AssignTaskDto,
+  CreateChecklistDto,
+  CreateChecklistItemDto,
   CreateTaskCommentDto,
   CreateTaskDto,
+  CreateTaskTemplateDto,
   CreateWorkLabelDto,
   DecideReviewDto,
+  InstantiateTaskTemplateDto,
   ListTasksQueryDto,
+  MoveTaskDto,
   RequestReviewDto,
+  ToggleChecklistItemDto,
   TransitionTaskDto,
   UpdateTaskDto,
   UploadTaskAttachmentDto,
@@ -88,9 +99,20 @@ export class TasksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workAccess: WorkAccessService,
+    private readonly workScope: WorkScopeService,
     private readonly workflowEngine: WorkflowEngineService,
     private readonly fileStorage: FileStorageService,
+    private readonly notifications: NotificationsService,
+    private readonly numbering: NumberingService,
   ) {}
+
+  private async notifySafe(input: Parameters<NotificationsService['notify']>[0]): Promise<void> {
+    try {
+      await this.notifications.notify(input);
+    } catch {
+      // Notifications must never fail core task operations
+    }
+  }
 
   private async validateActiveUser(userId: string, label = 'User') {
     const user = await this.prisma.user.findUnique({
@@ -138,7 +160,7 @@ export class TasksService {
     if (subtasks.length === 0) return;
 
     const total = subtasks.reduce((sum, s) => {
-      if (s.status === TaskStatus.COMPLETED) return sum + 100;
+      if (s.status === TaskStatus.APPROVED) return sum + 100;
       if (s.status === TaskStatus.CANCELLED) return sum + 100;
       return sum + s.progressPercent;
     }, 0);
@@ -155,10 +177,20 @@ export class TasksService {
     actorRoles: Set<WorkActorRole>,
     hasReviewer: boolean,
     rules: TaskWorkflowRuleConfig[],
+    isSubtask = false,
   ): TaskStatus[] {
-    const candidates = rules
-      .filter((r) => r.fromStatus === fromStatus && r.isActive !== false)
-      .map((r) => r.toStatus);
+    const candidates = Array.from(
+      new Set(
+        rules
+          .filter((r) => r.fromStatus === fromStatus && r.isActive !== false)
+          .map((r) => r.toStatus)
+          .concat(
+            isSubtask && !hasReviewer && fromStatus === TaskStatus.IN_PROGRESS
+              ? [TaskStatus.APPROVED]
+              : [],
+          ),
+      ),
+    );
 
     return candidates.filter((toStatus) => {
       try {
@@ -169,6 +201,7 @@ export class TasksService {
           comment: 'placeholder',
           hasReviewer,
           rules,
+          isSubtask,
         });
         return true;
       } catch {
@@ -193,7 +226,7 @@ export class TasksService {
     }
     if (query.overdueOnly) {
       where.dueDate = { lt: todayStart };
-      where.status = { notIn: [TaskStatus.COMPLETED, TaskStatus.CANCELLED] };
+      where.status = { notIn: [TaskStatus.APPROVED, TaskStatus.CANCELLED] };
     }
     if (query.search) {
       where.OR = [
@@ -217,6 +250,11 @@ export class TasksService {
       where.reviewerId = actor.userId;
     }
 
+    const visibilityWhere = await this.workScope.buildTaskVisibilityWhere(actor);
+    if (Object.keys(visibilityWhere).length > 0) {
+      where.AND = [...(Array.isArray(where.AND) ? where.AND : []), visibilityWhere];
+    }
+
     const tasks = await this.prisma.projectTask.findMany({
       where,
       include: {
@@ -231,7 +269,12 @@ export class TasksService {
           select: { subtasks: true, comments: true, attachments: true, dependencies: true },
         },
       },
-      orderBy: [{ priority: 'desc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
+      orderBy: [
+        { boardRank: 'asc' },
+        { priority: 'desc' },
+        { dueDate: 'asc' },
+        { createdAt: 'desc' },
+      ],
     });
 
     return tasks.map((t) => ({
@@ -242,12 +285,13 @@ export class TasksService {
       isOverdue:
         Boolean(t.dueDate) &&
         t.dueDate!.getTime() < todayStart.getTime() &&
-        t.status !== TaskStatus.COMPLETED &&
+        t.status !== TaskStatus.APPROVED &&
         t.status !== TaskStatus.CANCELLED,
     }));
   }
 
   async getTaskById(taskId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
     const task = await this.prisma.projectTask.findUnique({
       where: { id: taskId },
       include: {
@@ -306,6 +350,28 @@ export class TasksService {
           orderBy: { createdAt: 'desc' },
           take: 100,
         },
+        statusHistory: {
+          include: { actor: { select: USER_MINI_SELECT } },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+        },
+        reviews: {
+          include: {
+            submittedBy: { select: USER_MINI_SELECT },
+            reviewer: { select: USER_MINI_SELECT },
+            decidedBy: { select: USER_MINI_SELECT },
+          },
+          orderBy: { roundNumber: 'desc' },
+        },
+        checklists: {
+          include: {
+            items: {
+              include: { completedBy: { select: USER_MINI_SELECT } },
+              orderBy: { orderIndex: 'asc' },
+            },
+          },
+          orderBy: { orderIndex: 'asc' },
+        },
       },
     });
 
@@ -323,6 +389,7 @@ export class TasksService {
       actorRoles,
       Boolean(task.reviewerId),
       rules,
+      Boolean(task.parentTaskId),
     );
     const canAssign = this.workAccess.canAssignTasks(actor, task.team, task.project);
 
@@ -387,19 +454,49 @@ export class TasksService {
 
     const canManageProject = await this.workAccess.canManageProject(actor, project);
     const canAssign = this.workAccess.canAssignTasks(actor, team, project);
-    if (!canManageProject && !canAssign) {
-      throw new ForbiddenError('Only the Team Head, Project Manager, Department Head, or Admin can create tasks');
-    }
 
-    let parentTask: { id: string; projectId: string; parentTaskId: string | null } | null = null;
+    let parentTask: {
+      id: string;
+      projectId: string;
+      teamId: string | null;
+      parentTaskId: string | null;
+      assigneeId: string | null;
+      team?: { allowMemberSubtaskDelegation: boolean } | null;
+      participants?: Array<{ userId: string }>;
+    } | null = null;
+
     if (dto.parentTaskId) {
       parentTask = await this.prisma.projectTask.findUnique({
         where: { id: dto.parentTaskId },
-        select: { id: true, projectId: true, parentTaskId: true },
+        select: {
+          id: true,
+          projectId: true,
+          teamId: true,
+          parentTaskId: true,
+          assigneeId: true,
+          team: {
+            select: { allowMemberSubtaskDelegation: true },
+          },
+          participants: {
+            where: { userId: actor.userId, role: TaskParticipantRole.COLLABORATOR },
+            select: { userId: true },
+          },
+        },
       });
       if (!parentTask || parentTask.projectId !== dto.projectId) {
         throw new BadRequestError('Parent task does not belong to this project');
       }
+
+      const isParentExecutor =
+        parentTask.assigneeId === actor.userId ||
+        (parentTask.participants?.length ?? 0) > 0;
+
+      if (!canManageProject && !canAssign && !isParentExecutor) {
+        throw new ForbiddenError(
+          'Only the parent task assignee, collaborator, Team Head, Project Manager, or Admin can create subtasks',
+        );
+      }
+
       // Enforce max depth of 3 levels
       let depth = 1;
       let cursorId: string | null = parentTask.parentTaskId;
@@ -414,27 +511,72 @@ export class TasksService {
         });
         cursorId = ancestor?.parentTaskId ?? null;
       }
+    } else if (!canManageProject && !canAssign) {
+      throw new ForbiddenError(
+        'Only the Team Head, Project Manager, Department Head, or Admin can create tasks',
+      );
     }
 
-    if (dto.assigneeId) await this.validateActiveUser(dto.assigneeId, 'Assignee');
+    let effectiveTeamId = dto.teamId ?? null;
+    let effectiveAssigneeId = dto.assigneeId ?? null;
+
+    if (parentTask) {
+      effectiveTeamId = parentTask.teamId ?? effectiveTeamId;
+      if (!canManageProject && !canAssign) {
+        if (dto.assigneeId && dto.assigneeId !== actor.userId) {
+          const delegationAllowed = parentTask.team?.allowMemberSubtaskDelegation ?? false;
+          if (!delegationAllowed) {
+            throw new ForbiddenError(
+              'Only the Team Leader or Project Manager can assign subtasks to other team members',
+            );
+          }
+          if (effectiveTeamId) {
+            const targetInTeam = await this.prisma.projectTeamMember.findUnique({
+              where: { teamId_userId: { teamId: effectiveTeamId, userId: dto.assigneeId } },
+              select: { isActive: true },
+            });
+            if (!targetInTeam || !targetInTeam.isActive) {
+              throw new BadRequestError(
+                'Subtask assignee must be an active member of the parent task team',
+              );
+            }
+          }
+          effectiveAssigneeId = dto.assigneeId;
+        } else {
+          effectiveAssigneeId = actor.userId;
+        }
+      }
+    }
+
+    if (
+      dto.reviewerId &&
+      effectiveAssigneeId &&
+      dto.reviewerId === effectiveAssigneeId
+    ) {
+      throw new BadRequestError('Task assignee cannot be assigned as their own reviewer');
+    }
+
+    if (effectiveAssigneeId) await this.validateActiveUser(effectiveAssigneeId, 'Assignee');
     if (dto.reviewerId) await this.validateActiveUser(dto.reviewerId, 'Reviewer');
 
-    let taskCode = dto.taskCode;
-    if (!taskCode) {
-      const count = await this.prisma.projectTask.count({ where: { projectId: dto.projectId } });
-      taskCode = `${project.code}-T${count + 101}`;
-    }
-
     const created = await this.prisma.$transaction(async (tx) => {
+      const generatedTaskCode =
+        dto.taskCode ??
+        (await this.numbering.next(`TASK_${project.code}`, tx, {
+          prefix: `${project.code}-T`,
+          padding: 4,
+        }));
+
       const task = await tx.projectTask.create({
         data: {
           projectId: dto.projectId,
-          teamId: dto.teamId ?? null,
+          teamId: effectiveTeamId,
           parentTaskId: dto.parentTaskId ?? null,
-          taskCode,
+          taskCode: generatedTaskCode,
           name: dto.name,
           description: dto.description ?? null,
-          assigneeId: dto.assigneeId ?? null,
+          acceptanceCriteria: dto.acceptanceCriteria ?? null,
+          assigneeId: effectiveAssigneeId,
           reporterId: actor.userId,
           reviewerId: dto.reviewerId ?? null,
           priority: dto.priority,
@@ -502,12 +644,32 @@ export class TasksService {
         },
       });
 
+      await tx.taskStatusHistory.create({
+        data: {
+          taskId: task.id,
+          fromStatus: null,
+          toStatus: task.status,
+          actorId: actor.userId,
+        },
+      });
+
       if (dto.parentTaskId) {
         await this.recalculateParentProgress(tx, dto.parentTaskId);
       }
 
       return task;
     });
+
+    if (created.assigneeId && created.assigneeId !== actor.userId) {
+      await this.notifySafe({
+        userIds: [created.assigneeId],
+        type: 'TASK_ASSIGNED',
+        title: `New task assigned: ${created.taskCode ?? created.name}`,
+        body: `You were assigned "${created.name}".`,
+        entityType: 'PROJECT_TASK',
+        entityId: created.id,
+      });
+    }
 
     return {
       ...created,
@@ -547,6 +709,9 @@ export class TasksService {
           ...(dto.teamId !== undefined ? { teamId: dto.teamId } : {}),
           ...(dto.name !== undefined ? { name: dto.name } : {}),
           ...(dto.description !== undefined ? { description: dto.description } : {}),
+          ...(dto.acceptanceCriteria !== undefined
+            ? { acceptanceCriteria: dto.acceptanceCriteria }
+            : {}),
           ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
           ...(dto.startDate !== undefined ? { startDate: toUtcDate(dto.startDate) } : {}),
           ...(dto.dueDate !== undefined ? { dueDate: toUtcDate(dto.dueDate) } : {}),
@@ -601,6 +766,12 @@ export class TasksService {
 
     if (!canAssign) {
       throw new ForbiddenError('Only the Team Head, Project Manager, Department Head, or Admin can assign tasks');
+    }
+
+    const nextAssigneeId = dto.assigneeId !== undefined ? dto.assigneeId : task.assigneeId;
+    const nextReviewerId = dto.reviewerId !== undefined ? dto.reviewerId : task.reviewerId;
+    if (nextAssigneeId && nextReviewerId && nextAssigneeId === nextReviewerId) {
+      throw new BadRequestError('Task assignee cannot be assigned as their own reviewer');
     }
 
     if (dto.assigneeId) await this.validateActiveUser(dto.assigneeId, 'Assignee');
@@ -689,14 +860,51 @@ export class TasksService {
       comment: dto.comment,
       hasReviewer: Boolean(task.reviewerId),
       rules,
+      isSubtask: Boolean(task.parentTaskId),
+      isOverride: dto.isOverride,
     });
 
-    if (dto.toStatus === TaskStatus.COMPLETED) {
+    if (dto.toStatus === TaskStatus.IN_REVIEW && !dto.isOverride) {
+      const openSubtasks = await this.prisma.projectTask.count({
+        where: {
+          parentTaskId: taskId,
+          isActive: true,
+          status: { notIn: [TaskStatus.APPROVED, TaskStatus.CANCELLED] },
+        },
+      });
+      if (openSubtasks > 0) {
+        throw new BadRequestError(
+          'Complete or cancel all subtasks before submitting this task for review',
+        );
+      }
+    }
+
+    if (dto.toStatus === TaskStatus.IN_PROGRESS && !dto.isOverride) {
+      const blockingStartDeps = await this.prisma.taskDependency.findMany({
+        where: {
+          taskId,
+          type: TaskDependencyType.BLOCKS,
+          dependsOnTask: { status: { not: TaskStatus.APPROVED } },
+        },
+        include: {
+          dependsOnTask: { select: { taskCode: true, name: true, status: true } },
+        },
+      });
+
+      if (blockingStartDeps.length > 0) {
+        const list = blockingStartDeps
+          .map((d) => `${d.dependsOnTask.taskCode ?? d.dependsOnTask.name} (${d.dependsOnTask.status})`)
+          .join(', ');
+        throw new BadRequestError(`Cannot start task while blocked by: ${list}`);
+      }
+    }
+
+    if (dto.toStatus === TaskStatus.APPROVED) {
       const blockingDeps = await this.prisma.taskDependency.findMany({
         where: {
           taskId,
           type: TaskDependencyType.BLOCKS,
-          dependsOnTask: { status: { not: TaskStatus.COMPLETED } },
+          dependsOnTask: { status: { not: TaskStatus.APPROVED } },
         },
         include: {
           dependsOnTask: { select: { taskCode: true, name: true, status: true } },
@@ -707,7 +915,7 @@ export class TasksService {
         const list = blockingDeps
           .map((d) => `${d.dependsOnTask.taskCode ?? d.dependsOnTask.name} (${d.dependsOnTask.status})`)
           .join(', ');
-        throw new BadRequestError(`Cannot complete task while blocked by: ${list}`);
+        throw new BadRequestError(`Cannot approve task while blocked by: ${list}`);
       }
     }
 
@@ -717,9 +925,16 @@ export class TasksService {
         where: { id: taskId },
         data: {
           status: dto.toStatus,
-          ...(dto.toStatus === TaskStatus.COMPLETED
-            ? { completedAt: now, progressPercent: 100 }
-            : { completedAt: null }),
+          version: { increment: 1 },
+          ...(dto.toStatus === TaskStatus.IN_REVIEW ? { submittedAt: now } : {}),
+          ...(dto.toStatus === TaskStatus.APPROVED
+            ? {
+                completedAt: now,
+                approvedAt: now,
+                approvedById: actor.userId,
+                progressPercent: 100,
+              }
+            : { completedAt: null, approvedAt: null, approvedById: null }),
           ...(dto.toStatus === TaskStatus.BLOCKED
             ? { blockedReason: dto.comment?.trim() || null }
             : {}),
@@ -729,13 +944,66 @@ export class TasksService {
         },
       });
 
+      await tx.taskStatusHistory.create({
+        data: {
+          taskId,
+          fromStatus: task.status,
+          toStatus: dto.toStatus,
+          actorId: actor.userId,
+          reason: dto.comment?.trim() || null,
+          isOverride: Boolean(dto.isOverride),
+        },
+      });
+
+      if (dto.toStatus === TaskStatus.IN_REVIEW) {
+        const roundCount = await tx.taskReview.count({ where: { taskId } });
+        await tx.taskReview.create({
+          data: {
+            taskId,
+            roundNumber: roundCount + 1,
+            submittedById: actor.userId,
+            submittedAt: now,
+            submissionNote: dto.comment?.trim() || null,
+            reviewerId: task.reviewerId ?? null,
+            decision: TaskReviewDecision.PENDING,
+          },
+        });
+      } else if (
+        task.status === TaskStatus.IN_REVIEW &&
+        (dto.toStatus === TaskStatus.APPROVED ||
+          dto.toStatus === TaskStatus.CHANGES_REQUESTED ||
+          dto.toStatus === TaskStatus.CANCELLED)
+      ) {
+        const pendingReview = await tx.taskReview.findFirst({
+          where: { taskId, decision: TaskReviewDecision.PENDING },
+          orderBy: { roundNumber: 'desc' },
+          select: { id: true },
+        });
+        if (pendingReview) {
+          await tx.taskReview.update({
+            where: { id: pendingReview.id },
+            data: {
+              decision:
+                dto.toStatus === TaskStatus.APPROVED
+                  ? TaskReviewDecision.APPROVED
+                  : dto.toStatus === TaskStatus.CHANGES_REQUESTED
+                    ? TaskReviewDecision.CHANGES_REQUESTED
+                    : TaskReviewDecision.REJECTED,
+              feedback: dto.comment?.trim() || null,
+              decidedById: actor.userId,
+              decidedAt: now,
+            },
+          });
+        }
+      }
+
       await tx.taskAuditLog.create({
         data: {
           taskId,
           actorId: actor.userId,
-          action: 'STATUS_CHANGED',
+          action: dto.isOverride ? 'STATUS_OVERRIDE' : 'STATUS_CHANGED',
           fromValueJson: { status: task.status },
-          toValueJson: { status: dto.toStatus },
+          toValueJson: { status: dto.toStatus, ...(dto.isOverride ? { isOverride: true } : {}) },
           comment: dto.comment?.trim() || null,
         },
       });
@@ -747,6 +1015,36 @@ export class TasksService {
       return saved;
     });
 
+    if (dto.toStatus === TaskStatus.IN_REVIEW) {
+      const notifyTarget = task.reviewerId ?? task.team?.headId ?? task.project.projectManagerId;
+      if (notifyTarget && notifyTarget !== actor.userId) {
+        await this.notifySafe({
+          userIds: [notifyTarget],
+          type: 'TASK_SUBMITTED_FOR_REVIEW',
+          title: `Review requested: ${task.taskCode ?? task.name}`,
+          body: `${task.name} was submitted for review.`,
+          entityType: 'PROJECT_TASK',
+          entityId: task.id,
+        });
+      }
+    } else if (
+      (dto.toStatus === TaskStatus.APPROVED || dto.toStatus === TaskStatus.CHANGES_REQUESTED) &&
+      task.assigneeId &&
+      task.assigneeId !== actor.userId
+    ) {
+      await this.notifySafe({
+        userIds: [task.assigneeId],
+        type: dto.toStatus === TaskStatus.APPROVED ? 'TASK_APPROVED' : 'TASK_CHANGES_REQUESTED',
+        title:
+          dto.toStatus === TaskStatus.APPROVED
+            ? `Task approved: ${task.taskCode ?? task.name}`
+            : `Changes requested: ${task.taskCode ?? task.name}`,
+        body: dto.comment?.trim() || `Status updated to ${dto.toStatus}.`,
+        entityType: 'PROJECT_TASK',
+        entityId: task.id,
+      });
+    }
+
     return {
       ...updated,
       estimatedHours: toNullableNumber(updated.estimatedHours),
@@ -754,8 +1052,101 @@ export class TasksService {
     };
   }
 
+  async moveTask(taskId: string, dto: MoveTaskDto, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
+    const task = await this.ensureTaskExists(taskId);
+
+    if (dto.version !== undefined && task.version !== dto.version) {
+      throw new ConflictError(
+        'This task was updated by another user. Refresh the board and try again.',
+      );
+    }
+
+    let targetStatus: TaskStatus = dto.toStatus ?? task.status;
+    if (dto.toColumnId) {
+      const col = await this.prisma.teamBoardColumn.findUnique({
+        where: { id: dto.toColumnId },
+        select: { mappedStatus: true },
+      });
+      if (!col) {
+        throw new NotFoundError('Target board column not found');
+      }
+      targetStatus = col.mappedStatus;
+    }
+
+    const [beforeTask, afterTask] = await Promise.all([
+      dto.beforeId
+        ? this.prisma.projectTask.findUnique({
+            where: { id: dto.beforeId },
+            select: { boardRank: true },
+          })
+        : Promise.resolve(null),
+      dto.afterId
+        ? this.prisma.projectTask.findUnique({
+            where: { id: dto.afterId },
+            select: { boardRank: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const nextRank = computeBoardRank(
+      beforeTask?.boardRank ?? null,
+      afterTask?.boardRank ?? null,
+    );
+
+    if (targetStatus !== task.status) {
+      await this.transitionTask(
+        taskId,
+        {
+          toStatus: targetStatus,
+          comment: dto.comment ?? null,
+          isOverride: dto.isOverride ?? false,
+        },
+        actor,
+      );
+    } else {
+      const actorRoles = await this.workAccess.resolveTaskActorRoles(actor, taskId);
+      const canReorder =
+        actorRoles.has('ADMIN') ||
+        actorRoles.has('PROJECT_MANAGER') ||
+        actorRoles.has('TEAM_HEAD') ||
+        actorRoles.has('TEAM_SUB_LEADER') ||
+        actorRoles.has('ASSIGNEE') ||
+        actorRoles.has('COLLABORATOR');
+      if (!canReorder) {
+        throw new ForbiddenError('You do not have permission to reorder tasks on this board');
+      }
+    }
+
+    const saved = await this.prisma.projectTask.update({
+      where: { id: taskId },
+      data: {
+        boardRank: nextRank,
+        ...(targetStatus === task.status ? { version: { increment: 1 } } : {}),
+      },
+    });
+
+    return {
+      ...saved,
+      estimatedHours: toNullableNumber(saved.estimatedHours),
+      actualHours: toNumber(saved.actualHours, 0),
+    };
+  }
+
   async requestReview(taskId: string, dto: RequestReviewDto, actor: WorkUserContext) {
-    if (dto.reviewerId) {
+    const task = await this.ensureTaskExists(taskId);
+    if (dto.reviewerId && dto.reviewerId !== task.reviewerId) {
+      const canAssign =
+        this.workAccess.canAssignTasks(actor, task.team, task.project) ||
+        (await this.workAccess.canManageProject(actor, task.project));
+      if (!canAssign) {
+        throw new ForbiddenError(
+          'Only the Team Head, Project Manager, or Admin can change the task reviewer',
+        );
+      }
+      if (task.assigneeId && dto.reviewerId === task.assigneeId) {
+        throw new BadRequestError('Task assignee cannot be assigned as their own reviewer');
+      }
       await this.validateActiveUser(dto.reviewerId, 'Reviewer');
       await this.prisma.projectTask.update({
         where: { id: taskId },
@@ -764,22 +1155,29 @@ export class TasksService {
     }
     return this.transitionTask(
       taskId,
-      { toStatus: TaskStatus.IN_REVIEW, comment: dto.comment ?? null },
+      { toStatus: TaskStatus.IN_REVIEW, comment: dto.comment ?? null, isOverride: false },
       actor,
     );
   }
 
   async decideReview(taskId: string, dto: DecideReviewDto, actor: WorkUserContext) {
-    if (dto.decision === 'REWORK' && (!dto.comment || !dto.comment.trim())) {
-      throw new BadRequestError('A review comment is required when requesting rework');
+    const isChanges = dto.decision === 'REWORK' || dto.decision === 'CHANGES_REQUESTED';
+    const isReject = dto.decision === 'REJECT';
+
+    if ((isChanges || isReject) && (!dto.comment || !dto.comment.trim())) {
+      throw new BadRequestError('A review comment is required when requesting changes or rejecting');
     }
 
     const toStatus =
-      dto.decision === 'APPROVE' ? TaskStatus.COMPLETED : TaskStatus.REWORK_REQUIRED;
+      dto.decision === 'APPROVE'
+        ? TaskStatus.APPROVED
+        : isReject
+          ? TaskStatus.CANCELLED
+          : TaskStatus.CHANGES_REQUESTED;
 
     const updated = await this.transitionTask(
       taskId,
-      { toStatus, comment: dto.comment ?? null },
+      { toStatus, comment: dto.comment ?? null, isOverride: false },
       actor,
     );
 
@@ -958,7 +1356,7 @@ export class TasksService {
           reporterId: actor.userId,
           reviewerId: template.reviewerId,
           priority: template.priority,
-          status: TaskStatus.TO_DO,
+          status: TaskStatus.READY,
           dueDate: nextDue,
           estimatedHours: template.estimatedHours,
           isBillable: template.isBillable,
@@ -995,6 +1393,7 @@ export class TasksService {
   // ─── Comments & Attachments ────────────────────────────────────────────────
 
   async addComment(taskId: string, dto: CreateTaskCommentDto, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
     await this.ensureTaskExists(taskId);
     return this.prisma.taskComment.create({
       data: {
@@ -1012,6 +1411,7 @@ export class TasksService {
     dto: UploadTaskAttachmentDto,
     actor: WorkUserContext,
   ) {
+    await this.workScope.assertCanViewTask(taskId, actor);
     await this.ensureTaskExists(taskId);
     const buffer = decodeBase64Content(dto.contentBase64);
     const stored = await this.fileStorage.saveFile({
@@ -1052,7 +1452,8 @@ export class TasksService {
     }
   }
 
-  async downloadAttachment(taskId: string, attachmentId: string) {
+  async downloadAttachment(taskId: string, attachmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
     const attachment = await this.prisma.taskAttachment.findUnique({
       where: { id: attachmentId },
     });
@@ -1082,6 +1483,324 @@ export class TasksService {
     await this.prisma.taskAttachment.delete({ where: { id: attachmentId } });
     await this.fileStorage.deleteFile(attachment.storageKey);
     return { deleted: true, id: attachmentId };
+  }
+
+  async getReviewInbox(actor: WorkUserContext) {
+    const visibilityWhere = await this.workScope.buildTaskVisibilityWhere(actor);
+    const isAdmin = this.workAccess.isAdmin(actor.role);
+
+    const tasks = await this.prisma.projectTask.findMany({
+      where: {
+        AND: [
+          { isActive: true, status: TaskStatus.IN_REVIEW },
+          ...(Object.keys(visibilityWhere).length > 0 ? [visibilityWhere] : []),
+          ...(isAdmin
+            ? []
+            : [
+                {
+                  OR: [
+                    { reviewerId: actor.userId },
+                    { team: { headId: actor.userId } },
+                    { project: { projectManagerId: actor.userId } },
+                  ],
+                },
+              ]),
+        ],
+      },
+      include: {
+        project: { select: { id: true, code: true, name: true } },
+        team: { select: { id: true, code: true, name: true } },
+        assignee: { select: USER_MINI_SELECT },
+        reviewer: { select: USER_MINI_SELECT },
+        reviews: {
+          orderBy: { roundNumber: 'desc' },
+          take: 3,
+          include: {
+            submittedBy: { select: USER_MINI_SELECT },
+            decidedBy: { select: USER_MINI_SELECT },
+          },
+        },
+        _count: {
+          select: { subtasks: true, attachments: true, comments: true, checklists: true },
+        },
+      },
+      orderBy: [{ submittedAt: 'asc' }, { dueDate: 'asc' }],
+    });
+
+    return tasks.map((t) => ({
+      ...t,
+      estimatedHours: toNullableNumber(t.estimatedHours),
+      actualHours: toNumber(t.actualHours, 0),
+    }));
+  }
+
+  async getTaskHistory(taskId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
+    const [statusHistory, reviews] = await Promise.all([
+      this.prisma.taskStatusHistory.findMany({
+        where: { taskId },
+        include: { actor: { select: USER_MINI_SELECT } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.taskReview.findMany({
+        where: { taskId },
+        include: {
+          submittedBy: { select: USER_MINI_SELECT },
+          reviewer: { select: USER_MINI_SELECT },
+          decidedBy: { select: USER_MINI_SELECT },
+        },
+        orderBy: { roundNumber: 'desc' },
+      }),
+    ]);
+    return { statusHistory, reviews };
+  }
+
+  // ─── Checklists ────────────────────────────────────────────────────────────
+
+  async createChecklist(taskId: string, dto: CreateChecklistDto, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
+    const actorRoles = await this.workAccess.resolveTaskActorRoles(actor, taskId);
+    const canEdit =
+      actorRoles.has('ADMIN') ||
+      actorRoles.has('PROJECT_MANAGER') ||
+      actorRoles.has('TEAM_HEAD') ||
+      actorRoles.has('ASSIGNEE') ||
+      actorRoles.has('COLLABORATOR');
+    if (!canEdit) {
+      throw new ForbiddenError('You do not have permission to add checklists to this task');
+    }
+
+    const existingCount = await this.prisma.taskChecklist.count({ where: { taskId } });
+    return this.prisma.taskChecklist.create({
+      data: {
+        taskId,
+        title: dto.title,
+        orderIndex: existingCount,
+        items: {
+          create: dto.items.map((label, idx) => ({
+            label,
+            orderIndex: idx,
+          })),
+        },
+      },
+      include: {
+        items: { orderBy: { orderIndex: 'asc' } },
+      },
+    });
+  }
+
+  async addChecklistItem(
+    taskId: string,
+    checklistId: string,
+    dto: CreateChecklistItemDto,
+    actor: WorkUserContext,
+  ) {
+    await this.workScope.assertCanViewTask(taskId, actor);
+    const checklist = await this.prisma.taskChecklist.findUnique({
+      where: { id: checklistId },
+      select: { id: true, taskId: true },
+    });
+    if (!checklist || checklist.taskId !== taskId) {
+      throw new NotFoundError('Checklist not found');
+    }
+
+    const count = await this.prisma.taskChecklistItem.count({ where: { checklistId } });
+    return this.prisma.taskChecklistItem.create({
+      data: {
+        checklistId,
+        label: dto.label,
+        orderIndex: count,
+      },
+    });
+  }
+
+  async toggleChecklistItem(
+    taskId: string,
+    itemId: string,
+    dto: ToggleChecklistItemDto,
+    actor: WorkUserContext,
+  ) {
+    await this.workScope.assertCanViewTask(taskId, actor);
+    const item = await this.prisma.taskChecklistItem.findUnique({
+      where: { id: itemId },
+      include: { checklist: { select: { taskId: true } } },
+    });
+    if (!item || item.checklist.taskId !== taskId) {
+      throw new NotFoundError('Checklist item not found');
+    }
+
+    return this.prisma.taskChecklistItem.update({
+      where: { id: itemId },
+      data: {
+        isCompleted: dto.isCompleted,
+        completedById: dto.isCompleted ? actor.userId : null,
+        completedAt: dto.isCompleted ? new Date() : null,
+      },
+      include: { completedBy: { select: USER_MINI_SELECT } },
+    });
+  }
+
+  async deleteChecklist(taskId: string, checklistId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTask(taskId, actor);
+    const checklist = await this.prisma.taskChecklist.findUnique({
+      where: { id: checklistId },
+      select: { id: true, taskId: true },
+    });
+    if (!checklist || checklist.taskId !== taskId) {
+      throw new NotFoundError('Checklist not found');
+    }
+
+    await this.prisma.taskChecklist.delete({ where: { id: checklistId } });
+    return { deleted: true, id: checklistId };
+  }
+
+  // ─── Task Templates (Phase 6) ──────────────────────────────────────────────
+
+  async listTemplates(projectId?: string, departmentId?: string) {
+    return this.prisma.taskTemplate.findMany({
+      where: {
+        isActive: true,
+        ...(projectId
+          ? { OR: [{ projectId }, { projectId: null }] }
+          : departmentId
+            ? { OR: [{ departmentId }, { departmentId: null }] }
+            : {}),
+      },
+      include: {
+        items: { orderBy: { orderIndex: 'asc' } },
+        createdBy: { select: USER_MINI_SELECT },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async createTemplate(dto: CreateTaskTemplateDto, actor: WorkUserContext) {
+    if (dto.projectId) {
+      const project = await this.prisma.project.findUnique({
+        where: { id: dto.projectId },
+        select: { owningDepartmentId: true, projectManagerId: true },
+      });
+      if (!project) throw new NotFoundError('Project not found');
+      const canManage = await this.workAccess.canManageProject(actor, project);
+      if (!canManage) {
+        throw new ForbiddenError('Only the Project Manager, Department Head, or Admin can create project templates');
+      }
+    }
+
+    return this.prisma.taskTemplate.create({
+      data: {
+        name: dto.name,
+        description: dto.description ?? null,
+        departmentId: dto.departmentId ?? null,
+        projectId: dto.projectId ?? null,
+        defaultPriority: dto.defaultPriority,
+        createdById: actor.userId,
+        items: {
+          create: dto.items.map((item, idx) => ({
+            title: item.title,
+            description: item.description ?? null,
+            acceptanceCriteria: item.acceptanceCriteria ?? null,
+            estimatedHours: item.estimatedHours ?? null,
+            orderIndex: idx,
+            isSubtask: item.isSubtask,
+            checklistItemsJson: item.checklistItems.length > 0 ? item.checklistItems : undefined,
+          })),
+        },
+      },
+      include: { items: { orderBy: { orderIndex: 'asc' } } },
+    });
+  }
+
+  async instantiateTemplate(
+    templateId: string,
+    dto: InstantiateTaskTemplateDto,
+    actor: WorkUserContext,
+  ) {
+    const template = await this.prisma.taskTemplate.findUnique({
+      where: { id: templateId },
+      include: { items: { orderBy: { orderIndex: 'asc' } } },
+    });
+    if (!template || !template.isActive) {
+      throw new NotFoundError('Task template not found');
+    }
+
+    const project = await this.prisma.project.findUnique({
+      where: { id: dto.projectId },
+      select: { id: true, code: true, owningDepartmentId: true, projectManagerId: true },
+    });
+    if (!project) throw new NotFoundError('Project not found');
+
+    const team = dto.teamId
+      ? await this.prisma.projectTeam.findUnique({
+          where: { id: dto.teamId },
+          select: { id: true, projectId: true, headId: true },
+        })
+      : null;
+
+    const canManageProject = await this.workAccess.canManageProject(actor, project);
+    const canAssign = this.workAccess.canAssignTasks(actor, team, project);
+    if (!canManageProject && !canAssign) {
+      throw new ForbiddenError('Only the Team Leader, Project Manager, or Admin can instantiate templates');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      let lastParentId: string | null = null;
+      const createdTasks: Array<{ id: string; taskCode: string | null; name: string }> = [];
+
+      for (const item of template.items) {
+        const taskCode = await this.numbering.next(`TASK_${project.code}`, tx, {
+          prefix: `${project.code}-T`,
+          padding: 4,
+        });
+
+        const task: { id: string; taskCode: string | null; name: string } =
+          await tx.projectTask.create({
+          data: {
+            projectId: dto.projectId,
+            teamId: dto.teamId ?? null,
+            parentTaskId: item.isSubtask ? lastParentId : null,
+            taskCode,
+            name: item.title,
+            description: item.description,
+            acceptanceCriteria: item.acceptanceCriteria,
+            estimatedHours: item.estimatedHours,
+            assigneeId: dto.assigneeId ?? null,
+            reporterId: actor.userId,
+            reviewerId: dto.reviewerId ?? null,
+            priority: template.defaultPriority,
+            status: TaskStatus.READY,
+          },
+          select: { id: true, taskCode: true, name: true },
+        });
+
+        if (!item.isSubtask) {
+          lastParentId = task.id;
+        }
+
+        const checklistLabels = Array.isArray(item.checklistItemsJson)
+          ? (item.checklistItemsJson as string[])
+          : [];
+        if (checklistLabels.length > 0) {
+          await tx.taskChecklist.create({
+            data: {
+              taskId: task.id,
+              title: 'Checklist',
+              orderIndex: 0,
+              items: {
+                create: checklistLabels.map((label, idx) => ({
+                  label: String(label),
+                  orderIndex: idx,
+                })),
+              },
+            },
+          });
+        }
+
+        createdTasks.push(task);
+      }
+
+      return { templateId: template.id, createdCount: createdTasks.length, tasks: createdTasks };
+    });
   }
 
   // ─── Labels & Configurable Workflow Rules ──────────────────────────────────

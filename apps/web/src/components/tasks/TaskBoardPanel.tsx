@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Columns,
+  GripVertical,
   List,
   Plus,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
-import { getTasks } from '../../lib/tasks-api';
-import type { TaskStatus, WorkPriority } from '../../types';
+import { getTasks, moveTask } from '../../lib/tasks-api';
+import type { TaskListItem, TaskStatus, WorkPriority } from '../../types';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 import {
   formatShortDate,
@@ -27,27 +29,46 @@ interface TaskBoardPanelProps {
 
 const KANBAN_COLUMNS: TaskStatus[] = [
   'BACKLOG',
-  'TO_DO',
+  'READY',
   'IN_PROGRESS',
   'BLOCKED',
   'IN_REVIEW',
-  'REWORK_REQUIRED',
-  'COMPLETED',
+  'CHANGES_REQUESTED',
+  'APPROVED',
 ];
+
+const COMMENT_REQUIRED_STATUSES = new Set<TaskStatus>([
+  'BLOCKED',
+  'CHANGES_REQUESTED',
+  'CANCELLED',
+]);
 
 export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
   projectId,
   teamId,
   canCreate = true,
 }) => {
+  const queryClient = useQueryClient();
   const [view, setView] = useState<'kanban' | 'list' | 'review' | 'overdue'>('kanban');
   const [search, setSearch] = useState('');
   const [priority, setPriority] = useState<WorkPriority | ''>('');
   const [showCreate, setShowCreate] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverColumn, setDragOverColumn] = useState<TaskStatus | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [pendingReasonMove, setPendingReasonMove] = useState<{
+    task: TaskListItem;
+    toStatus: TaskStatus;
+    beforeId?: string | null;
+    afterId?: string | null;
+  } | null>(null);
+  const [moveComment, setMoveComment] = useState('');
+
+  const queryKey = ['tasks', projectId ?? 'all', teamId ?? 'all', view, priority, search];
 
   const tasksQuery = useQuery({
-    queryKey: ['tasks', projectId ?? 'all', teamId ?? 'all', view, priority, search],
+    queryKey,
     queryFn: () =>
       getTasks({
         projectId,
@@ -58,9 +79,83 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
         parentOnly: view === 'kanban' ? true : undefined,
         search: search || undefined,
       }).then((r) => r.data.tasks),
+    refetchInterval: view === 'kanban' ? 15_000 : false,
+  });
+
+  const moveMutation = useMutation({
+    mutationFn: (vars: {
+      taskId: string;
+      toStatus: TaskStatus;
+      beforeId?: string | null;
+      afterId?: string | null;
+      version?: number;
+      comment?: string | null;
+    }) =>
+      moveTask(vars.taskId, {
+        toStatus: vars.toStatus,
+        beforeId: vars.beforeId,
+        afterId: vars.afterId,
+        version: vars.version,
+        comment: vars.comment,
+      }),
+    onMutate: async (vars) => {
+      setBoardError(null);
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<TaskListItem[]>(queryKey);
+      if (previous) {
+        queryClient.setQueryData<TaskListItem[]>(
+          queryKey,
+          previous.map((t) =>
+            t.id === vars.taskId ? { ...t, status: vars.toStatus } : t,
+          ),
+        );
+      }
+      return { previous };
+    },
+    onError: (err: unknown, _vars, context) => {
+      if (context?.previous) {
+        queryClient.setQueryData(queryKey, context.previous);
+      }
+      const message =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
+        'Move rejected by workflow';
+      setBoardError(message);
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey });
+    },
   });
 
   const tasks = tasksQuery.data ?? [];
+
+  const handleDropOnColumn = (
+    targetStatus: TaskStatus,
+    beforeId?: string | null,
+    afterId?: string | null,
+  ) => {
+    setDragOverColumn(null);
+    if (!draggedTaskId) return;
+    const task = tasks.find((t) => t.id === draggedTaskId);
+    setDraggedTaskId(null);
+    if (!task) return;
+
+    if (
+      task.status !== targetStatus &&
+      COMMENT_REQUIRED_STATUSES.has(targetStatus)
+    ) {
+      setMoveComment('');
+      setPendingReasonMove({ task, toStatus: targetStatus, beforeId, afterId });
+      return;
+    }
+
+    moveMutation.mutate({
+      taskId: task.id,
+      toStatus: targetStatus,
+      beforeId: beforeId ?? null,
+      afterId: afterId ?? null,
+      version: task.version,
+    });
+  };
 
   return (
     <div className="space-y-4">
@@ -129,6 +224,19 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
         </div>
       </div>
 
+      {boardError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300">
+          <span>{boardError}</span>
+          <button
+            type="button"
+            onClick={() => setBoardError(null)}
+            className="p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {tasksQuery.isLoading ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 py-16 flex justify-center">
           <LoadingSpinner size="lg" />
@@ -137,10 +245,31 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
         <div className="flex gap-3 overflow-x-auto pb-3">
           {KANBAN_COLUMNS.map((colStatus) => {
             const colTasks = tasks.filter((t) => t.status === colStatus);
+            const isDropTarget = dragOverColumn === colStatus;
             return (
               <div
                 key={colStatus}
-                className="w-72 shrink-0 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60 p-3 space-y-2.5"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (dragOverColumn !== colStatus) {
+                    setDragOverColumn(colStatus);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverColumn === colStatus) {
+                    setDragOverColumn(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const lastTask = colTasks[colTasks.length - 1];
+                  handleDropOnColumn(colStatus, lastTask?.id ?? null, null);
+                }}
+                className={`w-72 shrink-0 rounded-2xl border p-3 space-y-2.5 transition ${
+                  isDropTarget
+                    ? 'border-brand-500 bg-brand-50/60 dark:bg-brand-950/30'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60'
+                }`}
               >
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
@@ -151,15 +280,42 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-2">
-                  {colTasks.map((t) => (
+                <div className="space-y-2 min-h-[64px]">
+                  {colTasks.map((t, idx) => (
                     <div
                       key={t.id}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.effectAllowed = 'move';
+                        setDraggedTaskId(t.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedTaskId(null);
+                        setDragOverColumn(null);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (dragOverColumn !== colStatus) {
+                          setDragOverColumn(colStatus);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const prevTask = idx > 0 ? colTasks[idx - 1] : null;
+                        handleDropOnColumn(colStatus, prevTask?.id ?? null, t.id);
+                      }}
                       onClick={() => setSelectedTaskId(t.id)}
-                      className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-brand-400 cursor-pointer space-y-2 shadow-sm"
+                      className={`p-3 rounded-xl bg-white dark:bg-slate-900 border hover:border-brand-400 cursor-grab active:cursor-grabbing space-y-2 shadow-sm transition ${
+                        draggedTaskId === t.id
+                          ? 'opacity-50 border-brand-400'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
+                          <GripVertical className="w-3 h-3 text-slate-300 dark:text-slate-600" />
                           {t.taskCode ?? 'TASK'}
                         </span>
                         <span
@@ -171,6 +327,11 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
                       <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2">
                         {t.name}
                       </div>
+                      {t._count.subtasks > 0 && (
+                        <div className="text-[10px] font-semibold text-slate-500">
+                          {t._count.subtasks} subtask{t._count.subtasks > 1 ? 's' : ''} · {t.progressPercent}%
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-[11px] text-slate-500">
                         <span className="truncate">{t.assignee?.name ?? 'Unassigned'}</span>
                         <span className={t.isOverdue ? 'text-red-600 font-bold' : ''}>
@@ -260,6 +421,58 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
           onClose={() => setSelectedTaskId(null)}
           onOpenTask={(nextId) => setSelectedTaskId(nextId)}
         />
+      )}
+
+      {pendingReasonMove && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-5 space-y-4 shadow-xl">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              Reason required for {humanizeEnum(pendingReasonMove.toStatus)}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Provide a brief reason for moving{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                {pendingReasonMove.task.name}
+              </span>
+              .
+            </p>
+            <textarea
+              rows={3}
+              value={moveComment}
+              onChange={(e) => setMoveComment(e.target.value)}
+              placeholder="Enter reason…"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-xs"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingReasonMove(null)}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!moveComment.trim()}
+                onClick={() => {
+                  const pending = pendingReasonMove;
+                  setPendingReasonMove(null);
+                  moveMutation.mutate({
+                    taskId: pending.task.id,
+                    toStatus: pending.toStatus,
+                    beforeId: pending.beforeId ?? null,
+                    afterId: pending.afterId ?? null,
+                    version: pending.task.version,
+                    comment: moveComment.trim(),
+                  });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-brand-600 disabled:opacity-50 text-white text-xs font-semibold"
+              >
+                Confirm Move
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

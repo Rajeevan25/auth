@@ -86,13 +86,13 @@ export class WorkspaceService {
     ]);
 
     const openTasks = assignedTasks.filter(
-      (t) => t.status !== TaskStatus.COMPLETED && t.status !== TaskStatus.CANCELLED,
+      (t) => t.status !== TaskStatus.APPROVED && t.status !== TaskStatus.CANCELLED,
     );
     const inProgressTasks = assignedTasks.filter(
       (t) => t.status === TaskStatus.IN_PROGRESS,
     ).length;
     const completedTasks = assignedTasks.filter(
-      (t) => t.status === TaskStatus.COMPLETED,
+      (t) => t.status === TaskStatus.APPROVED,
     ).length;
     const overdueTasks = openTasks.filter(
       (t) => t.dueDate && t.dueDate.getTime() < todayStart.getTime(),
@@ -256,7 +256,7 @@ export class WorkspaceService {
       isOverdue:
         Boolean(t.dueDate) &&
         t.dueDate!.getTime() < todayStart.getTime() &&
-        t.status !== TaskStatus.COMPLETED &&
+        t.status !== TaskStatus.APPROVED &&
         t.status !== TaskStatus.CANCELLED,
     }));
   }
@@ -293,7 +293,7 @@ export class WorkspaceService {
       isOverdue:
         Boolean(s.dueDate) &&
         s.dueDate!.getTime() < todayStart.getTime() &&
-        s.status !== TaskStatus.COMPLETED &&
+        s.status !== TaskStatus.APPROVED &&
         s.status !== TaskStatus.CANCELLED,
     }));
   }
@@ -347,7 +347,7 @@ export class WorkspaceService {
         projectManager: p.projectManager,
         myRole,
         myAssignedTasks: p.tasks.length,
-        myCompletedTasks: p.tasks.filter((t) => t.status === TaskStatus.COMPLETED).length,
+        myCompletedTasks: p.tasks.filter((t) => t.status === TaskStatus.APPROVED).length,
         teamCount: p._count.teams,
         milestoneCount: p._count.milestones,
       };

@@ -14,6 +14,7 @@ import {
 } from '../utils/errors';
 import { FileStorageService } from '../work-access/file-storage.service';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { WorkActorRole, WorkUserContext } from '../work-access/work-access.types';
 import {
   DEFAULT_PROJECT_LIFECYCLE_TRANSITIONS,
@@ -29,6 +30,7 @@ import {
   UpdateProjectDto,
   UploadProjectDocumentDto,
   UpsertParticipatingDepartmentDto,
+  UpsertProjectMemberDto,
 } from './dto/project.dto';
 
 function toNullableNumber(val: Prisma.Decimal | number | null | undefined): number | null {
@@ -73,6 +75,7 @@ export class ProjectsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workAccess: WorkAccessService,
+    private readonly workScope: WorkScopeService,
     private readonly workflowEngine: WorkflowEngineService,
     private readonly fileStorage: FileStorageService,
   ) {}
@@ -219,6 +222,11 @@ export class ProjectsService {
       ];
     }
 
+    const visibilityWhere = await this.workScope.buildProjectVisibilityWhere(actor);
+    if (Object.keys(visibilityWhere).length > 0) {
+      where.AND = [...(Array.isArray(where.AND) ? where.AND : []), visibilityWhere];
+    }
+
     const projects = await this.prisma.project.findMany({
       where,
       include: {
@@ -246,7 +254,7 @@ export class ProjectsService {
 
     return projects.map((p) => {
       const totalTasks = p.tasks.length;
-      const completedTasks = p.tasks.filter((t) => t.status === TaskStatus.COMPLETED).length;
+      const completedTasks = p.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
       return {
         id: p.id,
         code: p.code,
@@ -285,6 +293,7 @@ export class ProjectsService {
   }
 
   async getProjectById(projectId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewProject(projectId, actor);
     const project = await this.prisma.project.findUnique({
       where: { id: projectId },
       include: {
@@ -344,7 +353,7 @@ export class ProjectsService {
     const canApprove = await this.workAccess.canApproveProject(actor, project);
 
     const totalTasks = project.tasks.length;
-    const completedTasks = project.tasks.filter((t) => t.status === TaskStatus.COMPLETED).length;
+    const completedTasks = project.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
     const inProgressTasks = project.tasks.filter((t) => t.status === TaskStatus.IN_PROGRESS).length;
     const blockedTasks = project.tasks.filter((t) => t.status === TaskStatus.BLOCKED).length;
 
@@ -632,7 +641,7 @@ export class ProjectsService {
           where: {
             projectId,
             isActive: true,
-            status: { notIn: [TaskStatus.COMPLETED, TaskStatus.CANCELLED] },
+            status: { notIn: [TaskStatus.APPROVED, TaskStatus.CANCELLED] },
           },
         }),
         this.prisma.projectMilestone.count({
@@ -812,8 +821,8 @@ export class ProjectsService {
 
   // ─── Milestones ────────────────────────────────────────────────────────────
 
-  async listMilestones(projectId: string) {
-    await this.ensureProjectExists(projectId);
+  async listMilestones(projectId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewProject(projectId, actor);
     return this.prisma.projectMilestone.findMany({
       where: { projectId },
       include: { owner: { select: USER_MINI_SELECT } },
@@ -952,8 +961,8 @@ export class ProjectsService {
 
   // ─── Documents ─────────────────────────────────────────────────────────────
 
-  async listDocuments(projectId: string) {
-    await this.ensureProjectExists(projectId);
+  async listDocuments(projectId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewProject(projectId, actor);
     return this.prisma.projectDocument.findMany({
       where: { projectId },
       include: { uploadedBy: { select: USER_MINI_SELECT } },
@@ -1017,7 +1026,8 @@ export class ProjectsService {
     }
   }
 
-  async downloadDocument(projectId: string, documentId: string) {
+  async downloadDocument(projectId: string, documentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewProject(projectId, actor);
     const doc = await this.prisma.projectDocument.findUnique({
       where: { id: documentId },
     });
@@ -1062,12 +1072,111 @@ export class ProjectsService {
 
   // ─── Audit Trail ───────────────────────────────────────────────────────────
 
-  async listAuditLogs(projectId: string) {
-    await this.ensureProjectExists(projectId);
+  async listAuditLogs(projectId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewProject(projectId, actor);
     return this.prisma.projectAuditLog.findMany({
       where: { projectId },
       include: { actor: { select: USER_MINI_SELECT } },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  // ─── Project Members (Unified Membership + Cross-Dept Check) ───────────────
+
+  async listProjectMembers(projectId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewProject(projectId, actor);
+    return this.prisma.projectMember.findMany({
+      where: { projectId, isActive: true },
+      include: {
+        user: {
+          select: {
+            ...USER_MINI_SELECT,
+            department: { select: { id: true, name: true, code: true } },
+            designation: { select: { id: true, name: true, code: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  async upsertProjectMember(
+    projectId: string,
+    dto: UpsertProjectMemberDto,
+    actor: WorkUserContext,
+  ) {
+    const project = await this.prisma.project.findUnique({
+      where: { id: projectId },
+      include: { participatingDepartments: { select: { departmentId: true } } },
+    });
+    if (!project) {
+      throw new NotFoundError('Project not found');
+    }
+
+    const canManage = await this.workAccess.canManageProject(actor, project);
+    if (!canManage) {
+      throw new ForbiddenError(
+        'Only the Project Manager, owning Department Head, or Admin can manage project members',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: dto.userId },
+      select: { id: true, name: true, isActive: true, departmentId: true },
+    });
+    if (!user) {
+      throw new NotFoundError('User not found');
+    }
+    if (!user.isActive) {
+      throw new BadRequestError('Project member must be an active user');
+    }
+
+    if (
+      project.owningDepartmentId &&
+      user.departmentId &&
+      user.departmentId !== project.owningDepartmentId &&
+      !project.participatingDepartments.some(
+        (pd) => pd.departmentId === user.departmentId,
+      )
+    ) {
+      throw new BadRequestError(
+        'Employee belongs to another department that is not participating in this project. Add the department as a participating department first.',
+      );
+    }
+
+    return this.prisma.projectMember.upsert({
+      where: { projectId_userId: { projectId, userId: dto.userId } },
+      update: {
+        role: dto.role,
+        allocationPercent: dto.allocationPercent,
+        sourceDepartmentId: user.departmentId ?? null,
+        isActive: true,
+      },
+      create: {
+        projectId,
+        userId: dto.userId,
+        role: dto.role,
+        allocationPercent: dto.allocationPercent,
+        sourceDepartmentId: user.departmentId ?? null,
+        isActive: true,
+      },
+      include: { user: { select: USER_MINI_SELECT } },
+    });
+  }
+
+  async removeProjectMember(projectId: string, userId: string, actor: WorkUserContext) {
+    const project = await this.ensureProjectExists(projectId);
+    const canManage = await this.workAccess.canManageProject(actor, project);
+    if (!canManage) {
+      throw new ForbiddenError(
+        'Only the Project Manager, owning Department Head, or Admin can remove project members',
+      );
+    }
+
+    await this.prisma.projectMember.updateMany({
+      where: { projectId, userId },
+      data: { isActive: false },
+    });
+    return { removed: true, userId };
   }
 }

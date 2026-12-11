@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FolderKanban, UserCog, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowUpRight, FolderKanban, UserCog, X } from 'lucide-react';
 import {
   assignDepartmentProjectManager,
   getDepartmentProjects,
@@ -138,7 +139,12 @@ export const DepartmentProjectsTab: React.FC<DepartmentProjectsTabProps> = ({
                     <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                       {p.code}
                     </span>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">{p.name}</h3>
+                    <Link
+                      to={`/projects/${p.id}`}
+                      className="text-sm font-bold text-slate-900 dark:text-white hover:text-brand-600 dark:hover:text-brand-400 hover:underline transition"
+                    >
+                      {p.name}
+                    </Link>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${PROJECT_STATUS_STYLE[p.status]}`}
                     >
@@ -158,19 +164,28 @@ export const DepartmentProjectsTab: React.FC<DepartmentProjectsTabProps> = ({
                   )}
                 </div>
 
-                {canAssignManager && p.relationship === 'OWNING' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPmTarget(p);
-                      setSelectedPmId(p.projectManager?.id ?? '');
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition"
+                <div className="flex items-center gap-2 shrink-0">
+                  <Link
+                    to={`/projects/${p.id}`}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold transition"
                   >
-                    <UserCog className="w-3.5 h-3.5" />
-                    Assign PM
-                  </button>
-                )}
+                    Open Project
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </Link>
+                  {canAssignManager && p.relationship === 'OWNING' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPmTarget(p);
+                        setSelectedPmId(p.projectManager?.id ?? '');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition"
+                    >
+                      <UserCog className="w-3.5 h-3.5" />
+                      Assign PM
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs text-slate-600 dark:text-slate-400">

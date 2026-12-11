@@ -76,8 +76,9 @@ export const createTaskSchema = z.object({
   collaboratorIds: z.array(z.string().uuid()).optional().default([]),
   watcherIds: z.array(z.string().uuid()).optional().default([]),
   labelIds: z.array(z.string().uuid()).optional().default([]),
+  acceptanceCriteria: optionalNullableString(4000),
   priority: z.nativeEnum(WorkPriority).optional().default(WorkPriority.MEDIUM),
-  status: z.nativeEnum(TaskStatus).optional().default(TaskStatus.TO_DO),
+  status: z.nativeEnum(TaskStatus).optional().default(TaskStatus.READY),
   startDate: optionalDateString,
   dueDate: optionalDateString,
   estimatedHours: optionalHours,
@@ -88,6 +89,7 @@ export const updateTaskSchema = z.object({
   teamId: optionalUuid('teamId'),
   name: z.string().trim().min(2).max(200).optional(),
   description: optionalNullableString(4000),
+  acceptanceCriteria: optionalNullableString(4000),
   priority: z.nativeEnum(WorkPriority).optional(),
   startDate: optionalDateString,
   dueDate: optionalDateString,
@@ -112,6 +114,17 @@ export const assignTaskSchema = z.object({
 export const transitionTaskSchema = z.object({
   toStatus: z.nativeEnum(TaskStatus),
   comment: optionalNullableString(2000),
+  isOverride: z.boolean().optional(),
+});
+
+export const moveTaskSchema = z.object({
+  toStatus: z.nativeEnum(TaskStatus).optional(),
+  toColumnId: z.string().uuid().optional(),
+  beforeId: z.string().uuid().nullable().optional(),
+  afterId: z.string().uuid().nullable().optional(),
+  version: z.coerce.number().int().min(1).optional(),
+  comment: optionalNullableString(2000),
+  isOverride: z.boolean().optional(),
 });
 
 export const requestReviewSchema = z.object({
@@ -120,7 +133,7 @@ export const requestReviewSchema = z.object({
 });
 
 export const decideReviewSchema = z.object({
-  decision: z.enum(['APPROVE', 'REWORK']),
+  decision: z.enum(['APPROVE', 'REWORK', 'CHANGES_REQUESTED', 'REJECT']),
   comment: optionalNullableString(2000),
 });
 
@@ -189,11 +202,52 @@ export const upsertWorkflowRulesSchema = z.object({
     .min(1),
 });
 
+export const createChecklistSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  items: z.array(z.string().trim().min(1).max(300)).optional().default([]),
+});
+
+export const createChecklistItemSchema = z.object({
+  label: z.string().trim().min(1).max(300),
+});
+
+export const toggleChecklistItemSchema = z.object({
+  isCompleted: z.boolean(),
+});
+
+export const createTaskTemplateSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  description: optionalNullableString(2000),
+  departmentId: optionalUuid('departmentId'),
+  projectId: optionalUuid('projectId'),
+  defaultPriority: z.nativeEnum(WorkPriority).optional().default(WorkPriority.MEDIUM),
+  items: z
+    .array(
+      z.object({
+        title: z.string().trim().min(2).max(200),
+        description: optionalNullableString(2000),
+        acceptanceCriteria: optionalNullableString(2000),
+        estimatedHours: optionalHours,
+        isSubtask: z.boolean().optional().default(false),
+        checklistItems: z.array(z.string().trim().min(1).max(200)).optional().default([]),
+      }),
+    )
+    .min(1),
+});
+
+export const instantiateTaskTemplateSchema = z.object({
+  projectId: z.string().uuid('Project is required'),
+  teamId: optionalUuid('teamId'),
+  assigneeId: optionalUuid('assigneeId'),
+  reviewerId: optionalUuid('reviewerId'),
+});
+
 export type ListTasksQueryDto = z.infer<typeof listTasksQuerySchema>;
 export type CreateTaskDto = z.infer<typeof createTaskSchema>;
 export type UpdateTaskDto = z.infer<typeof updateTaskSchema>;
 export type AssignTaskDto = z.infer<typeof assignTaskSchema>;
 export type TransitionTaskDto = z.infer<typeof transitionTaskSchema>;
+export type MoveTaskDto = z.infer<typeof moveTaskSchema>;
 export type RequestReviewDto = z.infer<typeof requestReviewSchema>;
 export type DecideReviewDto = z.infer<typeof decideReviewSchema>;
 export type AddDependencyDto = z.infer<typeof addDependencySchema>;
@@ -203,3 +257,8 @@ export type UploadTaskAttachmentDto = z.infer<typeof uploadTaskAttachmentSchema>
 export type CreateWorkLabelDto = z.infer<typeof createWorkLabelSchema>;
 export type WorkflowRulesQueryDto = z.infer<typeof workflowRulesQuerySchema>;
 export type UpsertWorkflowRulesDto = z.infer<typeof upsertWorkflowRulesSchema>;
+export type CreateChecklistDto = z.infer<typeof createChecklistSchema>;
+export type CreateChecklistItemDto = z.infer<typeof createChecklistItemSchema>;
+export type ToggleChecklistItemDto = z.infer<typeof toggleChecklistItemSchema>;
+export type CreateTaskTemplateDto = z.infer<typeof createTaskTemplateSchema>;
+export type InstantiateTaskTemplateDto = z.infer<typeof instantiateTaskTemplateSchema>;

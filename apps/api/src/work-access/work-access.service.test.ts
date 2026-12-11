@@ -13,6 +13,10 @@ describe('WorkAccessService', () => {
       findUnique: fn(),
       findMany: fn(),
     },
+    leadershipAssignment: {
+      findFirst: fn(),
+      findMany: fn(),
+    },
     projectTask: {
       findUnique: fn(),
     },
@@ -20,6 +24,8 @@ describe('WorkAccessService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPrisma.leadershipAssignment.findFirst.mockResolvedValue(null);
+    mockPrisma.leadershipAssignment.findMany.mockResolvedValue([]);
     service = new WorkAccessService(mockPrisma as unknown as PrismaService);
   });
 
@@ -156,6 +162,33 @@ describe('WorkAccessService', () => {
         'TEAM_MEMBER',
         'WATCHER',
       ]);
+    });
+
+    it('grants REVIEWER role to TEAM_SUB_LEADER when delegated team.approve_tasks', async () => {
+      mockPrisma.projectTask.findUnique.mockResolvedValue({
+        id: 't-1',
+        assigneeId: 'u-emp',
+        reporterId: 'u-th',
+        reviewerId: 'u-th',
+        participants: [],
+        team: { id: 'team-1', headId: 'u-th', subLeaderId: 'u-sub', members: [] },
+        project: {
+          projectManagerId: 'u-pm',
+          sponsorId: null,
+          owningDepartment: { headId: 'u-dh' },
+        },
+      });
+      mockPrisma.leadershipAssignment.findMany.mockResolvedValue([
+        { role: 'TEAM_SUB_LEADER', delegatedPerms: ['team.approve_tasks'] },
+      ]);
+
+      const roles = await service.resolveTaskActorRoles(
+        { userId: 'u-sub', role: UserRole.EMPLOYEE },
+        't-1',
+      );
+
+      expect(roles.has('TEAM_SUB_LEADER')).toBe(true);
+      expect(roles.has('REVIEWER')).toBe(true);
     });
   });
 

@@ -24,18 +24,30 @@ import {
   addDependencySchema,
   AssignTaskDto,
   assignTaskSchema,
+  CreateChecklistDto,
+  createChecklistSchema,
+  CreateChecklistItemDto,
+  createChecklistItemSchema,
   CreateTaskCommentDto,
   createTaskCommentSchema,
   CreateTaskDto,
   createTaskSchema,
+  CreateTaskTemplateDto,
+  createTaskTemplateSchema,
   CreateWorkLabelDto,
   createWorkLabelSchema,
   DecideReviewDto,
   decideReviewSchema,
+  InstantiateTaskTemplateDto,
+  instantiateTaskTemplateSchema,
   ListTasksQueryDto,
   listTasksQuerySchema,
+  MoveTaskDto,
+  moveTaskSchema,
   RequestReviewDto,
   requestReviewSchema,
+  ToggleChecklistItemDto,
+  toggleChecklistItemSchema,
   TransitionTaskDto,
   transitionTaskSchema,
   UpdateTaskDto,
@@ -113,6 +125,40 @@ export class TasksController {
     return { success: true, ...result };
   }
 
+  @Get('reviews/inbox')
+  async getReviewInbox(@Req() req: AuthenticatedRequest) {
+    const tasks = await this.tasksService.getReviewInbox(toActor(req));
+    return { success: true, tasks };
+  }
+
+  @Get('templates')
+  async listTemplates(
+    @Query('projectId') projectId?: string,
+    @Query('departmentId') departmentId?: string,
+  ) {
+    const templates = await this.tasksService.listTemplates(projectId, departmentId);
+    return { success: true, templates };
+  }
+
+  @Post('templates')
+  async createTemplate(
+    @Body(new ZodValidationPipe(createTaskTemplateSchema)) body: CreateTaskTemplateDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const template = await this.tasksService.createTemplate(body, toActor(req));
+    return { success: true, template };
+  }
+
+  @Post('from-template/:templateId')
+  async instantiateTemplate(
+    @Param('templateId', ParseUUIDPipe) templateId: string,
+    @Body(new ZodValidationPipe(instantiateTaskTemplateSchema)) body: InstantiateTaskTemplateDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.tasksService.instantiateTemplate(templateId, body, toActor(req));
+    return { success: true, ...result };
+  }
+
   @Get(':id')
   async findById(
     @Param('id', ParseUUIDPipe) id: string,
@@ -150,6 +196,16 @@ export class TasksController {
   ) {
     const task = await this.tasksService.transitionTask(id, body, toActor(req));
     return { success: true, message: `Task moved to ${body.toStatus}`, task };
+  }
+
+  @Patch(':id/move')
+  async move(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(moveTaskSchema)) body: MoveTaskDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const task = await this.tasksService.moveTask(id, body, toActor(req));
+    return { success: true, message: `Task moved to ${task.status}`, task };
   }
 
   @Post(':id/review-request')
@@ -257,9 +313,14 @@ export class TasksController {
   async downloadAttachment(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
+    @Req() req: AuthenticatedRequest,
     @Res() reply: FastifyReply,
   ) {
-    const { attachment, buffer } = await this.tasksService.downloadAttachment(id, attachmentId);
+    const { attachment, buffer } = await this.tasksService.downloadAttachment(
+      id,
+      attachmentId,
+      toActor(req),
+    );
     reply
       .header('Content-Type', attachment.mimeType || 'application/octet-stream')
       .header('Content-Disposition', `attachment; filename="${attachment.fileName}"`)
@@ -273,6 +334,57 @@ export class TasksController {
     @Req() req: AuthenticatedRequest,
   ) {
     const result = await this.tasksService.deleteAttachment(id, attachmentId, toActor(req));
+    return { success: true, ...result };
+  }
+
+  @Get(':id/history')
+  async getHistory(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const history = await this.tasksService.getTaskHistory(id, toActor(req));
+    return { success: true, ...history };
+  }
+
+  @Post(':id/checklists')
+  async createChecklist(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(createChecklistSchema)) body: CreateChecklistDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const checklist = await this.tasksService.createChecklist(id, body, toActor(req));
+    return { success: true, checklist };
+  }
+
+  @Post(':id/checklists/:checklistId/items')
+  async addChecklistItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('checklistId', ParseUUIDPipe) checklistId: string,
+    @Body(new ZodValidationPipe(createChecklistItemSchema)) body: CreateChecklistItemDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const item = await this.tasksService.addChecklistItem(id, checklistId, body, toActor(req));
+    return { success: true, item };
+  }
+
+  @Patch(':id/checklist-items/:itemId')
+  async toggleChecklistItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Body(new ZodValidationPipe(toggleChecklistItemSchema)) body: ToggleChecklistItemDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const item = await this.tasksService.toggleChecklistItem(id, itemId, body, toActor(req));
+    return { success: true, item };
+  }
+
+  @Delete(':id/checklists/:checklistId')
+  async deleteChecklist(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('checklistId', ParseUUIDPipe) checklistId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.tasksService.deleteChecklist(id, checklistId, toActor(req));
     return { success: true, ...result };
   }
 }

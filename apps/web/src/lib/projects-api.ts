@@ -141,3 +141,238 @@ export const getProjectAuditLogs = (projectId: string) =>
   apiClient.get<{ success: boolean; auditLogs: ProjectAuditLogItem[] }>(
     `/projects/${projectId}/audit`,
   );
+
+export interface ProjectRiskItem {
+  id: string;
+  riskCode: string;
+  title: string;
+  description?: string | null;
+  probability: number;
+  impact: number;
+  riskScore: number;
+  status: string;
+  mitigationPlan?: string | null;
+  dueDate?: string | null;
+  owner?: { id: string; name: string } | null;
+}
+
+export interface ProjectIssueItem {
+  id: string;
+  issueCode: string;
+  title: string;
+  description?: string | null;
+  severity: WorkPriority;
+  status: string;
+  resolutionPlan?: string | null;
+  owner?: { id: string; name: string } | null;
+}
+
+export interface ProjectChangeRequestItem {
+  id: string;
+  changeCode: string;
+  type: string;
+  title: string;
+  description: string;
+  impactSummary?: string | null;
+  status: string;
+  requestedBy: { id: string; name: string };
+  reviewer?: { id: string; name: string } | null;
+  createdAt: string;
+}
+
+export interface ProjectClosureItem {
+  id: string;
+  deliverablesConfirmed: boolean;
+  criticalTasksApproved: boolean;
+  issuesResolved: boolean;
+  docsArchived: boolean;
+  budgetReconciled: boolean;
+  finalAcceptanceNote?: string | null;
+  lessonsLearned?: string | null;
+  confirmedAt?: string | null;
+  confirmedBy?: { id: string; name: string } | null;
+}
+
+export interface ProjectMeetingItem {
+  id: string;
+  title: string;
+  scheduledAt: string;
+  agenda?: string | null;
+  minutes?: string | null;
+  decisions?: string | null;
+  actionItems: Array<{
+    id: string;
+    title: string;
+    status: string;
+    taskId?: string | null;
+    task?: { id: string; taskCode?: string | null; name: string; status: string } | null;
+  }>;
+}
+
+export const getProjectDashboard = (projectId: string) =>
+  apiClient.get<{
+    success: boolean;
+    weightedProgressPercent: number;
+    governance: {
+      openRisks: number;
+      openIssues: number;
+      pendingChanges: number;
+      budget: number | null;
+      spentBudget: number;
+    };
+  }>(`/projects/${projectId}/dashboard`);
+
+export const getProjectRisks = (projectId: string) =>
+  apiClient.get<{ success: boolean; risks: ProjectRiskItem[] }>(`/projects/${projectId}/risks`);
+
+export const createProjectRisk = (
+  projectId: string,
+  data: { title: string; probability?: number; impact?: number; mitigationPlan?: string },
+) => apiClient.post<{ success: boolean; risk: ProjectRiskItem }>(`/projects/${projectId}/risks`, data);
+
+export const getProjectIssues = (projectId: string) =>
+  apiClient.get<{ success: boolean; issues: ProjectIssueItem[] }>(`/projects/${projectId}/issues`);
+
+export const createProjectIssue = (
+  projectId: string,
+  data: { title: string; severity?: WorkPriority; resolutionPlan?: string },
+) => apiClient.post<{ success: boolean; issue: ProjectIssueItem }>(`/projects/${projectId}/issues`, data);
+
+export const getProjectChangeRequests = (projectId: string) =>
+  apiClient.get<{ success: boolean; changeRequests: ProjectChangeRequestItem[] }>(
+    `/projects/${projectId}/change-requests`,
+  );
+
+export const createProjectChangeRequest = (
+  projectId: string,
+  data: { type?: string; title: string; description: string; impactSummary?: string },
+) =>
+  apiClient.post<{ success: boolean; changeRequest: ProjectChangeRequestItem }>(
+    `/projects/${projectId}/change-requests`,
+    data,
+  );
+
+export const decideProjectChangeRequest = (
+  projectId: string,
+  crId: string,
+  data: { decision: 'APPROVED' | 'REJECTED'; reviewComment?: string },
+) =>
+  apiClient.post<{ success: boolean }>(
+    `/projects/${projectId}/change-requests/${crId}/decide`,
+    data,
+  );
+
+export const getProjectClosure = (projectId: string) =>
+  apiClient.get<{ success: boolean; closure: ProjectClosureItem | null }>(
+    `/projects/${projectId}/closure`,
+  );
+
+export const upsertProjectClosure = (
+  projectId: string,
+  data: Partial<Omit<ProjectClosureItem, 'id' | 'confirmedAt' | 'confirmedBy'>>,
+) => apiClient.put<{ success: boolean; closure: ProjectClosureItem }>(`/projects/${projectId}/closure`, data);
+
+export const confirmProjectClosure = (projectId: string) =>
+  apiClient.post<{ success: boolean; closure: ProjectClosureItem }>(
+    `/projects/${projectId}/closure/confirm`,
+  );
+
+export const getProjectMeetings = (projectId: string) =>
+  apiClient.get<{ success: boolean; meetings: ProjectMeetingItem[] }>(
+    `/projects/${projectId}/meetings`,
+  );
+
+export const createProjectMeeting = (
+  projectId: string,
+  data: {
+    title: string;
+    scheduledAt: string;
+    agenda?: string;
+    decisions?: string;
+    actionItems?: Array<{ title: string }>;
+  },
+) => apiClient.post<{ success: boolean; meeting: ProjectMeetingItem }>(`/projects/${projectId}/meetings`, data);
+
+export const convertMeetingActionItemToTask = (
+  projectId: string,
+  meetingId: string,
+  itemId: string,
+) =>
+  apiClient.post<{ success: boolean }>(
+    `/projects/${projectId}/meetings/${meetingId}/action-items/${itemId}/convert-to-task`,
+  );
+
+export interface ProjectSprintItem {
+  id: string;
+  name: string;
+  goal?: string | null;
+  status: string;
+  startDate?: string | null;
+  endDate?: string | null;
+  velocityPoints?: number | null;
+  tasks: Array<{
+    id: string;
+    taskCode?: string | null;
+    name: string;
+    status: string;
+    storyPoints?: number | null;
+  }>;
+}
+
+export interface ProjectDeliveryReport {
+  plannedHours: number;
+  actualHours: number;
+  totalTasks: number;
+  approvedTasks: number;
+  completionRate: number;
+  overdueTasksCount: number;
+  totalReviewRounds: number;
+  reworkRate: number;
+  avgReviewTurnaroundHours: number;
+  milestoneOnTimeRate: number;
+}
+
+export const getProjectSprints = (projectId: string) =>
+  apiClient.get<{ success: boolean; sprints: ProjectSprintItem[] }>(
+    `/projects/${projectId}/sprints`,
+  );
+
+export const createProjectSprint = (
+  projectId: string,
+  data: { name: string; goal?: string; startDate?: string; endDate?: string },
+) =>
+  apiClient.post<{ success: boolean; sprint: ProjectSprintItem }>(
+    `/projects/${projectId}/sprints`,
+    data,
+  );
+
+export const updateProjectSprint = (
+  projectId: string,
+  sprintId: string,
+  data: { status?: string; retrospectiveNotes?: string },
+) =>
+  apiClient.patch<{ success: boolean; sprint: ProjectSprintItem }>(
+    `/projects/${projectId}/sprints/${sprintId}`,
+    data,
+  );
+
+export const getProjectGantt = (projectId: string) =>
+  apiClient.get<{
+    success: boolean;
+    milestones: Array<{ id: string; title: string; dueDate?: string | null; status: string }>;
+    tasks: Array<{
+      id: string;
+      taskCode?: string | null;
+      name: string;
+      status: string;
+      startDate?: string | null;
+      dueDate?: string | null;
+      progressPercent: number;
+      assignee?: { id: string; name: string } | null;
+    }>;
+  }>(`/projects/${projectId}/gantt`);
+
+export const getProjectDeliveryReport = (projectId: string) =>
+  apiClient.get<{ success: boolean; report: ProjectDeliveryReport }>(
+    `/projects/${projectId}/reports/delivery`,
+  );

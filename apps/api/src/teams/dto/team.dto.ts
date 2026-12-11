@@ -51,10 +51,42 @@ export const updateTeamSchema = z.object({
   status: z.nativeEnum(TeamStatus).optional(),
   objectives: optionalNullableString(1000),
   weeklyCapacityHours: z.coerce.number().min(1).max(2000).optional(),
+  allowMemberSubtaskDelegation: z.boolean().optional(),
 });
 
 export const assignTeamHeadSchema = z.object({
   headId: z.string().uuid('Invalid headId UUID').nullable(),
+});
+
+export const assignTeamLeadershipSchema = z.object({
+  userId: z.string().uuid('Invalid userId UUID'),
+  role: z.enum(['TEAM_LEADER', 'TEAM_SUB_LEADER']),
+  delegatedPerms: z.array(z.string().trim().min(1)).optional().default([]),
+  reason: optionalNullableString(500),
+});
+
+export const upsertTeamBoardColumnsSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  columns: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(60),
+        mappedStatus: z.enum([
+          'BACKLOG',
+          'READY',
+          'IN_PROGRESS',
+          'BLOCKED',
+          'IN_REVIEW',
+          'CHANGES_REQUESTED',
+          'APPROVED',
+          'ON_HOLD',
+          'CANCELLED',
+        ]),
+        wipLimit: z.coerce.number().int().min(1).max(200).nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(12),
 });
 
 export const addTeamMemberSchema = z.object({
@@ -101,3 +133,5 @@ export type AddTeamMemberDto = z.infer<typeof addTeamMemberSchema>;
 export type UpdateTeamMemberDto = z.infer<typeof updateTeamMemberSchema>;
 export type TeamTimesheetsQueryDto = z.infer<typeof teamTimesheetsQuerySchema>;
 export type CreateTeamProgressReportDto = z.infer<typeof createTeamProgressReportSchema>;
+export type AssignTeamLeadershipDto = z.infer<typeof assignTeamLeadershipSchema>;
+export type UpsertTeamBoardColumnsDto = z.infer<typeof upsertTeamBoardColumnsSchema>;

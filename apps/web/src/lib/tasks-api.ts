@@ -81,8 +81,21 @@ export const assignTask = (
 
 export const transitionTask = (
   id: string,
-  data: { toStatus: TaskStatus; comment?: string | null },
+  data: { toStatus: TaskStatus; comment?: string | null; isOverride?: boolean },
 ) => apiClient.post<{ success: boolean }>(`/tasks/${id}/transition`, data);
+
+export const moveTask = (
+  id: string,
+  data: {
+    toStatus?: TaskStatus;
+    toColumnId?: string;
+    beforeId?: string | null;
+    afterId?: string | null;
+    version?: number;
+    comment?: string | null;
+    isOverride?: boolean;
+  },
+) => apiClient.patch<{ success: boolean; task: TaskListItem }>(`/tasks/${id}/move`, data);
 
 export const requestTaskReview = (
   id: string,

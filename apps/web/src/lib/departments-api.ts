@@ -134,3 +134,143 @@ export const getDepartmentReport = (departmentId: string) =>
   apiClient.get<{ success: boolean; report: DepartmentReportResponse }>(
     `/departments/${departmentId}/reports`,
   );
+
+export interface DepartmentDashboardResponse {
+  department: { id: string; name: string; code: string; budgetCurrency: string };
+  people: {
+    totalActiveEmployees: number;
+    newJoiners: number;
+    onLeaveToday: number;
+    vacanciesCount: number;
+    overallocatedEmployees: number;
+  };
+  projects: {
+    activeProjects: number;
+    onTrackCount: number;
+    atRiskCount: number;
+    delayedCount: number;
+    totalBudget: number;
+    spentBudget: number;
+  };
+  tasks: {
+    openTasks: number;
+    inProgressTasks: number;
+    inReviewTasks: number;
+    approvedTasks: number;
+    blockedTasks: number;
+    overdueTasks: number;
+  };
+  attention: {
+    tasksAwaitingReview: number;
+    overdueTasks: number;
+    overallocatedEmployees: number;
+    pendingRequests: number;
+  };
+}
+
+export type DepartmentMemberTab =
+  | 'all'
+  | 'active'
+  | 'on_leave'
+  | 'new_joiners'
+  | 'managers'
+  | 'team_leaders'
+  | 'unassigned';
+
+export const getMyDepartments = () =>
+  apiClient.get<{
+    success: boolean;
+    departments: Array<{
+      id: string;
+      name: string;
+      code: string;
+      description?: string | null;
+      headId?: string | null;
+    }>;
+  }>('/departments/my');
+
+export const getDepartmentDashboard = (departmentId: string) =>
+  apiClient.get<{ success: boolean } & DepartmentDashboardResponse>(
+    `/departments/${departmentId}/dashboard`,
+  );
+
+export const getDepartmentMembers = (
+  departmentId: string,
+  tab: DepartmentMemberTab = 'all',
+) =>
+  apiClient.get<{ success: boolean; members: Array<Record<string, unknown>> }>(
+    `/departments/${departmentId}/members`,
+    { params: { tab } },
+  );
+
+export const getDepartmentLeadership = (departmentId: string) =>
+  apiClient.get<{
+    success: boolean;
+    active: Array<Record<string, unknown>>;
+    history: Array<Record<string, unknown>>;
+  }>(`/departments/${departmentId}/leadership`);
+
+export const getDepartmentCalendar = (
+  departmentId: string,
+  params?: { from?: string; to?: string },
+) =>
+  apiClient.get<{
+    success: boolean;
+    from: string;
+    to: string;
+    milestones: Array<{
+      id: string;
+      title: string;
+      dueDate: string;
+      status: string;
+      project: { id: string; code: string; name: string };
+    }>;
+    tasks: Array<{
+      id: string;
+      taskCode?: string | null;
+      name: string;
+      dueDate: string;
+      status: string;
+      priority: string;
+      assignee?: { id: string; name: string } | null;
+    }>;
+    leaves: Array<{
+      id: string;
+      startDate: string;
+      endDate: string;
+      employee: { id: string; name: string };
+      leaveType: { name: string };
+    }>;
+  }>(`/departments/${departmentId}/calendar`, { params });
+
+export interface DepartmentAnnouncementItem {
+  id: string;
+  departmentId: string;
+  title: string;
+  body: string;
+  isPinned: boolean;
+  createdAt: string;
+  createdBy: { id: string; name: string; email: string };
+}
+
+export const getDepartmentAnnouncements = (departmentId: string) =>
+  apiClient.get<{ success: boolean; announcements: DepartmentAnnouncementItem[] }>(
+    `/departments/${departmentId}/announcements`,
+  );
+
+export const createDepartmentAnnouncement = (
+  departmentId: string,
+  data: { title: string; body: string; isPinned?: boolean },
+) =>
+  apiClient.post<{ success: boolean; announcement: DepartmentAnnouncementItem }>(
+    `/departments/${departmentId}/announcements`,
+    data,
+  );
+
+export const deleteDepartmentAnnouncement = (
+  departmentId: string,
+  announcementId: string,
+) =>
+  apiClient.delete<{ success: boolean; deleted: boolean }>(
+    `/departments/${departmentId}/announcements/${announcementId}`,
+  );

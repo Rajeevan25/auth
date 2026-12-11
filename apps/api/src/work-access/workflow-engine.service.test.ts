@@ -98,7 +98,7 @@ describe('WorkflowEngineService', () => {
         {
           scope: WorkflowScope.PROJECT,
           scopeId: 'proj-1',
-          fromStatus: TaskStatus.TO_DO,
+          fromStatus: TaskStatus.READY,
           toStatus: TaskStatus.IN_PROGRESS,
           allowedActors: ['ASSIGNEE'],
           requiresComment: false,
@@ -109,7 +109,7 @@ describe('WorkflowEngineService', () => {
 
       const rules = await service.getEffectiveTaskRules('proj-1', 'dept-1');
       expect(rules).toHaveLength(1);
-      expect(rules[0].fromStatus).toBe(TaskStatus.TO_DO);
+      expect(rules[0].fromStatus).toBe(TaskStatus.READY);
       expect(mockPrisma.workflowTransitionRule.findMany).toHaveBeenCalledTimes(1);
     });
 
@@ -138,7 +138,7 @@ describe('WorkflowEngineService', () => {
       expect(() =>
         service.validateTaskTransition({
           fromStatus: TaskStatus.IN_REVIEW,
-          toStatus: TaskStatus.REWORK_REQUIRED,
+          toStatus: TaskStatus.CHANGES_REQUESTED,
           actorRoles: new Set<WorkActorRole>(['REVIEWER']),
           hasReviewer: true,
           rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
@@ -151,7 +151,17 @@ describe('WorkflowEngineService', () => {
       expect(() =>
         service.validateTaskTransition({
           fromStatus: TaskStatus.IN_PROGRESS,
-          toStatus: TaskStatus.COMPLETED,
+          toStatus: TaskStatus.APPROVED,
+          actorRoles: new Set<WorkActorRole>(['ASSIGNEE']),
+          hasReviewer: true,
+          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+        }),
+      ).toThrow(BadRequestError);
+
+      expect(() =>
+        service.validateTaskTransition({
+          fromStatus: TaskStatus.IN_REVIEW,
+          toStatus: TaskStatus.APPROVED,
           actorRoles: new Set<WorkActorRole>(['ASSIGNEE']),
           hasReviewer: true,
           rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
@@ -161,17 +171,7 @@ describe('WorkflowEngineService', () => {
       expect(() =>
         service.validateTaskTransition({
           fromStatus: TaskStatus.IN_REVIEW,
-          toStatus: TaskStatus.COMPLETED,
-          actorRoles: new Set<WorkActorRole>(['ASSIGNEE']),
-          hasReviewer: true,
-          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
-        }),
-      ).toThrow(ForbiddenError);
-
-      expect(() =>
-        service.validateTaskTransition({
-          fromStatus: TaskStatus.IN_REVIEW,
-          toStatus: TaskStatus.COMPLETED,
+          toStatus: TaskStatus.APPROVED,
           actorRoles: new Set<WorkActorRole>(['REVIEWER']),
           hasReviewer: true,
           rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
@@ -179,14 +179,74 @@ describe('WorkflowEngineService', () => {
       ).not.toThrow();
     });
 
-    it('allows assignee to complete task directly when no reviewer is assigned', () => {
+    it('requires top-level tasks to go through IN_REVIEW and allows self-managed subtasks to complete', () => {
       expect(() =>
         service.validateTaskTransition({
           fromStatus: TaskStatus.IN_PROGRESS,
-          toStatus: TaskStatus.COMPLETED,
+          toStatus: TaskStatus.APPROVED,
           actorRoles: new Set<WorkActorRole>(['ASSIGNEE']),
           hasReviewer: false,
           rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+          isSubtask: false,
+        }),
+      ).toThrow(BadRequestError);
+
+      expect(() =>
+        service.validateTaskTransition({
+          fromStatus: TaskStatus.IN_PROGRESS,
+          toStatus: TaskStatus.APPROVED,
+          actorRoles: new Set<WorkActorRole>(['ASSIGNEE']),
+          hasReviewer: false,
+          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+          isSubtask: true,
+        }),
+      ).not.toThrow();
+    });
+
+    it('blocks self-approval even if actor holds reviewer or team head role', () => {
+      expect(() =>
+        service.validateTaskTransition({
+          fromStatus: TaskStatus.IN_REVIEW,
+          toStatus: TaskStatus.APPROVED,
+          actorRoles: new Set<WorkActorRole>(['ASSIGNEE', 'TEAM_HEAD']),
+          hasReviewer: true,
+          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+        }),
+      ).toThrow(ForbiddenError);
+    });
+
+    it('keeps DEPT_HEAD read-only by default and allows override only with a reason', () => {
+      expect(() =>
+        service.validateTaskTransition({
+          fromStatus: TaskStatus.IN_REVIEW,
+          toStatus: TaskStatus.APPROVED,
+          actorRoles: new Set<WorkActorRole>(['DEPT_HEAD']),
+          hasReviewer: true,
+          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+        }),
+      ).toThrow(ForbiddenError);
+
+      expect(() =>
+        service.validateTaskTransition({
+          fromStatus: TaskStatus.IN_REVIEW,
+          toStatus: TaskStatus.APPROVED,
+          actorRoles: new Set<WorkActorRole>(['DEPT_HEAD']),
+          hasReviewer: true,
+          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+          isOverride: true,
+          comment: '   ',
+        }),
+      ).toThrow(BadRequestError);
+
+      expect(() =>
+        service.validateTaskTransition({
+          fromStatus: TaskStatus.IN_REVIEW,
+          toStatus: TaskStatus.APPROVED,
+          actorRoles: new Set<WorkActorRole>(['DEPT_HEAD']),
+          hasReviewer: true,
+          rules: DEFAULT_TASK_WORKFLOW_TRANSITIONS,
+          isOverride: true,
+          comment: 'Reviewer on leave; approved by department head',
         }),
       ).not.toThrow();
     });

@@ -138,6 +138,117 @@ export const uploadProjectDocumentSchema = z.object({
   contentBase64: z.string().min(1, 'File content is required'),
 });
 
+export const upsertProjectMemberSchema = z.object({
+  userId: z.string().uuid('Invalid userId UUID'),
+  role: z.string().trim().min(2).max(60).optional().default('MEMBER'),
+  allocationPercent: z.coerce.number().int().min(1).max(200).optional().default(100),
+});
+
+export const createProjectRiskSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  description: optionalNullableString(2000),
+  probability: z.coerce.number().int().min(1).max(5).optional().default(3),
+  impact: z.coerce.number().int().min(1).max(5).optional().default(3),
+  ownerId: optionalUuid('ownerId'),
+  mitigationPlan: optionalNullableString(2000),
+  dueDate: optionalDateString,
+});
+
+export const updateProjectRiskSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  description: optionalNullableString(2000),
+  probability: z.coerce.number().int().min(1).max(5).optional(),
+  impact: z.coerce.number().int().min(1).max(5).optional(),
+  ownerId: optionalUuid('ownerId'),
+  mitigationPlan: optionalNullableString(2000),
+  dueDate: optionalDateString,
+  status: z.enum(['OPEN', 'MITIGATED', 'ACCEPTED', 'CLOSED']).optional(),
+});
+
+export const createProjectIssueSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  description: optionalNullableString(2000),
+  severity: z.nativeEnum(WorkPriority).optional().default(WorkPriority.MEDIUM),
+  ownerId: optionalUuid('ownerId'),
+  relatedTaskId: optionalUuid('relatedTaskId'),
+  resolutionPlan: optionalNullableString(2000),
+});
+
+export const updateProjectIssueSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  description: optionalNullableString(2000),
+  severity: z.nativeEnum(WorkPriority).optional(),
+  ownerId: optionalUuid('ownerId'),
+  resolutionPlan: optionalNullableString(2000),
+  status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']).optional(),
+});
+
+export const createProjectBaselineSchema = z.object({
+  notes: optionalNullableString(1000),
+});
+
+export const createChangeRequestSchema = z.object({
+  type: z.enum(['SCOPE', 'DEADLINE', 'BUDGET', 'RESOURCE', 'DELIVERABLE', 'PRIORITY']).optional().default('SCOPE'),
+  title: z.string().trim().min(2).max(200),
+  description: z.string().trim().min(2).max(4000),
+  impactSummary: optionalNullableString(2000),
+});
+
+export const decideChangeRequestSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  reviewComment: optionalNullableString(1000),
+});
+
+export const updateClosureChecklistSchema = z.object({
+  deliverablesConfirmed: z.boolean().optional(),
+  criticalTasksApproved: z.boolean().optional(),
+  issuesResolved: z.boolean().optional(),
+  docsArchived: z.boolean().optional(),
+  budgetReconciled: z.boolean().optional(),
+  finalAcceptanceNote: optionalNullableString(2000),
+  lessonsLearned: optionalNullableString(4000),
+});
+
+export const createProjectMeetingSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  scheduledAt: z.string().datetime(),
+  agenda: optionalNullableString(4000),
+  minutes: optionalNullableString(8000),
+  decisions: optionalNullableString(4000),
+  actionItems: z
+    .array(
+      z.object({
+        title: z.string().trim().min(2).max(200),
+        ownerId: optionalUuid('ownerId'),
+        dueDate: optionalDateString,
+      }),
+    )
+    .optional()
+    .default([]),
+});
+
+export const createSprintSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  teamId: optionalUuid('teamId'),
+  goal: optionalNullableString(1000),
+  startDate: optionalDateString,
+  endDate: optionalDateString,
+});
+
+export const updateSprintSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  goal: optionalNullableString(1000),
+  status: z.enum(['PLANNING', 'ACTIVE', 'COMPLETED', 'CANCELLED']).optional(),
+  startDate: optionalDateString,
+  endDate: optionalDateString,
+  retrospectiveNotes: optionalNullableString(4000),
+  carryOverToSprintId: optionalUuid('carryOverToSprintId'),
+});
+
+export const assignSprintTasksSchema = z.object({
+  taskIds: z.array(z.string().uuid()).min(1),
+});
+
 export type ListProjectsQueryDto = z.infer<typeof listProjectsQuerySchema>;
 export type CreateProjectDto = z.infer<typeof createProjectSchema>;
 export type UpdateProjectDto = z.infer<typeof updateProjectSchema>;
@@ -149,3 +260,16 @@ export type UpsertParticipatingDepartmentDto = z.infer<typeof upsertParticipatin
 export type CreateMilestoneDto = z.infer<typeof createMilestoneSchema>;
 export type UpdateMilestoneDto = z.infer<typeof updateMilestoneSchema>;
 export type UploadProjectDocumentDto = z.infer<typeof uploadProjectDocumentSchema>;
+export type UpsertProjectMemberDto = z.infer<typeof upsertProjectMemberSchema>;
+export type CreateProjectRiskDto = z.infer<typeof createProjectRiskSchema>;
+export type UpdateProjectRiskDto = z.infer<typeof updateProjectRiskSchema>;
+export type CreateProjectIssueDto = z.infer<typeof createProjectIssueSchema>;
+export type UpdateProjectIssueDto = z.infer<typeof updateProjectIssueSchema>;
+export type CreateProjectBaselineDto = z.infer<typeof createProjectBaselineSchema>;
+export type CreateChangeRequestDto = z.infer<typeof createChangeRequestSchema>;
+export type DecideChangeRequestDto = z.infer<typeof decideChangeRequestSchema>;
+export type UpdateClosureChecklistDto = z.infer<typeof updateClosureChecklistSchema>;
+export type CreateProjectMeetingDto = z.infer<typeof createProjectMeetingSchema>;
+export type CreateSprintDto = z.infer<typeof createSprintSchema>;
+export type UpdateSprintDto = z.infer<typeof updateSprintSchema>;
+export type AssignSprintTasksDto = z.infer<typeof assignSprintTasksSchema>;

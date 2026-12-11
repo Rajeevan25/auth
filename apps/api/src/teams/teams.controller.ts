@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -21,6 +22,8 @@ import {
   addTeamMemberSchema,
   AssignTeamHeadDto,
   assignTeamHeadSchema,
+  AssignTeamLeadershipDto,
+  assignTeamLeadershipSchema,
   CreateTeamDto,
   CreateTeamProgressReportDto,
   createTeamProgressReportSchema,
@@ -33,6 +36,8 @@ import {
   UpdateTeamMemberDto,
   updateTeamMemberSchema,
   updateTeamSchema,
+  UpsertTeamBoardColumnsDto,
+  upsertTeamBoardColumnsSchema,
 } from './dto/team.dto';
 import { TeamsService } from './teams.service';
 
@@ -136,14 +141,20 @@ export class TeamsController {
   }
 
   @Get(':id/workload')
-  async getWorkload(@Param('id', ParseUUIDPipe) id: string) {
-    const workload = await this.teamsService.getTeamWorkload(id);
+  async getWorkload(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const workload = await this.teamsService.getTeamWorkload(id, toActor(req));
     return { success: true, ...workload };
   }
 
   @Get(':id/performance')
-  async getPerformance(@Param('id', ParseUUIDPipe) id: string) {
-    const performance = await this.teamsService.getTeamPerformance(id);
+  async getPerformance(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const performance = await this.teamsService.getTeamPerformance(id, toActor(req));
     return { success: true, performance };
   }
 
@@ -151,14 +162,18 @@ export class TeamsController {
   async getTimesheets(
     @Param('id', ParseUUIDPipe) id: string,
     @Query(new ZodValidationPipe(teamTimesheetsQuerySchema)) query: TeamTimesheetsQueryDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const data = await this.teamsService.getTeamTimesheets(id, query.weekStart);
+    const data = await this.teamsService.getTeamTimesheets(id, toActor(req), query.weekStart);
     return { success: true, ...data };
   }
 
   @Get(':id/reports')
-  async listReports(@Param('id', ParseUUIDPipe) id: string) {
-    const reports = await this.teamsService.listProgressReports(id);
+  async listReports(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const reports = await this.teamsService.listProgressReports(id, toActor(req));
     return { success: true, reports };
   }
 
@@ -174,8 +189,49 @@ export class TeamsController {
   }
 
   @Get(':id/activity')
-  async listActivity(@Param('id', ParseUUIDPipe) id: string) {
-    const activityLogs = await this.teamsService.listActivityLogs(id);
+  async listActivity(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const activityLogs = await this.teamsService.listActivityLogs(id, toActor(req));
     return { success: true, activityLogs };
+  }
+
+  @Get(':id/leadership')
+  async listLeadership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const data = await this.teamsService.listTeamLeadership(id, toActor(req));
+    return { success: true, ...data };
+  }
+
+  @Post(':id/leadership')
+  async assignLeadership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(assignTeamLeadershipSchema)) body: AssignTeamLeadershipDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const assignment = await this.teamsService.assignTeamLeadership(id, body, toActor(req));
+    return { success: true, message: 'Team leadership assigned', assignment };
+  }
+
+  @Get(':id/board')
+  async getBoard(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const board = await this.teamsService.getTeamBoard(id, toActor(req));
+    return { success: true, board };
+  }
+
+  @Put(':id/board/columns')
+  async upsertBoardColumns(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(upsertTeamBoardColumnsSchema)) body: UpsertTeamBoardColumnsDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const board = await this.teamsService.upsertTeamBoardColumns(id, body, toActor(req));
+    return { success: true, message: 'Team board updated', board };
   }
 }

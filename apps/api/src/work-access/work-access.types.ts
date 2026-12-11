@@ -3,9 +3,11 @@ import { TaskStatus, UserRole } from '@prisma/client';
 export type WorkActorRole =
   | 'ADMIN'
   | 'DEPT_HEAD'
+  | 'DEPT_DEPUTY'
   | 'PROJECT_MANAGER'
   | 'PROJECT_SPONSOR'
   | 'TEAM_HEAD'
+  | 'TEAM_SUB_LEADER'
   | 'TEAM_MEMBER'
   | 'ASSIGNEE'
   | 'COLLABORATOR'

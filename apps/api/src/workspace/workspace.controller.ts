@@ -1,9 +1,10 @@
 import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
-import { TaskStatus } from '@prisma/client';
+import { TaskStatus, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { WorkAccessService } from '../work-access/work-access.service';
 import { WorkspaceService } from './workspace.service';
 
 const myTasksQuerySchema = z.object({
@@ -17,7 +18,19 @@ const myTasksQuerySchema = z.object({
 @Controller('workspace')
 @UseGuards(AuthGuard, RolesGuard)
 export class WorkspaceController {
-  constructor(private readonly workspaceService: WorkspaceService) {}
+  constructor(
+    private readonly workspaceService: WorkspaceService,
+    private readonly workAccess: WorkAccessService,
+  ) {}
+
+  @Get('permissions')
+  async getMyWorkPermissions(@Req() req: AuthenticatedRequest) {
+    const summary = await this.workAccess.getEffectiveWorkAccessSummary({
+      userId: req.user!.userId,
+      role: req.user!.role as UserRole,
+    });
+    return { success: true, ...summary };
+  }
 
   @Get('dashboard')
   async getDashboard(@Req() req: AuthenticatedRequest) {

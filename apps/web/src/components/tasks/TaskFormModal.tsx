@@ -34,7 +34,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
   const [watcherIds, setWatcherIds] = useState<string[]>([]);
   const [labelIds, setLabelIds] = useState<string[]>([]);
   const [priority, setPriority] = useState<WorkPriority>('MEDIUM');
-  const [status, setStatus] = useState<TaskStatus>('TO_DO');
+  const [status, setStatus] = useState<TaskStatus>('READY');
   const [startDate, setStartDate] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [estimatedHours, setEstimatedHours] = useState('');
@@ -211,7 +211,7 @@ export const TaskFormModal: React.FC<TaskFormModalProps> = ({
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
               >
                 <option value="BACKLOG">Backlog</option>
-                <option value="TO_DO">To Do</option>
+                <option value="READY">Ready</option>
                 <option value="IN_PROGRESS">In Progress</option>
               </select>
             </div>

@@ -42,12 +42,13 @@ import { TaskFormModal } from './TaskFormModal';
 
 export const TASK_STATUS_STYLE: Record<TaskStatus, string> = {
   BACKLOG: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  TO_DO: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+  READY: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
   IN_PROGRESS: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-950/60 dark:text-cyan-300',
   BLOCKED: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300',
   IN_REVIEW: 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300',
-  REWORK_REQUIRED: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
-  COMPLETED: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+  CHANGES_REQUESTED: 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
+  APPROVED: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+  ON_HOLD: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
   CANCELLED: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
 };
 

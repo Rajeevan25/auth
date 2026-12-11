@@ -141,6 +141,39 @@ export const decideProjectApprovalSchema = z.object({
   reason: z.string().trim().max(1000).optional(),
 });
 
+export const assignDepartmentLeadershipSchema = z.object({
+  userId: z.string().uuid('Invalid userId UUID'),
+  role: z.enum(['DEPT_HEAD', 'DEPT_DEPUTY', 'DEPT_COORDINATOR', 'DEPT_ADMIN']),
+  delegatedPerms: z.array(z.string().trim().min(1)).optional().default([]),
+  reason: optionalNullableString(500),
+});
+
+export const listDepartmentMembersQuerySchema = z.object({
+  tab: z
+    .enum([
+      'all',
+      'active',
+      'on_leave',
+      'new_joiners',
+      'managers',
+      'team_leaders',
+      'unassigned',
+    ])
+    .optional()
+    .default('all'),
+});
+
+export const departmentCalendarQuerySchema = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+export const createDepartmentAnnouncementSchema = z.object({
+  title: z.string().trim().min(2).max(160),
+  body: z.string().trim().min(2).max(4000),
+  isPinned: z.boolean().optional().default(false),
+});
+
 export type CreateDepartmentDto = z.infer<typeof createDepartmentSchema>;
 export type UpdateDepartmentDto = z.infer<typeof updateDepartmentSchema>;
 export type ListDepartmentsQueryDto = z.infer<typeof listDepartmentsQuerySchema>;
@@ -151,3 +184,7 @@ export type ListDepartmentRequestsQueryDto = z.infer<typeof listDepartmentReques
 export type DecideDepartmentRequestDto = z.infer<typeof decideDepartmentRequestSchema>;
 export type AssignProjectManagerDto = z.infer<typeof assignProjectManagerSchema>;
 export type DecideProjectApprovalDto = z.infer<typeof decideProjectApprovalSchema>;
+export type AssignDepartmentLeadershipDto = z.infer<typeof assignDepartmentLeadershipSchema>;
+export type ListDepartmentMembersQueryDto = z.infer<typeof listDepartmentMembersQuerySchema>;
+export type DepartmentCalendarQueryDto = z.infer<typeof departmentCalendarQuerySchema>;
+export type CreateDepartmentAnnouncementDto = z.infer<typeof createDepartmentAnnouncementSchema>;

@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
   DepartmentRequestStatus,
+  LeadershipRole,
+  LeadershipScope,
   MilestoneStatus,
   Prisma,
   ProjectStatus,
@@ -11,15 +13,20 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { WorkUserContext } from '../work-access/work-access.types';
 import { WorkflowEngineService } from '../work-access/workflow-engine.service';
 import { DepartmentsRepository } from './departments.repository';
 import {
+  AssignDepartmentLeadershipDto,
   AssignProjectManagerDto,
+  CreateDepartmentAnnouncementDto,
   CreateDepartmentObjectiveDto,
   CreateDepartmentRequestDto,
   DecideDepartmentRequestDto,
   DecideProjectApprovalDto,
+  DepartmentCalendarQueryDto,
+  ListDepartmentMembersQueryDto,
   UpdateDepartmentObjectiveDto,
 } from './dto/department.dto';
 
@@ -74,7 +81,7 @@ function getUtcStartOfToday(): Date {
 
 function isTaskOverdue(dueDate: Date | null, status: TaskStatus, todayStart: Date): boolean {
   if (!dueDate) return false;
-  if (status === TaskStatus.COMPLETED || status === TaskStatus.CANCELLED) return false;
+  if (status === TaskStatus.APPROVED || status === TaskStatus.CANCELLED) return false;
   return dueDate.getTime() < todayStart.getTime();
 }
 
@@ -92,6 +99,7 @@ export class DepartmentGovernanceService {
     private readonly prisma: PrismaService,
     private readonly departmentsRepository: DepartmentsRepository,
     private readonly workAccess: WorkAccessService,
+    private readonly workScope: WorkScopeService,
     private readonly workflowEngine: WorkflowEngineService,
   ) {}
 
@@ -167,8 +175,8 @@ export class DepartmentGovernanceService {
 
   // ─── Objectives ────────────────────────────────────────────────────────────
 
-  async listObjectives(departmentId: string) {
-    await this.ensureDepartmentExists(departmentId);
+  async listObjectives(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     return this.prisma.departmentObjective.findMany({
       where: { departmentId },
       include: {
@@ -271,7 +279,8 @@ export class DepartmentGovernanceService {
 
   // ─── Department Projects, PM Assignment & Approvals ────────────────────────
 
-  async getDepartmentProjects(departmentId: string) {
+  async getDepartmentProjects(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     const dept = await this.ensureDepartmentExists(departmentId);
     const todayStart = getUtcStartOfToday();
 
@@ -320,7 +329,7 @@ export class DepartmentGovernanceService {
       relationship: 'OWNING' | 'PARTICIPATING',
     ) => {
       const totalTasks = p.tasks.length;
-      const completedTasks = p.tasks.filter((t) => t.status === TaskStatus.COMPLETED).length;
+      const completedTasks = p.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
       const overdueTasks = p.tasks.filter((t) =>
         isTaskOverdue(t.dueDate, t.status, todayStart),
       ).length;
@@ -533,7 +542,8 @@ export class DepartmentGovernanceService {
 
   // ─── Department Workload & Team Performance ────────────────────────────────
 
-  async getDepartmentWorkload(departmentId: string) {
+  async getDepartmentWorkload(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     await this.ensureDepartmentExists(departmentId);
     const todayStart = getUtcStartOfToday();
 
@@ -580,7 +590,7 @@ export class DepartmentGovernanceService {
         assignedTasks: {
           where: {
             isActive: true,
-            status: { notIn: [TaskStatus.COMPLETED, TaskStatus.CANCELLED] },
+            status: { notIn: [TaskStatus.APPROVED, TaskStatus.CANCELLED] },
           },
           select: {
             id: true,
@@ -668,7 +678,8 @@ export class DepartmentGovernanceService {
     };
   }
 
-  async getDepartmentPerformance(departmentId: string) {
+  async getDepartmentPerformance(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     await this.ensureDepartmentExists(departmentId);
     const todayStart = getUtcStartOfToday();
 
@@ -717,13 +728,13 @@ export class DepartmentGovernanceService {
 
     const teamStats = teams.map((team) => {
       const totalTasks = team.tasks.length;
-      const completedTasks = team.tasks.filter((t) => t.status === TaskStatus.COMPLETED).length;
+      const completedTasks = team.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
       const inProgressTasks = team.tasks.filter(
         (t) => t.status === TaskStatus.IN_PROGRESS,
       ).length;
       const blockedTasks = team.tasks.filter((t) => t.status === TaskStatus.BLOCKED).length;
       const reworkTasks = team.tasks.filter(
-        (t) => t.status === TaskStatus.REWORK_REQUIRED,
+        (t) => t.status === TaskStatus.CHANGES_REQUESTED,
       ).length;
       const overdueTasks = team.tasks.filter((t) =>
         isTaskOverdue(t.dueDate, t.status, todayStart),
@@ -732,7 +743,7 @@ export class DepartmentGovernanceService {
       let teamOnTimeEligible = 0;
       let teamOnTimeHit = 0;
       for (const t of team.tasks) {
-        if (t.status === TaskStatus.COMPLETED) {
+        if (t.status === TaskStatus.APPROVED) {
           const onTime = isTaskCompletedOnTime(t.dueDate, t.completedAt);
           if (onTime !== null) {
             teamOnTimeEligible += 1;
@@ -812,7 +823,12 @@ export class DepartmentGovernanceService {
 
   // ─── Department Requests & Approvals ───────────────────────────────────────
 
-  async listRequests(departmentId: string, status?: DepartmentRequestStatus) {
+  async listRequests(
+    departmentId: string,
+    actor: WorkUserContext,
+    status?: DepartmentRequestStatus,
+  ) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     await this.ensureDepartmentExists(departmentId);
 
     const [requests, pendingProjectApprovals] = await Promise.all([
@@ -867,6 +883,7 @@ export class DepartmentGovernanceService {
     dto: CreateDepartmentRequestDto,
     actor: WorkUserContext,
   ) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     await this.ensureDepartmentExists(departmentId);
 
     if (dto.projectId) {
@@ -954,7 +971,8 @@ export class DepartmentGovernanceService {
 
   // ─── Department Report ─────────────────────────────────────────────────────
 
-  async getDepartmentReport(departmentId: string) {
+  async getDepartmentReport(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
     const department = await this.prisma.department.findUnique({
       where: { id: departmentId },
       select: {
@@ -980,11 +998,11 @@ export class DepartmentGovernanceService {
 
     const [projectsData, objectives, workloadData, performanceData, requestsData] =
       await Promise.all([
-        this.getDepartmentProjects(departmentId),
-        this.listObjectives(departmentId),
-        this.getDepartmentWorkload(departmentId),
-        this.getDepartmentPerformance(departmentId),
-        this.listRequests(departmentId, DepartmentRequestStatus.PENDING),
+        this.getDepartmentProjects(departmentId, actor),
+        this.listObjectives(departmentId, actor),
+        this.getDepartmentWorkload(departmentId, actor),
+        this.getDepartmentPerformance(departmentId, actor),
+        this.listRequests(departmentId, actor, DepartmentRequestStatus.PENDING),
       ]);
 
     const projectStatusBreakdown = Object.values(ProjectStatus).reduce<Record<string, number>>(
@@ -1014,5 +1032,595 @@ export class DepartmentGovernanceService {
       pendingRequestsCount: requestsData.requests.length,
       pendingProjectApprovalsCount: requestsData.pendingProjectApprovals.length,
     };
+  }
+
+  // ─── Effective-Dated Department Leadership ─────────────────────────────────
+
+  async listDepartmentLeadership(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
+    await this.ensureDepartmentExists(departmentId);
+
+    const assignments = await this.prisma.leadershipAssignment.findMany({
+      where: {
+        scope: LeadershipScope.DEPARTMENT,
+        scopeId: departmentId,
+      },
+      include: {
+        user: { select: { id: true, name: true, email: true, role: true } },
+        assignedBy: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: [{ effectiveTo: 'asc' }, { effectiveFrom: 'desc' }],
+    });
+
+    const now = new Date();
+    return {
+      active: assignments.filter(
+        (a) => a.effectiveFrom <= now && (!a.effectiveTo || a.effectiveTo > now),
+      ),
+      history: assignments,
+    };
+  }
+
+  async assignDepartmentLeadership(
+    departmentId: string,
+    dto: AssignDepartmentLeadershipDto,
+    actor: WorkUserContext,
+  ) {
+    await this.ensureDepartmentExists(departmentId);
+
+    const canManageStructure = this.workAccess.canManageDepartmentStructure(actor);
+    const isHead = await this.workAccess.isDepartmentHead(actor.userId, departmentId, {
+      includeDeputy: false,
+    });
+
+    if (dto.role === 'DEPT_HEAD') {
+      if (!canManageStructure) {
+        throw new ForbiddenError(
+          'Only Admin or HR Manager can assign the Department Head',
+        );
+      }
+    } else if (!canManageStructure && !isHead) {
+      throw new ForbiddenError(
+        'Only the Department Head, Admin, or HR Manager can assign department leadership',
+      );
+    }
+
+    await this.validateActiveUser(dto.userId, 'Leadership assignee');
+    const role = dto.role as LeadershipRole;
+    const now = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      if (role === LeadershipRole.DEPT_HEAD) {
+        await tx.leadershipAssignment.updateMany({
+          where: {
+            scope: LeadershipScope.DEPARTMENT,
+            scopeId: departmentId,
+            role: LeadershipRole.DEPT_HEAD,
+            effectiveTo: null,
+          },
+          data: { effectiveTo: now },
+        });
+
+        await tx.department.update({
+          where: { id: departmentId },
+          data: { headId: dto.userId },
+        });
+      }
+
+      return tx.leadershipAssignment.create({
+        data: {
+          scope: LeadershipScope.DEPARTMENT,
+          scopeId: departmentId,
+          userId: dto.userId,
+          role,
+          delegatedPerms: dto.delegatedPerms,
+          effectiveFrom: now,
+          assignedById: actor.userId,
+          reason: dto.reason ?? null,
+        },
+        include: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+          assignedBy: { select: { id: true, name: true, email: true } },
+        },
+      });
+    });
+  }
+
+  async endDepartmentLeadership(
+    departmentId: string,
+    assignmentId: string,
+    actor: WorkUserContext,
+  ) {
+    await this.ensureDepartmentExists(departmentId);
+
+    const assignment = await this.prisma.leadershipAssignment.findUnique({
+      where: { id: assignmentId },
+    });
+    if (
+      !assignment ||
+      assignment.scope !== LeadershipScope.DEPARTMENT ||
+      assignment.scopeId !== departmentId
+    ) {
+      throw new NotFoundError('Department leadership assignment not found');
+    }
+
+    const canManageStructure = this.workAccess.canManageDepartmentStructure(actor);
+    const isHead = await this.workAccess.isDepartmentHead(actor.userId, departmentId, {
+      includeDeputy: false,
+    });
+    if (!canManageStructure && (!isHead || assignment.role === LeadershipRole.DEPT_HEAD)) {
+      throw new ForbiddenError('You do not have permission to end this leadership assignment');
+    }
+
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.leadershipAssignment.update({
+        where: { id: assignmentId },
+        data: { effectiveTo: now },
+      });
+
+      if (assignment.role === LeadershipRole.DEPT_HEAD) {
+        await tx.department.update({
+          where: { id: departmentId },
+          data: { headId: null },
+        });
+      }
+    });
+
+    return { ended: true, id: assignmentId };
+  }
+
+  // ─── Phase 4: Department Workspace (My Depts, Dashboard, Members, Calendar, Announcements)
+
+  async getMyDepartments(actor: WorkUserContext) {
+    if (this.workAccess.isAdmin(actor.role)) {
+      return this.prisma.department.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, code: true, description: true, headId: true },
+        orderBy: { name: 'asc' },
+      });
+    }
+
+    const [user, headedIds] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: actor.userId },
+        select: { departmentId: true },
+      }),
+      this.workAccess.getHeadedDepartmentIds(actor.userId),
+    ]);
+
+    const ids = Array.from(
+      new Set([
+        ...(user?.departmentId ? [user.departmentId] : []),
+        ...headedIds,
+      ]),
+    );
+    if (ids.length === 0) return [];
+
+    return this.prisma.department.findMany({
+      where: { id: { in: ids }, isActive: true },
+      select: { id: true, name: true, code: true, description: true, headId: true },
+      orderBy: { name: 'asc' },
+    });
+  }
+
+  async getDepartmentDashboard(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
+    const dept = await this.ensureDepartmentExists(departmentId);
+    const todayStart = getUtcStartOfToday();
+    const thirtyDaysAgo = new Date(todayStart.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const [users, projects, openRequestsCount, openVacanciesCount, onLeaveTodayCount] =
+      await Promise.all([
+        this.prisma.user.findMany({
+          where: { departmentId, isActive: true },
+          select: {
+            id: true,
+            profile: { select: { joiningDate: true } },
+            teamMemberships: {
+              where: { isActive: true },
+              select: { allocationPercent: true },
+            },
+          },
+        }),
+        this.prisma.project.findMany({
+          where: {
+            OR: [
+              { owningDepartmentId: departmentId },
+              { participatingDepartments: { some: { departmentId } } },
+            ],
+            status: { notIn: [ProjectStatus.ARCHIVED, ProjectStatus.CANCELLED, ProjectStatus.REJECTED] },
+          },
+          select: {
+            id: true,
+            status: true,
+            targetDate: true,
+            budget: true,
+            spentBudget: true,
+            tasks: {
+              where: { isActive: true },
+              select: { id: true, status: true, dueDate: true },
+            },
+            progressReports: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+              select: { ragStatus: true },
+            },
+          },
+        }),
+        this.prisma.departmentRequest.count({
+          where: { departmentId, status: DepartmentRequestStatus.PENDING },
+        }),
+        this.prisma.jobVacancy.count({
+          where: { departmentId, status: 'PUBLISHED' },
+        }),
+        this.prisma.leaveRequest.count({
+          where: {
+            employee: { departmentId, isActive: true },
+            status: 'APPROVED',
+            startDate: { lte: todayStart },
+            endDate: { gte: todayStart },
+          },
+        }),
+      ]);
+
+    const newJoiners = users.filter(
+      (u) => u.profile?.joiningDate && u.profile.joiningDate >= thirtyDaysAgo,
+    ).length;
+    const overallocatedEmployees = users.filter(
+      (u) => u.teamMemberships.reduce((s, m) => s + m.allocationPercent, 0) > 100,
+    ).length;
+
+    let onTrackCount = 0;
+    let atRiskCount = 0;
+    let delayedCount = 0;
+    let totalBudget = 0;
+    let spentBudget = 0;
+    let openTasks = 0;
+    let inProgressTasks = 0;
+    let inReviewTasks = 0;
+    let approvedTasks = 0;
+    let blockedTasks = 0;
+    let overdueTasks = 0;
+
+    for (const p of projects) {
+      totalBudget += toNumber(p.budget, 0);
+      spentBudget += toNumber(p.spentBudget, 0);
+
+      const rag = p.progressReports[0]?.ragStatus;
+      const isPastTarget =
+        Boolean(p.targetDate) &&
+        p.targetDate!.getTime() < todayStart.getTime() &&
+        p.status !== ProjectStatus.COMPLETED;
+
+      if (rag === RagStatus.RED || isPastTarget) {
+        delayedCount += 1;
+      } else if (rag === RagStatus.AMBER) {
+        atRiskCount += 1;
+      } else {
+        onTrackCount += 1;
+      }
+
+      for (const t of p.tasks) {
+        if (t.status === TaskStatus.APPROVED) {
+          approvedTasks += 1;
+        } else if (t.status !== TaskStatus.CANCELLED) {
+          openTasks += 1;
+          if (t.status === TaskStatus.IN_PROGRESS) inProgressTasks += 1;
+          if (t.status === TaskStatus.IN_REVIEW) inReviewTasks += 1;
+          if (t.status === TaskStatus.BLOCKED) blockedTasks += 1;
+          if (isTaskOverdue(t.dueDate, t.status, todayStart)) overdueTasks += 1;
+        }
+      }
+    }
+
+    return {
+      department: {
+        id: dept.id,
+        name: dept.name,
+        code: dept.code,
+        budgetCurrency: dept.budgetCurrency,
+      },
+      people: {
+        totalActiveEmployees: users.length,
+        newJoiners,
+        onLeaveToday: onLeaveTodayCount,
+        vacanciesCount: openVacanciesCount,
+        overallocatedEmployees,
+      },
+      projects: {
+        activeProjects: projects.length,
+        onTrackCount,
+        atRiskCount,
+        delayedCount,
+        totalBudget,
+        spentBudget,
+      },
+      tasks: {
+        openTasks,
+        inProgressTasks,
+        inReviewTasks,
+        approvedTasks,
+        blockedTasks,
+        overdueTasks,
+      },
+      attention: {
+        tasksAwaitingReview: inReviewTasks,
+        overdueTasks,
+        overallocatedEmployees,
+        pendingRequests: openRequestsCount,
+      },
+    };
+  }
+
+  async getDepartmentMembers(
+    departmentId: string,
+    tab: ListDepartmentMembersQueryDto['tab'],
+    actor: WorkUserContext,
+  ) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
+    await this.ensureDepartmentExists(departmentId);
+    const todayStart = getUtcStartOfToday();
+    const thirtyDaysAgo = new Date(todayStart.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+    const [users, leavesToday] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { departmentId },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          isActive: true,
+          designation: { select: { id: true, name: true, code: true } },
+          grade: { select: { id: true, name: true, code: true } },
+          manager: { select: { id: true, name: true, email: true } },
+          profile: {
+            select: {
+              employeeCode: true,
+              joiningDate: true,
+              employmentStatus: true,
+              employmentType: true,
+              avatarUrl: true,
+            },
+          },
+          teamMemberships: {
+            where: { isActive: true },
+            select: {
+              roleInTeam: true,
+              allocationPercent: true,
+              team: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                  project: { select: { id: true, name: true, code: true } },
+                },
+              },
+            },
+          },
+        },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: {
+          employee: { departmentId },
+          status: 'APPROVED',
+          startDate: { lte: todayStart },
+          endDate: { gte: todayStart },
+        },
+        select: { employeeId: true },
+      }),
+    ]);
+
+    const onLeaveIds = new Set(leavesToday.map((l) => l.employeeId));
+
+    const enriched = users.map((u) => {
+      const allocationPercent = u.teamMemberships.reduce(
+        (s, m) => s + m.allocationPercent,
+        0,
+      );
+      const isOnLeave = onLeaveIds.has(u.id);
+      const isNewJoiner = Boolean(
+        u.profile?.joiningDate && u.profile.joiningDate >= thirtyDaysAgo,
+      );
+      const isTeamLeader = u.teamMemberships.some(
+        (m) => m.roleInTeam === 'LEADER' || m.roleInTeam === 'TEAM_HEAD' || m.roleInTeam === 'SUB_LEADER',
+      );
+      const assignedProjects = Array.from(
+        new Map(
+          u.teamMemberships.map((m) => [m.team.project.id, m.team.project]),
+        ).values(),
+      );
+
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        isActive: u.isActive,
+        employeeCode: u.profile?.employeeCode ?? null,
+        employmentStatus: u.profile?.employmentStatus ?? null,
+        employmentType: u.profile?.employmentType ?? null,
+        joiningDate: u.profile?.joiningDate ?? null,
+        avatarUrl: u.profile?.avatarUrl ?? null,
+        designation: u.designation,
+        grade: u.grade,
+        manager: u.manager,
+        assignedProjects,
+        assignedTeams: u.teamMemberships.map((m) => ({
+          id: m.team.id,
+          name: m.team.name,
+          code: m.team.code,
+          roleInTeam: m.roleInTeam,
+          allocationPercent: m.allocationPercent,
+        })),
+        allocationPercent,
+        availability: isOnLeave
+          ? 'ON_LEAVE'
+          : allocationPercent > 100
+            ? 'OVERALLOCATED'
+            : 'AVAILABLE',
+        isOnLeave,
+        isNewJoiner,
+        isTeamLeader,
+      };
+    });
+
+    switch (tab) {
+      case 'active':
+        return enriched.filter((m) => m.isActive);
+      case 'on_leave':
+        return enriched.filter((m) => m.isOnLeave);
+      case 'new_joiners':
+        return enriched.filter((m) => m.isNewJoiner);
+      case 'managers':
+        return enriched.filter(
+          (m) => m.role === 'MANAGER' || m.role === 'ADMIN' || m.role === 'HR_MANAGER',
+        );
+      case 'team_leaders':
+        return enriched.filter((m) => m.isTeamLeader || m.role === 'TEAM_LEAD');
+      case 'unassigned':
+        return enriched.filter((m) => m.isActive && m.assignedTeams.length === 0);
+      default:
+        return enriched;
+    }
+  }
+
+  async getDepartmentCalendar(
+    departmentId: string,
+    query: DepartmentCalendarQueryDto,
+    actor: WorkUserContext,
+  ) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
+    await this.ensureDepartmentExists(departmentId);
+
+    const today = getUtcStartOfToday();
+    const from = query.from
+      ? new Date(`${query.from}T00:00:00.000Z`)
+      : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+    const to = query.to
+      ? new Date(`${query.to}T23:59:59.999Z`)
+      : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0, 23, 59, 59, 999));
+
+    const [milestones, tasks, leaves] = await Promise.all([
+      this.prisma.projectMilestone.findMany({
+        where: {
+          project: { owningDepartmentId: departmentId },
+          dueDate: { gte: from, lte: to },
+        },
+        select: {
+          id: true,
+          title: true,
+          dueDate: true,
+          status: true,
+          project: { select: { id: true, code: true, name: true } },
+        },
+        orderBy: { dueDate: 'asc' },
+      }),
+      this.prisma.projectTask.findMany({
+        where: {
+          project: { owningDepartmentId: departmentId },
+          isActive: true,
+          dueDate: { gte: from, lte: to },
+        },
+        select: {
+          id: true,
+          taskCode: true,
+          name: true,
+          dueDate: true,
+          status: true,
+          priority: true,
+          assignee: { select: { id: true, name: true } },
+        },
+        orderBy: { dueDate: 'asc' },
+      }),
+      this.prisma.leaveRequest.findMany({
+        where: {
+          employee: { departmentId, isActive: true },
+          status: 'APPROVED',
+          startDate: { lte: to },
+          endDate: { gte: from },
+        },
+        select: {
+          id: true,
+          startDate: true,
+          endDate: true,
+          employee: { select: { id: true, name: true } },
+          leaveType: { select: { name: true } },
+        },
+        orderBy: { startDate: 'asc' },
+      }),
+    ]);
+
+    return { from, to, milestones, tasks, leaves };
+  }
+
+  async listAnnouncements(departmentId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewDepartment(departmentId, actor);
+    await this.ensureDepartmentExists(departmentId);
+
+    return this.prisma.departmentAnnouncement.findMany({
+      where: { departmentId },
+      include: {
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
+    });
+  }
+
+  async createAnnouncement(
+    departmentId: string,
+    dto: CreateDepartmentAnnouncementDto,
+    actor: WorkUserContext,
+  ) {
+    await this.ensureDepartmentExists(departmentId);
+    const canManage =
+      this.workAccess.isAdmin(actor.role) ||
+      (await this.workAccess.isDepartmentHead(actor.userId, departmentId));
+    if (!canManage) {
+      throw new ForbiddenError(
+        'Only the Department Head, Deputy Head, or Admin can post announcements',
+      );
+    }
+
+    return this.prisma.departmentAnnouncement.create({
+      data: {
+        departmentId,
+        title: dto.title,
+        body: dto.body,
+        isPinned: dto.isPinned,
+        createdById: actor.userId,
+      },
+      include: {
+        createdBy: { select: { id: true, name: true, email: true } },
+      },
+    });
+  }
+
+  async deleteAnnouncement(
+    departmentId: string,
+    announcementId: string,
+    actor: WorkUserContext,
+  ) {
+    const canManage =
+      this.workAccess.isAdmin(actor.role) ||
+      (await this.workAccess.isDepartmentHead(actor.userId, departmentId));
+    if (!canManage) {
+      throw new ForbiddenError(
+        'Only the Department Head, Deputy Head, or Admin can delete announcements',
+      );
+    }
+
+    const existing = await this.prisma.departmentAnnouncement.findUnique({
+      where: { id: announcementId },
+      select: { id: true, departmentId: true },
+    });
+    if (!existing || existing.departmentId !== departmentId) {
+      throw new NotFoundError('Department announcement not found');
+    }
+
+    await this.prisma.departmentAnnouncement.delete({ where: { id: announcementId } });
+    return { deleted: true, id: announcementId };
   }
 }

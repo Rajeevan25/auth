@@ -10,13 +10,18 @@ import {
   FileSpreadsheet,
   FolderKanban,
   LayoutDashboard,
+  Megaphone,
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import { getDepartmentRequests } from '../lib/departments-api';
+import {
+  getDepartmentDashboard,
+  getDepartmentRequests,
+} from '../lib/departments-api';
 import { getDepartmentById } from '../lib/hrm-api';
 import type { Department, OrgMember } from '../types';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
+import { DepartmentAnnouncementsTab } from '../components/departments/DepartmentAnnouncementsTab';
 import { DepartmentApprovalsTab } from '../components/departments/DepartmentApprovalsTab';
 import { DepartmentEmployeesTab } from '../components/departments/DepartmentEmployeesTab';
 import { DepartmentFormModal } from '../components/departments/DepartmentFormModal';
@@ -35,6 +40,7 @@ type DepartmentTabKey =
   | 'projects'
   | 'workload'
   | 'approvals'
+  | 'announcements'
   | 'reports';
 
 const STRUCTURE_MANAGE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER'];
@@ -59,6 +65,12 @@ export const DepartmentDetailPage: React.FC = () => {
     queryKey: ['department-requests', id],
     enabled: Boolean(id),
     queryFn: () => getDepartmentRequests(id!, 'PENDING').then((r) => r.data),
+  });
+
+  const dashboardQuery = useQuery({
+    queryKey: ['department-dashboard', id],
+    enabled: Boolean(id),
+    queryFn: () => getDepartmentDashboard(id!).then((r) => r.data),
   });
 
   const dept: Department | undefined = deptQuery.data;
@@ -87,6 +99,7 @@ export const DepartmentDetailPage: React.FC = () => {
       icon: ShieldCheck,
       badge: pendingCount > 0 ? pendingCount : undefined,
     },
+    { key: 'announcements', label: 'Announcements & Calendar', icon: Megaphone },
     { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
   ];
 
@@ -202,6 +215,54 @@ export const DepartmentDetailPage: React.FC = () => {
                 })}
               </div>
 
+              {/* Operational Dashboard Strip */}
+              {dashboardQuery.data && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <div className="text-[11px] font-semibold text-slate-500">Employees</div>
+                    <div className="text-2xl font-extrabold mt-0.5">
+                      {dashboardQuery.data.people.totalActiveEmployees}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {dashboardQuery.data.people.onLeaveToday} on leave ·{' '}
+                      {dashboardQuery.data.people.newJoiners} new
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <div className="text-[11px] font-semibold text-slate-500">Active Projects</div>
+                    <div className="text-2xl font-extrabold mt-0.5">
+                      {dashboardQuery.data.projects.activeProjects}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {dashboardQuery.data.projects.onTrackCount} on track ·{' '}
+                      {dashboardQuery.data.projects.atRiskCount} at risk ·{' '}
+                      {dashboardQuery.data.projects.delayedCount} delayed
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <div className="text-[11px] font-semibold text-slate-500">Open Tasks</div>
+                    <div className="text-2xl font-extrabold mt-0.5">
+                      {dashboardQuery.data.tasks.openTasks}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {dashboardQuery.data.tasks.inReviewTasks} in review ·{' '}
+                      {dashboardQuery.data.tasks.blockedTasks} blocked
+                    </div>
+                  </div>
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                    <div className="text-[11px] font-semibold text-slate-500">Attention Needed</div>
+                    <div className="text-2xl font-extrabold text-amber-600 mt-0.5">
+                      {dashboardQuery.data.attention.overdueTasks +
+                        dashboardQuery.data.attention.overallocatedEmployees}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {dashboardQuery.data.attention.overdueTasks} overdue ·{' '}
+                      {dashboardQuery.data.attention.overallocatedEmployees} overallocated
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Tab Content */}
               {activeTab === 'overview' && (
                 <DepartmentOverviewTab
@@ -229,6 +290,12 @@ export const DepartmentDetailPage: React.FC = () => {
                   budgetCurrency={dept.budgetCurrency ?? 'LKR'}
                   isDeptHeadOrAdmin={isDeptHeadOrAdmin}
                   currentUserId={me?.id}
+                />
+              )}
+              {activeTab === 'announcements' && (
+                <DepartmentAnnouncementsTab
+                  departmentId={dept.id}
+                  canPost={isDeptHeadOrAdmin}
                 />
               )}
               {activeTab === 'reports' && <DepartmentReportsTab departmentId={dept.id} />}

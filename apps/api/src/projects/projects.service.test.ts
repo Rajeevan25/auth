@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestError, ConflictError, ForbiddenError } from '../utils/errors';
 import { FileStorageService } from '../work-access/file-storage.service';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { WorkflowEngineService } from '../work-access/workflow-engine.service';
 import { ProjectsService } from './projects.service';
 
@@ -43,6 +44,11 @@ describe('ProjectsService', () => {
     resolveProjectActorRoles: fn(),
   };
 
+  const mockWorkScope = {
+    buildProjectVisibilityWhere: fn(),
+    assertCanViewProject: fn(),
+  };
+
   const mockFileStorage = {
     saveFile: fn(),
     readFile: fn(),
@@ -56,9 +62,12 @@ describe('ProjectsService', () => {
     mockWorkAccess.isAdmin.mockImplementation(
       (role: UserRole) => role === UserRole.SUPER_ADMIN || role === UserRole.ADMIN,
     );
+    mockWorkScope.buildProjectVisibilityWhere.mockResolvedValue({});
+    mockWorkScope.assertCanViewProject.mockResolvedValue(undefined);
     service = new ProjectsService(
       mockPrisma as unknown as PrismaService,
       mockWorkAccess as unknown as WorkAccessService,
+      mockWorkScope as unknown as WorkScopeService,
       workflowEngine,
       mockFileStorage as unknown as FileStorageService,
     );

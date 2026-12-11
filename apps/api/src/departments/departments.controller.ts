@@ -19,8 +19,12 @@ import { WorkUserContext } from '../work-access/work-access.types';
 import { DepartmentGovernanceService } from './department-governance.service';
 import { DepartmentsService } from './departments.service';
 import {
+  AssignDepartmentLeadershipDto,
+  assignDepartmentLeadershipSchema,
   AssignProjectManagerDto,
   assignProjectManagerSchema,
+  CreateDepartmentAnnouncementDto,
+  createDepartmentAnnouncementSchema,
   CreateDepartmentDto,
   CreateDepartmentObjectiveDto,
   createDepartmentObjectiveSchema,
@@ -31,6 +35,10 @@ import {
   decideDepartmentRequestSchema,
   DecideProjectApprovalDto,
   decideProjectApprovalSchema,
+  DepartmentCalendarQueryDto,
+  departmentCalendarQuerySchema,
+  ListDepartmentMembersQueryDto,
+  listDepartmentMembersQuerySchema,
   ListDepartmentRequestsQueryDto,
   listDepartmentRequestsQuerySchema,
   ListDepartmentsQueryDto,
@@ -68,6 +76,12 @@ export class DepartmentsController {
   async getTree() {
     const tree = await this.governanceService.getDepartmentTree();
     return { success: true, tree };
+  }
+
+  @Get('my')
+  async getMyDepartments(@Req() req: AuthenticatedRequest) {
+    const departments = await this.governanceService.getMyDepartments(toActor(req));
+    return { success: true, departments };
   }
 
   @Post('requests/:requestId/decide')
@@ -135,8 +149,11 @@ export class DepartmentsController {
   // ─── Objectives ────────────────────────────────────────────────────────────
 
   @Get(':id/objectives')
-  async listObjectives(@Param('id', ParseUUIDPipe) id: string) {
-    const objectives = await this.governanceService.listObjectives(id);
+  async listObjectives(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const objectives = await this.governanceService.listObjectives(id, toActor(req));
     return { success: true, objectives };
   }
 
@@ -181,8 +198,11 @@ export class DepartmentsController {
   // ─── Projects, PM Assignment & Approvals ───────────────────────────────────
 
   @Get(':id/projects')
-  async getProjects(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.governanceService.getDepartmentProjects(id);
+  async getProjects(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const data = await this.governanceService.getDepartmentProjects(id, toActor(req));
     return { success: true, ...data };
   }
 
@@ -225,14 +245,20 @@ export class DepartmentsController {
   // ─── Workload & Performance ────────────────────────────────────────────────
 
   @Get(':id/workload')
-  async getWorkload(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.governanceService.getDepartmentWorkload(id);
+  async getWorkload(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const data = await this.governanceService.getDepartmentWorkload(id, toActor(req));
     return { success: true, ...data };
   }
 
   @Get(':id/performance')
-  async getPerformance(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.governanceService.getDepartmentPerformance(id);
+  async getPerformance(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const data = await this.governanceService.getDepartmentPerformance(id, toActor(req));
     return { success: true, ...data };
   }
 
@@ -243,8 +269,9 @@ export class DepartmentsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query(new ZodValidationPipe(listDepartmentRequestsQuerySchema))
     query: ListDepartmentRequestsQueryDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const data = await this.governanceService.listRequests(id, query.status);
+    const data = await this.governanceService.listRequests(id, toActor(req), query.status);
     return { success: true, ...data };
   }
 
@@ -261,8 +288,122 @@ export class DepartmentsController {
   // ─── Reports ───────────────────────────────────────────────────────────────
 
   @Get(':id/reports')
-  async getReport(@Param('id', ParseUUIDPipe) id: string) {
-    const report = await this.governanceService.getDepartmentReport(id);
+  async getReport(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const report = await this.governanceService.getDepartmentReport(id, toActor(req));
     return { success: true, report };
+  }
+
+  // ─── Effective-Dated Leadership ────────────────────────────────────────────
+
+  @Get(':id/leadership')
+  async listLeadership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const data = await this.governanceService.listDepartmentLeadership(id, toActor(req));
+    return { success: true, ...data };
+  }
+
+  @Post(':id/leadership')
+  async assignLeadership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(assignDepartmentLeadershipSchema))
+    body: AssignDepartmentLeadershipDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const assignment = await this.governanceService.assignDepartmentLeadership(
+      id,
+      body,
+      toActor(req),
+    );
+    return { success: true, message: 'Department leadership assigned', assignment };
+  }
+
+  @Delete(':id/leadership/:assignmentId')
+  async endLeadership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.governanceService.endDepartmentLeadership(
+      id,
+      assignmentId,
+      toActor(req),
+    );
+    return { success: true, ...result };
+  }
+
+  // ─── Phase 4: Dashboard, Members, Calendar, Announcements ──────────────────
+
+  @Get(':id/dashboard')
+  async getDashboard(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const dashboard = await this.governanceService.getDepartmentDashboard(id, toActor(req));
+    return { success: true, ...dashboard };
+  }
+
+  @Get(':id/members')
+  async getMembers(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodValidationPipe(listDepartmentMembersQuerySchema))
+    query: ListDepartmentMembersQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const members = await this.governanceService.getDepartmentMembers(
+      id,
+      query.tab,
+      toActor(req),
+    );
+    return { success: true, members };
+  }
+
+  @Get(':id/calendar')
+  async getCalendar(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodValidationPipe(departmentCalendarQuerySchema))
+    query: DepartmentCalendarQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const calendar = await this.governanceService.getDepartmentCalendar(id, query, toActor(req));
+    return { success: true, ...calendar };
+  }
+
+  @Get(':id/announcements')
+  async listAnnouncements(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const announcements = await this.governanceService.listAnnouncements(id, toActor(req));
+    return { success: true, announcements };
+  }
+
+  @Post(':id/announcements')
+  async createAnnouncement(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(createDepartmentAnnouncementSchema))
+    body: CreateDepartmentAnnouncementDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const announcement = await this.governanceService.createAnnouncement(id, body, toActor(req));
+    return { success: true, message: 'Announcement posted', announcement };
+  }
+
+  @Delete(':id/announcements/:announcementId')
+  async deleteAnnouncement(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('announcementId', ParseUUIDPipe) announcementId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.governanceService.deleteAnnouncement(
+      id,
+      announcementId,
+      toActor(req),
+    );
+    return { success: true, ...result };
   }
 }

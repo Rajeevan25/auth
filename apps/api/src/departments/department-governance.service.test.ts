@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { BadRequestError, ForbiddenError } from '../utils/errors';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { WorkflowEngineService } from '../work-access/workflow-engine.service';
 import { DepartmentGovernanceService } from './department-governance.service';
 import { DepartmentsRepository } from './departments.repository';
@@ -24,7 +25,7 @@ describe('DepartmentGovernanceService', () => {
   };
 
   const mockPrisma = {
-    department: { findUnique: fn() },
+    department: { findUnique: fn(), findMany: fn() },
     user: { findUnique: fn(), findMany: fn() },
     departmentObjective: {
       findMany: fn(),
@@ -38,7 +39,16 @@ describe('DepartmentGovernanceService', () => {
       findUnique: fn(),
       create: fn(),
       update: fn(),
+      count: fn(),
     },
+    departmentAnnouncement: {
+      findMany: fn(),
+      findUnique: fn(),
+      create: fn(),
+      delete: fn(),
+    },
+    jobVacancy: { count: fn() },
+    leaveRequest: { count: fn(), findMany: fn() },
     project: {
       findUnique: fn(),
       findMany: fn(),
@@ -60,6 +70,10 @@ describe('DepartmentGovernanceService', () => {
     resolveProjectActorRoles: fn(),
   };
 
+  const mockWorkScope = {
+    assertCanViewDepartment: fn(),
+  };
+
   const workflowEngine = new WorkflowEngineService(mockPrisma as unknown as PrismaService);
 
   beforeEach(() => {
@@ -76,10 +90,12 @@ describe('DepartmentGovernanceService', () => {
       budgetCurrency: 'LKR',
       isActive: true,
     });
+    mockWorkScope.assertCanViewDepartment.mockResolvedValue(undefined);
     service = new DepartmentGovernanceService(
       mockPrisma as unknown as PrismaService,
       mockRepo as unknown as DepartmentsRepository,
       mockWorkAccess as unknown as WorkAccessService,
+      mockWorkScope as unknown as WorkScopeService,
       workflowEngine,
     );
   });
@@ -362,7 +378,10 @@ describe('DepartmentGovernanceService', () => {
         },
       ]);
 
-      const workload = await service.getDepartmentWorkload('dept-1');
+      const workload = await service.getDepartmentWorkload('dept-1', {
+        userId: 'u-head',
+        role: UserRole.MANAGER,
+      });
       expect(workload.summary.overAllocatedEmployees).toBe(1);
       expect(workload.employees[0].totalAllocationPercent).toBe(120);
       expect(workload.employees[0].isOverAllocated).toBe(true);
@@ -391,7 +410,7 @@ describe('DepartmentGovernanceService', () => {
           tasks: [
             {
               id: '1',
-              status: TaskStatus.COMPLETED,
+              status: TaskStatus.APPROVED,
               dueDate: new Date('2026-11-25T00:00:00.000Z'),
               completedAt: new Date('2026-11-24T10:00:00.000Z'),
               estimatedHours: 10,
@@ -399,7 +418,7 @@ describe('DepartmentGovernanceService', () => {
             },
             {
               id: '2',
-              status: TaskStatus.COMPLETED,
+              status: TaskStatus.APPROVED,
               dueDate: new Date('2026-11-20T00:00:00.000Z'),
               completedAt: new Date('2026-11-22T10:00:00.000Z'),
               estimatedHours: 10,
@@ -409,12 +428,68 @@ describe('DepartmentGovernanceService', () => {
         },
       ]);
 
-      const perf = await service.getDepartmentPerformance('dept-1');
+      const perf = await service.getDepartmentPerformance('dept-1', {
+        userId: 'u-head',
+        role: UserRole.MANAGER,
+      });
       expect(perf.summary.objectivesAverageProgress).toBe(70);
       expect(perf.summary.overallCompletionRate).toBe(100);
       expect(perf.summary.overallOnTimeRate).toBe(50);
       expect(perf.teams[0].hoursVariance).toBe(2);
       expect(perf.teams[0].latestRagStatus).toBe('GREEN');
+    });
+  });
+
+  describe('Phase 4 Department Workspace', () => {
+    it('computes department operational dashboard metrics', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([
+        {
+          id: 'u-1',
+          profile: { joiningDate: new Date() },
+          teamMemberships: [{ allocationPercent: 120 }],
+        },
+      ]);
+      mockPrisma.project.findMany.mockResolvedValue([
+        {
+          id: 'p-1',
+          status: ProjectStatus.ACTIVE,
+          targetDate: null,
+          budget: 100000,
+          spentBudget: 25000,
+          progressReports: [{ ragStatus: 'GREEN' }],
+          tasks: [
+            { id: 't-1', status: TaskStatus.IN_REVIEW, dueDate: null },
+            { id: 't-2', status: TaskStatus.APPROVED, dueDate: null },
+          ],
+        },
+      ]);
+      mockPrisma.departmentRequest.count.mockResolvedValue(2);
+      mockPrisma.jobVacancy.count.mockResolvedValue(1);
+      mockPrisma.leaveRequest.count.mockResolvedValue(0);
+
+      const dash = await service.getDepartmentDashboard('dept-1', {
+        userId: 'u-head',
+        role: UserRole.MANAGER,
+      });
+
+      expect(dash.people.totalActiveEmployees).toBe(1);
+      expect(dash.people.overallocatedEmployees).toBe(1);
+      expect(dash.projects.activeProjects).toBe(1);
+      expect(dash.tasks.inReviewTasks).toBe(1);
+      expect(dash.tasks.approvedTasks).toBe(1);
+      expect(dash.attention.pendingRequests).toBe(2);
+    });
+
+    it('restricts posting announcements to Department Head, Deputy, or Admin', async () => {
+      mockWorkAccess.isDepartmentHead.mockResolvedValue(false);
+
+      await expect(
+        service.createAnnouncement(
+          'dept-1',
+          { title: 'All hands', body: 'Friday at 3pm', isPinned: false },
+          { userId: 'u-emp', role: UserRole.EMPLOYEE },
+        ),
+      ).rejects.toThrow(ForbiddenError);
     });
   });
 });

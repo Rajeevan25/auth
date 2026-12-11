@@ -13,6 +13,7 @@ import {
   History,
   LayoutDashboard,
   Plus,
+  ShieldCheck,
   Trash2,
   Users,
   X,
@@ -40,11 +41,21 @@ import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { ProjectDocumentsTab } from '../components/projects/ProjectDocumentsTab';
 import { ProjectFormModal } from '../components/projects/ProjectFormModal';
+import { ProjectGovernanceTab } from '../components/projects/ProjectGovernanceTab';
+import { ProjectInsightsTab } from '../components/projects/ProjectInsightsTab';
 import { ProjectMilestonesTab } from '../components/projects/ProjectMilestonesTab';
 import { TaskBoardPanel } from '../components/tasks/TaskBoardPanel';
 import { useAuth } from '../hooks/useAuth';
 
-type ProjectTabKey = 'overview' | 'tasks' | 'milestones' | 'documents' | 'teams' | 'audit';
+type ProjectTabKey =
+  | 'overview'
+  | 'tasks'
+  | 'milestones'
+  | 'documents'
+  | 'teams'
+  | 'governance'
+  | 'insights'
+  | 'audit';
 
 const LIFECYCLE_STEPS: ProjectStatus[] = [
   'DRAFT',
@@ -212,6 +223,8 @@ export const ProjectDetailPage: React.FC = () => {
       icon: FileText,
     },
     { key: 'teams', label: `Teams (${project?.teams.length ?? 0})`, icon: Users },
+    { key: 'governance', label: 'Governance & Closure', icon: ShieldCheck },
+    { key: 'insights', label: 'Planning & Reports', icon: FolderKanban },
     { key: 'audit', label: `Audit Trail (${project?.auditLogs.length ?? 0})`, icon: History },
   ];
 
@@ -571,6 +584,20 @@ export const ProjectDetailPage: React.FC = () => {
                   </div>
                   )}
                 </div>
+              )}
+
+              {activeTab === 'governance' && (
+                <ProjectGovernanceTab
+                  projectId={project.id}
+                  canManage={Boolean(project.permissions?.canManage)}
+                />
+              )}
+
+              {activeTab === 'insights' && (
+                <ProjectInsightsTab
+                  projectId={project.id}
+                  canManage={Boolean(project.permissions?.canManage)}
+                />
               )}
 
               {activeTab === 'audit' && (

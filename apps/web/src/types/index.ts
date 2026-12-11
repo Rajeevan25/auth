@@ -657,12 +657,13 @@ export interface TeamActivityLogItem {
 // ─── Tasks Module (Phase 5) ───────────────────────────────────────────────────
 export type TaskStatus =
   | 'BACKLOG'
-  | 'TO_DO'
+  | 'READY'
   | 'IN_PROGRESS'
   | 'BLOCKED'
   | 'IN_REVIEW'
-  | 'REWORK_REQUIRED'
-  | 'COMPLETED'
+  | 'CHANGES_REQUESTED'
+  | 'APPROVED'
+  | 'ON_HOLD'
   | 'CANCELLED';
 
 export type TaskDependencyType = 'BLOCKS' | 'RELATES_TO' | 'DUPLICATES';
@@ -694,6 +695,8 @@ export interface TaskListItem {
   estimatedHours?: number | null;
   actualHours: number;
   progressPercent: number;
+  boardRank?: string;
+  version?: number;
   isBillable: boolean;
   isOverdue: boolean;
   project: { id: string; code: string; name: string };

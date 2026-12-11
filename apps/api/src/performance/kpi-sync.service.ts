@@ -54,7 +54,7 @@ export class KpiSyncService {
       });
 
       if (tasks.length === 0) return 0;
-      const completed = tasks.filter((t) => t.status === 'COMPLETED');
+      const completed = tasks.filter((t) => t.status === 'APPROVED');
 
       if (kpi.measurementType === 'NUMBER') {
         return completed.length;

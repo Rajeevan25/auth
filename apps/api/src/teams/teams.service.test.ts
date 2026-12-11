@@ -3,6 +3,7 @@ import { ProjectStatus, RagStatus, TaskStatus, TeamStatus, UserRole } from '@pri
 import { PrismaService } from '../prisma/prisma.service';
 import { ConflictError, ForbiddenError } from '../utils/errors';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { TeamsService } from './teams.service';
 
 describe('TeamsService', () => {
@@ -37,14 +38,22 @@ describe('TeamsService', () => {
     canManageTeamMembers: fn(),
   };
 
+  const mockWorkScope = {
+    buildTeamVisibilityWhere: fn(),
+    assertCanViewTeam: fn(),
+  };
+
   beforeEach(() => {
     mockPrisma.$transaction.mockImplementation(async (cb: (tx: typeof mockTx) => any) => cb(mockTx));
     mockWorkAccess.isAdmin.mockImplementation(
       (role: UserRole) => role === UserRole.SUPER_ADMIN || role === UserRole.ADMIN,
     );
+    mockWorkScope.buildTeamVisibilityWhere.mockResolvedValue({});
+    mockWorkScope.assertCanViewTeam.mockResolvedValue(undefined);
     service = new TeamsService(
       mockPrisma as unknown as PrismaService,
       mockWorkAccess as unknown as WorkAccessService,
+      mockWorkScope as unknown as WorkScopeService,
     );
   });
 
@@ -207,7 +216,11 @@ describe('TeamsService', () => {
         { userId: 'u-dev', totalMinutes: 120, isBillable: false },
       ]);
 
-      const res = await service.getTeamTimesheets('t-1', '2026-12-01');
+      const res = await service.getTeamTimesheets(
+        't-1',
+        { userId: 'u-th', role: UserRole.TEAM_LEAD },
+        '2026-12-01',
+      );
       expect(res.totalProjectHours).toBe(10);
       expect(res.members[0].projectHours).toBe(10);
       expect(res.members[0].projectBillableHours).toBe(8);
@@ -225,7 +238,7 @@ describe('TeamsService', () => {
       mockPrisma.projectTask.findMany.mockResolvedValue([
         {
           id: 'task-1',
-          status: TaskStatus.COMPLETED,
+          status: TaskStatus.APPROVED,
           dueDate: null,
           completedAt: null,
           estimatedHours: 8,

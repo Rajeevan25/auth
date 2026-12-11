@@ -320,12 +320,13 @@ export const MyWorkspacePage: React.FC = () => {
                 >
                   <option value="">All Statuses</option>
                   <option value="BACKLOG">Backlog</option>
-                  <option value="TO_DO">To Do</option>
+                  <option value="READY">Ready</option>
                   <option value="IN_PROGRESS">In Progress</option>
                   <option value="BLOCKED">Blocked</option>
                   <option value="IN_REVIEW">In Review</option>
-                  <option value="REWORK_REQUIRED">Rework Required</option>
-                  <option value="COMPLETED">Completed</option>
+                  <option value="CHANGES_REQUESTED">Changes Requested</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="ON_HOLD">On Hold</option>
                 </select>
               </div>
 

@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, ProjectStatus, TaskStatus, TeamStatus } from '@prisma/client';
+import {
+  LeadershipRole,
+  LeadershipScope,
+  Prisma,
+  ProjectStatus,
+  TaskStatus,
+  TeamStatus,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   BadRequestError,
@@ -8,15 +15,18 @@ import {
   NotFoundError,
 } from '../utils/errors';
 import { WorkAccessService } from '../work-access/work-access.service';
+import { WorkScopeService } from '../work-access/work-scope.service';
 import { WorkUserContext } from '../work-access/work-access.types';
 import {
   AddTeamMemberDto,
   AssignTeamHeadDto,
+  AssignTeamLeadershipDto,
   CreateTeamDto,
   CreateTeamProgressReportDto,
   ListTeamsQueryDto,
   UpdateTeamDto,
   UpdateTeamMemberDto,
+  UpsertTeamBoardColumnsDto,
 } from './dto/team.dto';
 
 function toNumber(val: Prisma.Decimal | number | null | undefined, fallback = 0): number {
@@ -52,7 +62,7 @@ function getMondayOfWeekUtc(dateStr?: string): { start: Date; end: Date; startSt
 
 function isTaskOverdue(dueDate: Date | null, status: TaskStatus, todayStart: Date): boolean {
   if (!dueDate) return false;
-  if (status === TaskStatus.COMPLETED || status === TaskStatus.CANCELLED) return false;
+  if (status === TaskStatus.APPROVED || status === TaskStatus.CANCELLED) return false;
   return dueDate.getTime() < todayStart.getTime();
 }
 
@@ -76,6 +86,7 @@ export class TeamsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workAccess: WorkAccessService,
+    private readonly workScope: WorkScopeService,
   ) {}
 
   private async ensureTeamWithProject(teamId: string) {
@@ -91,6 +102,7 @@ export class TeamsService {
             owningDepartmentId: true,
             projectManagerId: true,
             sponsorId: true,
+            participatingDepartments: { select: { departmentId: true } },
           },
         },
         head: { select: USER_MINI_SELECT },
@@ -105,7 +117,7 @@ export class TeamsService {
   private async validateActiveUser(userId: string, label = 'User') {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, isActive: true },
+      select: { id: true, name: true, isActive: true, departmentId: true },
     });
     if (!user) {
       throw new NotFoundError(`${label} not found`);
@@ -114,6 +126,29 @@ export class TeamsService {
       throw new BadRequestError(`${label} must be an active user`);
     }
     return user;
+  }
+
+  private assertCrossDepartmentAllowed(
+    userDepartmentId: string | null | undefined,
+    project: {
+      owningDepartmentId: string | null;
+      participatingDepartments?: Array<{ departmentId: string }>;
+    },
+  ) {
+    if (!project.owningDepartmentId || !userDepartmentId) {
+      return;
+    }
+    if (userDepartmentId === project.owningDepartmentId) {
+      return;
+    }
+    const isParticipating = (project.participatingDepartments ?? []).some(
+      (pd) => pd.departmentId === userDepartmentId,
+    );
+    if (!isParticipating) {
+      throw new BadRequestError(
+        'Employee belongs to another department that is not participating in this project. Add the department as a participating department first.',
+      );
+    }
   }
 
   private async getActiveAllocationTotal(userId: string): Promise<number> {
@@ -171,6 +206,11 @@ export class TeamsService {
       ];
     }
 
+    const visibilityWhere = await this.workScope.buildTeamVisibilityWhere(actor);
+    if (Object.keys(visibilityWhere).length > 0) {
+      where.AND = [...(Array.isArray(where.AND) ? where.AND : []), visibilityWhere];
+    }
+
     const teams = await this.prisma.projectTeam.findMany({
       where,
       include: {
@@ -200,7 +240,7 @@ export class TeamsService {
 
     return teams.map((t) => {
       const totalTasks = t.tasks.length;
-      const completedTasks = t.tasks.filter((task) => task.status === TaskStatus.COMPLETED).length;
+      const completedTasks = t.tasks.filter((task) => task.status === TaskStatus.APPROVED).length;
       return {
         id: t.id,
         projectId: t.projectId,
@@ -224,6 +264,7 @@ export class TeamsService {
   }
 
   async getTeamById(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
     const team = await this.prisma.projectTeam.findUnique({
       where: { id: teamId },
       include: {
@@ -405,6 +446,9 @@ export class TeamsService {
           ...(dto.weeklyCapacityHours !== undefined
             ? { weeklyCapacityHours: dto.weeklyCapacityHours }
             : {}),
+          ...(dto.allowMemberSubtaskDelegation !== undefined
+            ? { allowMemberSubtaskDelegation: dto.allowMemberSubtaskDelegation }
+            : {}),
         },
         include: { head: { select: USER_MINI_SELECT } },
       });
@@ -498,6 +542,7 @@ export class TeamsService {
     }
 
     const user = await this.validateActiveUser(dto.userId, 'Team member');
+    this.assertCrossDepartmentAllowed(user.departmentId, team.project);
 
     const member = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.projectTeamMember.upsert({
@@ -679,7 +724,8 @@ export class TeamsService {
 
   // ─── Team Workload & Performance ───────────────────────────────────────────
 
-  async getTeamWorkload(teamId: string) {
+  async getTeamWorkload(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
     const team = await this.ensureTeamWithProject(teamId);
     const todayStart = getUtcStartOfToday();
 
@@ -714,7 +760,7 @@ export class TeamsService {
       members.map(async (m) => {
         const memberTasks = teamTasks.filter((t) => t.assigneeId === m.userId);
         const openTasks = memberTasks.filter(
-          (t) => t.status !== TaskStatus.COMPLETED && t.status !== TaskStatus.CANCELLED,
+          (t) => t.status !== TaskStatus.APPROVED && t.status !== TaskStatus.CANCELLED,
         );
         const inProgressCount = openTasks.filter(
           (t) => t.status === TaskStatus.IN_PROGRESS,
@@ -758,7 +804,7 @@ export class TeamsService {
     const unassignedOpenTasks = teamTasks.filter(
       (t) =>
         !t.assigneeId &&
-        t.status !== TaskStatus.COMPLETED &&
+        t.status !== TaskStatus.APPROVED &&
         t.status !== TaskStatus.CANCELLED,
     ).length;
 
@@ -776,7 +822,8 @@ export class TeamsService {
     };
   }
 
-  async getTeamPerformance(teamId: string) {
+  async getTeamPerformance(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
     await this.ensureTeamWithProject(teamId);
     const todayStart = getUtcStartOfToday();
 
@@ -800,11 +847,11 @@ export class TeamsService {
     ]);
 
     const totalTasks = tasks.length;
-    const completedTasks = tasks.filter((t) => t.status === TaskStatus.COMPLETED).length;
+    const completedTasks = tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
     const inProgressTasks = tasks.filter((t) => t.status === TaskStatus.IN_PROGRESS).length;
     const inReviewTasks = tasks.filter((t) => t.status === TaskStatus.IN_REVIEW).length;
     const blockedTasks = tasks.filter((t) => t.status === TaskStatus.BLOCKED).length;
-    const reworkTasks = tasks.filter((t) => t.status === TaskStatus.REWORK_REQUIRED).length;
+    const reworkTasks = tasks.filter((t) => t.status === TaskStatus.CHANGES_REQUESTED).length;
     const overdueTasks = tasks.filter((t) =>
       isTaskOverdue(t.dueDate, t.status, todayStart),
     ).length;
@@ -812,7 +859,7 @@ export class TeamsService {
     let onTimeEligible = 0;
     let onTimeHit = 0;
     for (const t of tasks) {
-      if (t.status === TaskStatus.COMPLETED) {
+      if (t.status === TaskStatus.APPROVED) {
         const onTime = isTaskCompletedOnTime(t.dueDate, t.completedAt);
         if (onTime !== null) {
           onTimeEligible += 1;
@@ -844,7 +891,12 @@ export class TeamsService {
 
   // ─── Team Timesheets Bridge ────────────────────────────────────────────────
 
-  async getTeamTimesheets(teamId: string, weekStartInput?: string) {
+  async getTeamTimesheets(
+    teamId: string,
+    actor: WorkUserContext,
+    weekStartInput?: string,
+  ) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
     const team = await this.ensureTeamWithProject(teamId);
     const { start, end, startStr, endStr } = getMondayOfWeekUtc(weekStartInput);
 
@@ -919,7 +971,8 @@ export class TeamsService {
 
   // ─── Progress Reports to PM & Activity History ─────────────────────────────
 
-  async listProgressReports(teamId: string) {
+  async listProgressReports(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
     await this.ensureTeamWithProject(teamId);
     return this.prisma.teamProgressReport.findMany({
       where: { teamId },
@@ -947,7 +1000,7 @@ export class TeamsService {
       );
     }
 
-    const perf = await this.getTeamPerformance(teamId);
+    const perf = await this.getTeamPerformance(teamId, actor);
 
     return this.prisma.$transaction(async (tx) => {
       const report = await tx.teamProgressReport.create({
@@ -1045,13 +1098,228 @@ export class TeamsService {
     });
   }
 
-  async listActivityLogs(teamId: string) {
+  async listActivityLogs(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
     await this.ensureTeamWithProject(teamId);
     return this.prisma.teamActivityLog.findMany({
       where: { teamId },
       include: { actor: { select: USER_MINI_SELECT } },
       orderBy: { createdAt: 'desc' },
       take: 100,
+    });
+  }
+
+  // ─── Team Leadership (Leader & Sub-Leader with Delegated Perms) ────────────
+
+  async listTeamLeadership(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
+    await this.ensureTeamWithProject(teamId);
+
+    const assignments = await this.prisma.leadershipAssignment.findMany({
+      where: { scope: LeadershipScope.TEAM, scopeId: teamId },
+      include: {
+        user: { select: USER_MINI_SELECT },
+        assignedBy: { select: USER_MINI_SELECT },
+      },
+      orderBy: [{ effectiveTo: 'asc' }, { effectiveFrom: 'desc' }],
+    });
+
+    const now = new Date();
+    return {
+      active: assignments.filter(
+        (a) => a.effectiveFrom <= now && (!a.effectiveTo || a.effectiveTo > now),
+      ),
+      history: assignments,
+    };
+  }
+
+  async assignTeamLeadership(
+    teamId: string,
+    dto: AssignTeamLeadershipDto,
+    actor: WorkUserContext,
+  ) {
+    const team = await this.ensureTeamWithProject(teamId);
+    const canAssignHead = await this.workAccess.canAssignTeamHead(actor, team.project);
+    const canManageMembers = this.workAccess.canManageTeamMembers(actor, team, team.project);
+
+    if (dto.role === 'TEAM_LEADER' && !canAssignHead) {
+      throw new ForbiddenError(
+        'Only the Project Manager, owning Department Head, or Admin can assign the Team Leader',
+      );
+    }
+    if (dto.role === 'TEAM_SUB_LEADER' && !canAssignHead && !canManageMembers) {
+      throw new ForbiddenError(
+        'Only the Team Leader, Project Manager, or Admin can assign a Sub-Leader',
+      );
+    }
+
+    const user = await this.validateActiveUser(dto.userId, 'Team leader');
+    this.assertCrossDepartmentAllowed(user.departmentId, team.project);
+
+    const role = dto.role as LeadershipRole;
+    const now = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.leadershipAssignment.updateMany({
+        where: {
+          scope: LeadershipScope.TEAM,
+          scopeId: teamId,
+          role,
+          effectiveTo: null,
+        },
+        data: { effectiveTo: now },
+      });
+
+      await tx.projectTeam.update({
+        where: { id: teamId },
+        data:
+          role === LeadershipRole.TEAM_LEADER
+            ? { headId: dto.userId }
+            : { subLeaderId: dto.userId },
+      });
+
+      const roleInTeam = role === LeadershipRole.TEAM_LEADER ? 'LEADER' : 'SUB_LEADER';
+      await tx.projectTeamMember.upsert({
+        where: { teamId_userId: { teamId, userId: dto.userId } },
+        update: { isActive: true, roleInTeam, leftAt: null },
+        create: {
+          teamId,
+          userId: dto.userId,
+          roleInTeam,
+          allocationPercent: 100,
+          weeklyCapacityHours: 40,
+          isActive: true,
+        },
+      });
+
+      await tx.projectMember.upsert({
+        where: { projectId_userId: { projectId: team.projectId, userId: dto.userId } },
+        update: { role: roleInTeam, isActive: true },
+        create: {
+          projectId: team.projectId,
+          userId: dto.userId,
+          role: roleInTeam,
+          sourceDepartmentId: user.departmentId ?? null,
+        },
+      });
+
+      const assignment = await tx.leadershipAssignment.create({
+        data: {
+          scope: LeadershipScope.TEAM,
+          scopeId: teamId,
+          userId: dto.userId,
+          role,
+          delegatedPerms: role === LeadershipRole.TEAM_SUB_LEADER ? dto.delegatedPerms : [],
+          effectiveFrom: now,
+          assignedById: actor.userId,
+          reason: dto.reason ?? null,
+        },
+        include: {
+          user: { select: USER_MINI_SELECT },
+          assignedBy: { select: USER_MINI_SELECT },
+        },
+      });
+
+      await tx.teamActivityLog.create({
+        data: {
+          teamId,
+          actorId: actor.userId,
+          action: 'TEAM_LEADERSHIP_ASSIGNED',
+          detailsJson: {
+            role,
+            userId: dto.userId,
+            userName: user.name,
+            delegatedPerms: dto.delegatedPerms,
+          },
+        },
+      });
+
+      return assignment;
+    });
+  }
+
+  // ─── Team Kanban Board & Columns ───────────────────────────────────────────
+
+  async getTeamBoard(teamId: string, actor: WorkUserContext) {
+    await this.workScope.assertCanViewTeam(teamId, actor);
+    const team = await this.ensureTeamWithProject(teamId);
+
+    const existing = await this.prisma.teamBoard.findFirst({
+      where: { teamId, isDefault: true },
+      include: { columns: { orderBy: { orderIndex: 'asc' } } },
+    });
+
+    if (existing) {
+      return existing;
+    }
+
+    const defaultColumns: Array<{ name: string; mappedStatus: TaskStatus }> = [
+      { name: 'Backlog', mappedStatus: TaskStatus.BACKLOG },
+      { name: 'Ready', mappedStatus: TaskStatus.READY },
+      { name: 'In Progress', mappedStatus: TaskStatus.IN_PROGRESS },
+      { name: 'Blocked', mappedStatus: TaskStatus.BLOCKED },
+      { name: 'In Review', mappedStatus: TaskStatus.IN_REVIEW },
+      { name: 'Changes Requested', mappedStatus: TaskStatus.CHANGES_REQUESTED },
+      { name: 'Approved', mappedStatus: TaskStatus.APPROVED },
+    ];
+
+    return this.prisma.teamBoard.create({
+      data: {
+        teamId,
+        name: `${team.name} Board`,
+        isDefault: true,
+        columns: {
+          create: defaultColumns.map((c, idx) => ({
+            name: c.name,
+            mappedStatus: c.mappedStatus,
+            orderIndex: idx,
+          })),
+        },
+      },
+      include: { columns: { orderBy: { orderIndex: 'asc' } } },
+    });
+  }
+
+  async upsertTeamBoardColumns(
+    teamId: string,
+    dto: UpsertTeamBoardColumnsDto,
+    actor: WorkUserContext,
+  ) {
+    const team = await this.ensureTeamWithProject(teamId);
+    const canManage =
+      (await this.workAccess.canManageProject(actor, team.project)) ||
+      team.headId === actor.userId;
+    if (!canManage) {
+      throw new ForbiddenError(
+        'Only the Team Leader, Project Manager, or Admin can configure team board columns',
+      );
+    }
+
+    const board = await this.getTeamBoard(teamId, actor);
+
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.name) {
+        await tx.teamBoard.update({
+          where: { id: board.id },
+          data: { name: dto.name },
+        });
+      }
+
+      await tx.teamBoardColumn.deleteMany({ where: { boardId: board.id } });
+      await tx.teamBoardColumn.createMany({
+        data: dto.columns.map((c, idx) => ({
+          boardId: board.id,
+          name: c.name,
+          mappedStatus: c.mappedStatus as TaskStatus,
+          orderIndex: idx,
+          wipLimit: c.wipLimit ?? null,
+        })),
+      });
+
+      return tx.teamBoard.findUnique({
+        where: { id: board.id },
+        include: { columns: { orderBy: { orderIndex: 'asc' } } },
+      });
     });
   }
 }

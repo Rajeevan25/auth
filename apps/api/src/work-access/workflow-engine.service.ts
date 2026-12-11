@@ -48,10 +48,9 @@ export const DEFAULT_PROJECT_LIFECYCLE_TRANSITIONS: Record<ProjectStatus, Projec
 
 const GOVERNANCE_ACTORS: WorkActorRole[] = ['ADMIN', 'DEPT_HEAD', 'PROJECT_MANAGER'];
 const APPROVAL_ACTORS: WorkActorRole[] = ['ADMIN', 'DEPT_HEAD', 'PROJECT_SPONSOR'];
-const TEAM_LEAD_ACTORS: WorkActorRole[] = ['ADMIN', 'DEPT_HEAD', 'PROJECT_MANAGER', 'TEAM_HEAD'];
+const TEAM_LEAD_ACTORS: WorkActorRole[] = ['ADMIN', 'PROJECT_MANAGER', 'TEAM_HEAD'];
 const EXECUTION_ACTORS: WorkActorRole[] = [
   'ADMIN',
-  'DEPT_HEAD',
   'PROJECT_MANAGER',
   'TEAM_HEAD',
   'ASSIGNEE',
@@ -59,16 +58,16 @@ const EXECUTION_ACTORS: WorkActorRole[] = [
 ];
 const REVIEW_ACTORS: WorkActorRole[] = [
   'ADMIN',
-  'DEPT_HEAD',
   'PROJECT_MANAGER',
   'TEAM_HEAD',
   'REVIEWER',
 ];
+const OVERRIDE_ACTORS: WorkActorRole[] = ['ADMIN', 'DEPT_HEAD'];
 
 export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
   {
     fromStatus: TaskStatus.BACKLOG,
-    toStatus: TaskStatus.TO_DO,
+    toStatus: TaskStatus.READY,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
@@ -88,28 +87,28 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.TO_DO,
+    fromStatus: TaskStatus.READY,
     toStatus: TaskStatus.BACKLOG,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.TO_DO,
+    fromStatus: TaskStatus.READY,
     toStatus: TaskStatus.IN_PROGRESS,
     allowedActors: EXECUTION_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.TO_DO,
+    fromStatus: TaskStatus.READY,
     toStatus: TaskStatus.BLOCKED,
     allowedActors: EXECUTION_ACTORS,
     requiresComment: true,
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.TO_DO,
+    fromStatus: TaskStatus.READY,
     toStatus: TaskStatus.CANCELLED,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: true,
@@ -117,7 +116,7 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
   },
   {
     fromStatus: TaskStatus.IN_PROGRESS,
-    toStatus: TaskStatus.TO_DO,
+    toStatus: TaskStatus.READY,
     allowedActors: [...TEAM_LEAD_ACTORS, 'ASSIGNEE'],
     requiresComment: false,
     requiresReviewer: false,
@@ -138,13 +137,6 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
   },
   {
     fromStatus: TaskStatus.IN_PROGRESS,
-    toStatus: TaskStatus.COMPLETED,
-    allowedActors: [...TEAM_LEAD_ACTORS, 'ASSIGNEE'],
-    requiresComment: false,
-    requiresReviewer: false,
-  },
-  {
-    fromStatus: TaskStatus.IN_PROGRESS,
     toStatus: TaskStatus.CANCELLED,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: true,
@@ -159,7 +151,7 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
   },
   {
     fromStatus: TaskStatus.BLOCKED,
-    toStatus: TaskStatus.TO_DO,
+    toStatus: TaskStatus.READY,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
@@ -173,14 +165,14 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
   },
   {
     fromStatus: TaskStatus.IN_REVIEW,
-    toStatus: TaskStatus.COMPLETED,
+    toStatus: TaskStatus.APPROVED,
     allowedActors: REVIEW_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
   },
   {
     fromStatus: TaskStatus.IN_REVIEW,
-    toStatus: TaskStatus.REWORK_REQUIRED,
+    toStatus: TaskStatus.CHANGES_REQUESTED,
     allowedActors: REVIEW_ACTORS,
     requiresComment: true,
     requiresReviewer: false,
@@ -200,30 +192,37 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.REWORK_REQUIRED,
+    fromStatus: TaskStatus.CHANGES_REQUESTED,
     toStatus: TaskStatus.IN_PROGRESS,
     allowedActors: EXECUTION_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.REWORK_REQUIRED,
+    fromStatus: TaskStatus.CHANGES_REQUESTED,
     toStatus: TaskStatus.IN_REVIEW,
     allowedActors: EXECUTION_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.REWORK_REQUIRED,
+    fromStatus: TaskStatus.CHANGES_REQUESTED,
     toStatus: TaskStatus.CANCELLED,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: true,
     requiresReviewer: false,
   },
   {
-    fromStatus: TaskStatus.COMPLETED,
-    toStatus: TaskStatus.REWORK_REQUIRED,
+    fromStatus: TaskStatus.APPROVED,
+    toStatus: TaskStatus.CHANGES_REQUESTED,
     allowedActors: REVIEW_ACTORS,
+    requiresComment: true,
+    requiresReviewer: false,
+  },
+  {
+    fromStatus: TaskStatus.APPROVED,
+    toStatus: TaskStatus.IN_PROGRESS,
+    allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: true,
     requiresReviewer: false,
   },
@@ -236,7 +235,7 @@ export const DEFAULT_TASK_WORKFLOW_TRANSITIONS: TaskWorkflowRuleConfig[] = [
   },
   {
     fromStatus: TaskStatus.CANCELLED,
-    toStatus: TaskStatus.TO_DO,
+    toStatus: TaskStatus.READY,
     allowedActors: TEAM_LEAD_ACTORS,
     requiresComment: false,
     requiresReviewer: false,
@@ -354,11 +353,55 @@ export class WorkflowEngineService {
     comment?: string | null;
     hasReviewer: boolean;
     rules: TaskWorkflowRuleConfig[];
+    isSubtask?: boolean;
+    isOverride?: boolean;
   }): void {
-    const { fromStatus, toStatus, actorRoles, comment, hasReviewer, rules } = params;
+    const {
+      fromStatus,
+      toStatus,
+      actorRoles,
+      comment,
+      hasReviewer,
+      rules,
+      isSubtask = false,
+      isOverride = false,
+    } = params;
 
     if (fromStatus === toStatus) {
       throw new BadRequestError(`Task is already in ${toStatus} status`);
+    }
+
+    if (isOverride) {
+      const canOverride = OVERRIDE_ACTORS.some((role) => actorRoles.has(role));
+      if (!canOverride) {
+        throw new ForbiddenError(
+          'Only a Department Head or Admin can perform a workflow override',
+        );
+      }
+      if (!comment || !comment.trim()) {
+        throw new BadRequestError(
+          'A reason is required when performing a workflow override',
+        );
+      }
+      if (toStatus === TaskStatus.APPROVED && actorRoles.has('ASSIGNEE')) {
+        throw new ForbiddenError('Task assignees cannot approve their own task');
+      }
+      return;
+    }
+
+    if (
+      isSubtask &&
+      !hasReviewer &&
+      fromStatus === TaskStatus.IN_PROGRESS &&
+      toStatus === TaskStatus.APPROVED
+    ) {
+      const canFinishSubtask = EXECUTION_ACTORS.some((role) => actorRoles.has(role));
+      if (!canFinishSubtask) {
+        throw new ForbiddenError(
+          'You do not have permission to complete this subtask',
+        );
+      }
+      return;
     }
 
     const rule = rules.find(
@@ -393,11 +436,21 @@ export class WorkflowEngineService {
       );
     }
 
-    if (toStatus === TaskStatus.COMPLETED && hasReviewer) {
+    if (
+      fromStatus === TaskStatus.IN_REVIEW &&
+      (toStatus === TaskStatus.APPROVED || toStatus === TaskStatus.CHANGES_REQUESTED) &&
+      actorRoles.has('ASSIGNEE')
+    ) {
+      throw new ForbiddenError(
+        'Task assignees cannot approve or request changes on their own task',
+      );
+    }
+
+    if (toStatus === TaskStatus.APPROVED && (!isSubtask || hasReviewer)) {
       const canCompleteReviewedTask = REVIEW_ACTORS.some((role) => actorRoles.has(role));
-      if (fromStatus !== TaskStatus.IN_REVIEW && !canCompleteReviewedTask) {
+      if (fromStatus !== TaskStatus.IN_REVIEW) {
         throw new ForbiddenError(
-          'Tasks with an assigned reviewer must go through In Review before completion',
+          'Tasks must go through In Review before completion',
         );
       }
       if (!canCompleteReviewedTask) {
