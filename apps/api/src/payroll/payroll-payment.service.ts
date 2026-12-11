@@ -8,10 +8,13 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AppError } from '../utils/errors';
+import { BankFileExporterRegistry } from './bank-exporters/bank-file-exporter';
 import { PayrollConfigService } from './payroll-config.service';
 
 @Injectable()
 export class PayrollPaymentService {
+  private readonly exporterRegistry = new BankFileExporterRegistry();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: PayrollConfigService,
@@ -107,10 +110,19 @@ export class PayrollPaymentService {
     });
   }
 
-  async exportBankCsv(batchId: string) {
+  async exportBankFile(batchId: string, format = 'CSV') {
+    const exporter = this.exporterRegistry.get(format);
+    if (!exporter) {
+      throw new AppError(
+        `Unsupported bank export format "${format}". Supported: ${this.exporterRegistry.listFormats().join(', ')}`,
+        400,
+      );
+    }
+
     const batch = await this.prisma.payrollPaymentBatch.findUnique({
       where: { id: batchId },
       include: {
+        payrollRun: { select: { paymentDate: true } },
         items: {
           include: {
             payslip: {
@@ -124,7 +136,12 @@ export class PayrollPaymentService {
             user: {
               select: {
                 payrollProfile: {
-                  select: { bankName: true, bankBranch: true, accountHolderName: true },
+                  select: {
+                    bankName: true,
+                    bankBranch: true,
+                    accountHolderName: true,
+                    routingOrSwiftCode: true,
+                  },
                 },
               },
             },
@@ -136,29 +153,21 @@ export class PayrollPaymentService {
       throw new AppError('Payment batch not found', 404);
     }
 
-    const header = [
-      'PayslipNumber',
-      'EmployeeCode',
-      'EmployeeName',
-      'BankName',
-      'BankBranch',
-      'AccountHolder',
-      'MaskedAccount',
-      'AmountLKR',
-    ].join(',');
-
-    const rows = batch.items.map((item) => {
-      const prof = item.user.payrollProfile;
-      return [
-        item.payslip.payslipNumber,
-        item.payslip.employeeCode ?? '',
-        `"${item.payslip.employeeName.replace(/"/g, '""')}"`,
-        `"${(prof?.bankName ?? '').replace(/"/g, '""')}"`,
-        `"${(prof?.bankBranch ?? '').replace(/"/g, '""')}"`,
-        `"${(prof?.accountHolderName ?? item.payslip.employeeName).replace(/"/g, '""')}"`,
-        item.payslip.maskedBankAccount ?? '',
-        Number(item.amount).toFixed(2),
-      ].join(',');
+    const result = exporter.export({
+      batchCode: batch.batchCode,
+      currency: 'LKR',
+      paymentDateIso: batch.payrollRun.paymentDate.toISOString().slice(0, 10),
+      items: batch.items.map((item) => ({
+        payslipNumber: item.payslip.payslipNumber,
+        employeeCode: item.payslip.employeeCode,
+        employeeName: item.payslip.employeeName,
+        bankName: item.user.payrollProfile?.bankName ?? null,
+        bankBranch: item.user.payrollProfile?.bankBranch ?? null,
+        accountHolderName: item.user.payrollProfile?.accountHolderName ?? null,
+        maskedBankAccount: item.payslip.maskedBankAccount,
+        routingOrSwiftCode: item.user.payrollProfile?.routingOrSwiftCode ?? null,
+        amount: Number(item.amount),
+      })),
     });
 
     await this.prisma.payrollPaymentBatch.update({
@@ -167,8 +176,16 @@ export class PayrollPaymentService {
     });
 
     return {
-      filename: `${batch.batchCode}.csv`,
-      csv: [header, ...rows].join('\n'),
+      ...result,
+      csv: result.content,
+    };
+  }
+
+  async exportBankCsv(batchId: string) {
+    const exported = await this.exportBankFile(batchId, 'CSV');
+    return {
+      filename: exported.filename,
+      csv: exported.content,
     };
   }
 

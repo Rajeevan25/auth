@@ -52,6 +52,16 @@ export class PayrollPaymentController {
     return { success: true, ...exported };
   }
 
+  @Get('batches/:batchId/export')
+  @Roles(...PAYMENT_ROLES)
+  async exportBankFile(
+    @Param('batchId', ParseUUIDPipe) batchId: string,
+    @Query('format') format = 'CSV',
+  ) {
+    const exported = await this.paymentService.exportBankFile(batchId, format);
+    return { success: true, ...exported };
+  }
+
   @Post('batches/:batchId/reconcile')
   @Roles(...PAYMENT_ROLES)
   async reconcileBatch(

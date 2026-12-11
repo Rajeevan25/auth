@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, MessageEvent } from '@nestjs/common';
+import { EventEmitter } from 'events';
+import { fromEvent, map, Observable } from 'rxjs';
 import { MailService } from '../../mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -15,10 +17,20 @@ export interface NotifyInput {
 
 @Injectable()
 export class NotificationsService {
+  private readonly emitter = new EventEmitter();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mailService: MailService,
-  ) {}
+  ) {
+    this.emitter.setMaxListeners(0);
+  }
+
+  subscribeUser(userId: string): Observable<MessageEvent> {
+    return fromEvent(this.emitter, `user:${userId}`).pipe(
+      map((payload) => ({ data: payload as Record<string, unknown> })),
+    );
+  }
 
   async notify(input: NotifyInput): Promise<void> {
     const uniqueIds = Array.from(new Set(input.userIds.filter(Boolean)));
@@ -35,6 +47,16 @@ export class NotificationsService {
         entityId: input.entityId ?? null,
       })),
     });
+
+    for (const userId of uniqueIds) {
+      this.emitter.emit(`user:${userId}`, {
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        linkUrl: input.linkUrl ?? null,
+        createdAt: new Date().toISOString(),
+      });
+    }
 
     if (input.sendEmail) {
       const users = await this.prisma.user.findMany({

@@ -34,8 +34,21 @@ export class AttendanceService {
     private readonly calculator: TimesheetCalculatorService,
   ) {}
 
-  private getTodayDateStr(): string {
-    return this.calculator.formatUtcDate(new Date());
+  private getTodayDateStr(timezone?: string | null): string {
+    const tz = timezone?.trim() || 'UTC';
+    if (tz.toUpperCase() === 'UTC') {
+      return this.calculator.formatUtcDate(new Date());
+    }
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+    } catch {
+      return this.calculator.formatUtcDate(new Date());
+    }
   }
 
   private async ensureShiftConfig(shiftConfigId?: string | null): Promise<ShiftConfig> {
@@ -70,6 +83,7 @@ export class AttendanceService {
         role: true,
         requiresAttendance: true,
         shiftConfigId: true,
+        branch: { select: { timezone: true } },
       },
     });
     if (!user) {
@@ -77,12 +91,13 @@ export class AttendanceService {
     }
     const eligible = this.isRoleAndUserEligible(user.role, user.requiresAttendance);
     const shift = await this.ensureShiftConfig(user.shiftConfigId);
-    return { user, eligible, shift };
+    const effectiveTimezone = user.branch?.timezone ?? shift.timezone;
+    return { user, eligible, shift, effectiveTimezone };
   }
 
   async getToday(userId: string) {
-    const { eligible, shift } = await this.getEligibleContext(userId);
-    const workDateStr = this.getTodayDateStr();
+    const { eligible, shift, effectiveTimezone } = await this.getEligibleContext(userId);
+    const workDateStr = this.getTodayDateStr(effectiveTimezone);
     const workDate = this.calculator.parseUtcDate(workDateStr);
 
     const [record, dayContext] = await Promise.all([
@@ -238,12 +253,12 @@ export class AttendanceService {
   }
 
   async clockIn(userId: string, notes?: string) {
-    const { eligible, shift } = await this.getEligibleContext(userId);
+    const { eligible, shift, effectiveTimezone } = await this.getEligibleContext(userId);
     if (!eligible) {
       throw new ForbiddenError('Personal attendance clock-in is not enabled for your role');
     }
 
-    const workDateStr = this.getTodayDateStr();
+    const workDateStr = this.getTodayDateStr(effectiveTimezone);
     const workDate = this.calculator.parseUtcDate(workDateStr);
     const [existing, dayContext] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({
@@ -296,12 +311,12 @@ export class AttendanceService {
   }
 
   async startBreak(userId: string, breakType: BreakType = BreakType.SHORT) {
-    const { eligible } = await this.getEligibleContext(userId);
+    const { eligible, effectiveTimezone } = await this.getEligibleContext(userId);
     if (!eligible) {
       throw new ForbiddenError('Personal attendance is not enabled for your role');
     }
 
-    const workDate = this.calculator.parseUtcDate(this.getTodayDateStr());
+    const workDate = this.calculator.parseUtcDate(this.getTodayDateStr(effectiveTimezone));
     const record = await this.prisma.attendanceRecord.findUnique({
       where: { userId_workDate: { userId, workDate } },
       include: { breaks: true },
@@ -329,12 +344,12 @@ export class AttendanceService {
   }
 
   async endBreak(userId: string) {
-    const { eligible } = await this.getEligibleContext(userId);
+    const { eligible, effectiveTimezone } = await this.getEligibleContext(userId);
     if (!eligible) {
       throw new ForbiddenError('Personal attendance is not enabled for your role');
     }
 
-    const workDate = this.calculator.parseUtcDate(this.getTodayDateStr());
+    const workDate = this.calculator.parseUtcDate(this.getTodayDateStr(effectiveTimezone));
     const [record, approvedLeave] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({
         where: { userId_workDate: { userId, workDate } },
@@ -381,12 +396,12 @@ export class AttendanceService {
   }
 
   async clockOut(userId: string, notes?: string) {
-    const { eligible, shift } = await this.getEligibleContext(userId);
+    const { eligible, shift, effectiveTimezone } = await this.getEligibleContext(userId);
     if (!eligible) {
       throw new ForbiddenError('Personal attendance is not enabled for your role');
     }
 
-    const workDateStr = this.getTodayDateStr();
+    const workDateStr = this.getTodayDateStr(effectiveTimezone);
     const workDate = this.calculator.parseUtcDate(workDateStr);
     const [record, dayContext] = await Promise.all([
       this.prisma.attendanceRecord.findUnique({

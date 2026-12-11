@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -18,6 +18,18 @@ export const NotificationBell: React.FC = () => {
     queryFn: () => getNotifications(false).then((r) => r.data.data),
     staleTime: 30_000,
   });
+
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const base = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : '/api';
+    const es = new EventSource(`${base}/notifications/stream`, { withCredentials: true });
+    es.onmessage = () => {
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+    };
+    return () => {
+      es.close();
+    };
+  }, [qc]);
 
   const markOne = useMutation({
     mutationFn: (id: string) => markNotificationRead(id),

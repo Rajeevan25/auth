@@ -11,6 +11,7 @@ import { ProbationService } from './probation.service';
 import { PromotionsTransfersController } from './promotions-transfers.controller';
 import { PromotionsTransfersService } from './promotions-transfers.service';
 import { LifecycleReportsController } from './lifecycle-reports.controller';
+import { LifecycleAutomationService } from './lifecycle-automation.service';
 
 @Module({
   imports: [PrismaModule, AuthModule],
@@ -27,6 +28,7 @@ import { LifecycleReportsController } from './lifecycle-reports.controller';
     LifecycleService,
     ProbationService,
     PromotionsTransfersService,
+    LifecycleAutomationService,
   ],
   exports: [
     LegalEntitiesService,
@@ -34,6 +36,7 @@ import { LifecycleReportsController } from './lifecycle-reports.controller';
     LifecycleService,
     ProbationService,
     PromotionsTransfersService,
+    LifecycleAutomationService,
   ],
 })
 export class LifecycleModule {}

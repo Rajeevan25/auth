@@ -1,4 +1,5 @@
-import { Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, MessageEvent, Param, Patch, Post, Query, Req, Sse, UseGuards } from '@nestjs/common';
+import { Observable } from 'rxjs';
 import { AuthGuard, AuthenticatedRequest } from '../../auth/auth.guard';
 import { NotificationsService } from './notifications.service';
 
@@ -6,6 +7,11 @@ import { NotificationsService } from './notifications.service';
 @UseGuards(AuthGuard)
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Sse('stream')
+  stream(@Req() req: AuthenticatedRequest): Observable<MessageEvent> {
+    return this.notificationsService.subscribeUser(req.user!.userId);
+  }
 
   @Get()
   async list(
