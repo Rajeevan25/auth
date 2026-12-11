@@ -36,6 +36,7 @@ const paymentSchema = z.object({
   paymentReference: z.string().min(2).max(200),
   paidAmount: z.number().nonnegative(),
   paidAt: z.string().min(8),
+  idempotencyKey: z.string().min(8).max(128).optional(),
 });
 
 const adjustmentSchema = z.object({
@@ -127,7 +128,13 @@ export class SettlementController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(paymentSchema)) body: z.infer<typeof paymentSchema>,
   ) {
-    const data = await this.service.recordPayment(id, req.user!.userId, body);
+    const headerKey = req.headers['idempotency-key'];
+    const idempotencyKey =
+      body.idempotencyKey ?? (typeof headerKey === 'string' && headerKey.trim() ? headerKey.trim() : undefined);
+    const data = await this.service.recordPayment(id, req.user!.userId, {
+      ...body,
+      idempotencyKey,
+    });
     return { success: true, data };
   }
 

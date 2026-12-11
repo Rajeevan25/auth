@@ -25,8 +25,11 @@ export class ApprovalsController {
   }
 
   @Get('instances/:id')
-  async getInstance(@Param('id') id: string) {
-    const data = await this.approvalsService.getInstanceById(id);
+  async getInstance(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const data = await this.approvalsService.getInstanceById(id, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
     return { success: true, data };
   }
 

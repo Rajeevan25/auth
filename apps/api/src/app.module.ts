@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { PermissionsGuard } from './auth/permissions.guard';
+import { IpRuleGuard } from './common/guards/ip-rule.guard';
+import { MaintenanceGuard } from './common/guards/maintenance.guard';
+import { GlobalZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { PrismaModule } from './prisma/prisma.module';
 import { MailModule } from './mail/mail.module';
 import { HealthModule } from './health/health.module';
@@ -111,8 +115,24 @@ import { TravelModule } from './travel/travel.module';
   ],
   providers: [
     {
+      provide: APP_PIPE,
+      useClass: GlobalZodValidationPipe,
+    },
+    {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: IpRuleGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: MaintenanceGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: PermissionsGuard,
     },
   ],
 })

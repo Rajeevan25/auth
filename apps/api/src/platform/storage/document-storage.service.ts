@@ -8,12 +8,20 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/erro
 import { LocalEncryptedDriver } from './local-encrypted.driver';
 import {
   ALLOWED_UPLOAD_MIMES,
+  ClamdMalwareScanner,
   detectMimeFromMagicBytes,
   MalwareScanner,
   NoopMalwareScanner,
 } from './mime-sniffer';
 
 export const MAX_VAULT_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
+
+const HR_ADMIN_ROLES = new Set(['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE']);
+
+export interface StorageActor {
+  userId: string;
+  role: string;
+}
 
 interface LinkPayload {
   objectId: string;
@@ -29,7 +37,9 @@ export class DocumentStorageService {
 
   constructor(private readonly prisma: PrismaService) {
     this.driver = new LocalEncryptedDriver();
-    this.scanner = new NoopMalwareScanner();
+    this.scanner = env.CLAMAV_HOST
+      ? new ClamdMalwareScanner(env.CLAMAV_HOST, env.CLAMAV_PORT, env.REQUIRE_MALWARE_SCAN)
+      : new NoopMalwareScanner();
   }
 
   private sanitizeFileName(name: string): string {
@@ -42,6 +52,9 @@ export class DocumentStorageService {
     originalName: string;
     category: string;
     createdById?: string;
+    ownerId?: string;
+    resourceType?: string;
+    resourceId?: string;
     sensitivity?: DocumentSensitivity;
     allowedMimes?: Set<string>;
     maxBytes?: number;
@@ -92,6 +105,9 @@ export class DocumentStorageService {
         scanStatus,
         sensitivity: params.sensitivity ?? DocumentSensitivity.NORMAL,
         createdById: params.createdById ?? null,
+        ownerId: params.ownerId ?? params.createdById ?? null,
+        resourceType: params.resourceType ?? null,
+        resourceId: params.resourceId ?? null,
       },
     });
 
@@ -119,6 +135,9 @@ export class DocumentStorageService {
     }
     if (obj.scanStatus === MalwareScanStatus.INFECTED) {
       throw new ForbiddenError('File is quarantined');
+    }
+    if (env.REQUIRE_MALWARE_SCAN && obj.scanStatus !== MalwareScanStatus.CLEAN) {
+      throw new ForbiddenError('File has not passed malware scan');
     }
 
     const raw = await this.driver.get(obj.storageKey);
@@ -171,9 +190,73 @@ export class DocumentStorageService {
     return payload;
   }
 
+  async canAccessObject(
+    actor: StorageActor,
+    obj: {
+      id: string;
+      ownerId: string | null;
+      createdById: string | null;
+      resourceType: string | null;
+      resourceId: string | null;
+      sensitivity: DocumentSensitivity;
+    },
+  ): Promise<boolean> {
+    if (obj.ownerId && obj.ownerId === actor.userId) return true;
+    if (!obj.ownerId && obj.createdById && obj.createdById === actor.userId) return true;
+
+    if (actor.role === 'SUPER_ADMIN' || actor.role === 'ADMIN' || actor.role === 'HR_MANAGER') {
+      return true;
+    }
+
+    if (HR_ADMIN_ROLES.has(actor.role) && obj.sensitivity !== DocumentSensitivity.RESTRICTED) {
+      return true;
+    }
+
+    if (obj.resourceType === 'ESIGN_CERTIFICATE' && obj.resourceId) {
+      const req = await this.prisma.signatureRequest.findUnique({
+        where: { id: obj.resourceId },
+        select: {
+          document: { select: { employeeId: true, issuedById: true } },
+          signatories: { select: { userId: true } },
+        },
+      });
+      if (
+        req &&
+        (req.document.employeeId === actor.userId ||
+          req.document.issuedById === actor.userId ||
+          req.signatories.some((s) => s.userId === actor.userId))
+      ) {
+        return true;
+      }
+    }
+
+    if (obj.resourceType === 'EMPLOYEE_DOCUMENT' || !obj.resourceType) {
+      const version = await this.prisma.documentVersion.findFirst({
+        where: { objectId: obj.id },
+        select: { document: { select: { employeeId: true } } },
+      });
+      if (version?.document.employeeId === actor.userId) {
+        return true;
+      }
+    }
+
+    if (obj.resourceType === 'GENERATED_DOCUMENT' || !obj.resourceType) {
+      const gen = await this.prisma.generatedDocument.findFirst({
+        where: { pdfObjectId: obj.id },
+        select: { employeeId: true, issuedById: true },
+      });
+      if (gen && (gen.employeeId === actor.userId || gen.issuedById === actor.userId)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   async issueDownloadLink(params: {
     objectId: string;
     userId: string;
+    userRole?: string;
     purpose?: string;
     ttlSeconds?: number;
     ipAddress?: string;
@@ -184,7 +267,32 @@ export class DocumentStorageService {
       throw new NotFoundError('Stored object not found');
     }
 
-    const ttlMs = (params.ttlSeconds ?? 300) * 1000;
+    const allowed = await this.canAccessObject(
+      { userId: params.userId, role: params.userRole ?? 'EMPLOYEE' },
+      obj,
+    );
+    if (!allowed) {
+      await this.prisma.fileAccessLog.create({
+        data: {
+          objectId: obj.id,
+          actorId: params.userId,
+          action: 'FILE_ACCESS_DENIED',
+          purpose: params.purpose ?? 'download',
+          ipAddress: params.ipAddress ?? null,
+          userAgent: params.userAgent ?? null,
+        },
+      });
+      throw new NotFoundError('Stored object not found');
+    }
+
+    if (obj.scanStatus === MalwareScanStatus.INFECTED) {
+      throw new ForbiddenError('File is quarantined');
+    }
+    if (env.REQUIRE_MALWARE_SCAN && obj.scanStatus !== MalwareScanStatus.CLEAN) {
+      throw new ForbiddenError('File has not passed malware scan');
+    }
+
+    const ttlMs = (params.ttlSeconds ?? 60) * 1000;
     const token = this.signPayload({
       objectId: obj.id,
       userId: params.userId,

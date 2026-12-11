@@ -24,6 +24,10 @@ const profileSchema = z.object({
   accountNumber: z.string().max(60).optional(),
 });
 
+const ackPolicySchema = z.object({
+  policyTitle: z.string().trim().min(1).max(200),
+});
+
 @Controller('preboarding')
 export class PreboardingController {
   constructor(private readonly service: OnboardingService) {}
@@ -47,7 +51,7 @@ export class PreboardingController {
   async ackPolicy(
     @Req() req: FastifyRequest,
     @Query('token') token: string,
-    @Body() body: { policyTitle: string },
+    @Body(new ZodValidationPipe(ackPolicySchema)) body: z.infer<typeof ackPolicySchema>,
   ) {
     const data = await this.service.acknowledgePolicy(token, body.policyTitle, req.ip);
     return { success: true, data };

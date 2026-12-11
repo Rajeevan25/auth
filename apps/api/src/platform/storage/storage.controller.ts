@@ -27,6 +27,7 @@ export class StorageController {
     const data = await this.storageService.issueDownloadLink({
       objectId: id,
       userId: req.user!.userId,
+      userRole: req.user!.role,
       purpose,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],

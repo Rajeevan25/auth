@@ -1014,6 +1014,7 @@ enum SalaryRevisionReason {
 enum PayrollRunStatus {
   DRAFT
   CALCULATING
+  FAILED
   UNDER_REVIEW
   PENDING_APPROVAL
   APPROVED
@@ -1295,6 +1296,7 @@ model PayrollRun {
   totalNet                  Decimal          @default(0) @db.Decimal(16, 2)
   totalEmployerContributions Decimal         @default(0) @db.Decimal(16, 2)
   notes                     String?
+  errorMessage              String?
   createdById               String
   reviewedById              String?
   reviewedAt                DateTime?
@@ -1378,6 +1380,7 @@ model Payslip {
   paymentItems  PayrollPaymentItem[]
 
   @@unique([payslipNumber, version])
+  @@unique([payrollRunId, userId])
   @@index([payrollRunId])
   @@index([userId, isLatestVersion])
   @@map("payslips")
@@ -4792,12 +4795,17 @@ model StoredObject {
   sensitivity       DocumentSensitivity @default(NORMAL)
   retentionUntil    DateTime?
   createdById       String?
+  ownerId           String?
+  resourceType      String?
+  resourceId        String?
   deletedAt         DateTime?
   createdAt         DateTime            @default(now())
 
   accessLogs FileAccessLog[]
 
   @@index([createdById])
+  @@index([ownerId])
+  @@index([resourceType, resourceId])
   @@index([scanStatus])
   @@index([deletedAt])
   @@map("stored_objects")
@@ -5638,6 +5646,7 @@ model SettlementPayment {
   paymentMethod    String   @default("BANK_TRANSFER")
   bankAccountId    String?
   paymentReference String
+  idempotencyKey   String?  @unique
   paidAmount       Decimal  @db.Decimal(14, 2)
   paidAt           DateTime
   journalEntryId   String?

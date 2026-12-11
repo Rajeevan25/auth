@@ -21,11 +21,17 @@ describe('PayrollRunService (Lifecycle & Segregation of Duties)', () => {
     getConfig: jest.fn(),
   };
 
+  const mockLoansService: any = {
+    generatePayrollDeductions: jest.fn<any>().mockResolvedValue({ generated: 0 }),
+    recordPayrollRecovery: jest.fn<any>().mockResolvedValue(undefined),
+  };
+
   const service = new PayrollRunService(
     mockPrisma,
     mockConfigService as PayrollConfigService,
     {} as PayrollIntegrationService,
     new PayrollCalculatorService(),
+    mockLoansService,
   );
 
   beforeEach(() => {

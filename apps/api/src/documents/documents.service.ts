@@ -100,6 +100,9 @@ export class DocumentsService implements OnModuleInit {
       originalName: dto.fileName,
       category: `vault-${category.code.toLowerCase()}`,
       createdById: actorId,
+      ownerId: dto.employeeId,
+      resourceType: 'EMPLOYEE_DOCUMENT',
+      resourceId: dto.employeeId,
       sensitivity: category.sensitivity,
     });
 
@@ -265,6 +268,15 @@ export class DocumentsService implements OnModuleInit {
     const perms = await this.accessScope.getUserPermissions(actor.userId, actor.role);
     const canReadSensitive =
       actor.role === UserRole.SUPER_ADMIN || Boolean(perms['documents.sensitive.read']);
+    const isHrOrAdmin =
+      actor.role === UserRole.SUPER_ADMIN ||
+      actor.role === UserRole.ADMIN ||
+      actor.role === UserRole.HR_MANAGER ||
+      actor.role === UserRole.HR_EXECUTIVE;
+
+    if (doc.employeeId !== actor.userId && !isHrOrAdmin) {
+      throw new NotFoundError('Document not found');
+    }
 
     if (
       doc.category.sensitivity === DocumentSensitivity.RESTRICTED &&
@@ -286,6 +298,7 @@ export class DocumentsService implements OnModuleInit {
     return this.storage.issueDownloadLink({
       objectId: doc.versions[0].objectId,
       userId: actor.userId,
+      userRole: actor.role,
       purpose: 'vault-download',
       ipAddress,
     });

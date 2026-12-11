@@ -12,7 +12,11 @@ import { env } from './config/env.config';
 async function bootstrap() {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
-    new FastifyAdapter({ logger: true, bodyLimit: 16 * 1024 * 1024 }),
+    new FastifyAdapter({
+      logger: true,
+      bodyLimit: 16 * 1024 * 1024,
+      trustProxy: env.TRUST_PROXY,
+    }),
   );
 
   await app.register(helmet);

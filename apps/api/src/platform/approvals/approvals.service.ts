@@ -590,7 +590,7 @@ export class ApprovalsService implements OnModuleInit {
     });
   }
 
-  async getInstanceById(instanceId: string) {
+  async getInstanceById(instanceId: string, actor?: { userId: string; role: string }) {
     const instance = await this.prisma.approvalInstance.findUnique({
       where: { id: instanceId },
       include: {
@@ -599,6 +599,21 @@ export class ApprovalsService implements OnModuleInit {
       },
     });
     if (!instance) throw new NotFoundError('Approval instance not found');
+    if (actor) {
+      const isPrivileged =
+        actor.role === UserRole.SUPER_ADMIN ||
+        actor.role === UserRole.ADMIN ||
+        actor.role === UserRole.HR_MANAGER;
+      const isParticipant =
+        instance.requesterId === actor.userId ||
+        instance.tasks.some(
+          (t) => t.assigneeId === actor.userId || t.delegatedFromId === actor.userId,
+        ) ||
+        instance.actions.some((a) => a.actorId === actor.userId);
+      if (!isPrivileged && !isParticipant) {
+        throw new NotFoundError('Approval instance not found');
+      }
+    }
     return instance;
   }
 

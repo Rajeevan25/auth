@@ -22,8 +22,11 @@ export class ESignController {
   }
 
   @Get('requests/:id')
-  async getRequest(@Param('id') id: string) {
-    const data = await this.esignService.getRequestById(id);
+  async getRequest(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const data = await this.esignService.getRequestById(id, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
     return { success: true, data };
   }
 
@@ -57,8 +60,11 @@ export class ESignController {
   }
 
   @Get('requests/:id/verify')
-  async verify(@Param('id') id: string) {
-    const data = await this.esignService.verifyEvidenceChain(id);
+  async verify(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const data = await this.esignService.verifyEvidenceChain(id, {
+      userId: req.user!.userId,
+      role: req.user!.role,
+    });
     return { success: true, data };
   }
 }

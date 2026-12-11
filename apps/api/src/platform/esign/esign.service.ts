@@ -212,7 +212,28 @@ export class ESignService {
     return this.getRequestById(created.id);
   }
 
-  async getRequestById(requestId: string) {
+  private canAccessRequest(
+    actor: { userId: string; role: string },
+    req: {
+      document: { employeeId: string | null; issuedById: string | null };
+      signatories: Array<{ userId: string | null }>;
+    },
+  ): boolean {
+    if (
+      actor.role === 'SUPER_ADMIN' ||
+      actor.role === 'ADMIN' ||
+      actor.role === 'HR_MANAGER' ||
+      actor.role === 'HR_EXECUTIVE'
+    ) {
+      return true;
+    }
+    if (req.document.employeeId === actor.userId || req.document.issuedById === actor.userId) {
+      return true;
+    }
+    return req.signatories.some((s) => s.userId === actor.userId);
+  }
+
+  async getRequestById(requestId: string, actor?: { userId: string; role: string }) {
     const req = await this.prisma.signatureRequest.findUnique({
       where: { id: requestId },
       include: {
@@ -228,6 +249,9 @@ export class ESignService {
       },
     });
     if (!req) throw new NotFoundError('Signature request not found');
+    if (actor && !this.canAccessRequest(actor, req)) {
+      throw new NotFoundError('Signature request not found');
+    }
     const consent = await this.prisma.consentText.findUnique({
       where: { id: req.consentTextId },
     });
@@ -457,6 +481,9 @@ export class ESignService {
       originalName: `${req.document.documentNumber}-certificate.pdf`,
       category: 'esign-certificates',
       createdById: user.id,
+      ownerId: req.document.employeeId ?? user.id,
+      resourceType: 'ESIGN_CERTIFICATE',
+      resourceId: req.id,
       sensitivity: DocumentSensitivity.CONFIDENTIAL,
     });
 
@@ -484,7 +511,13 @@ export class ESignService {
     return this.getRequestById(req.id);
   }
 
-  async verifyEvidenceChain(requestId: string): Promise<{ valid: boolean; count: number }> {
+  async verifyEvidenceChain(
+    requestId: string,
+    actor?: { userId: string; role: string },
+  ): Promise<{ valid: boolean; count: number }> {
+    if (actor) {
+      await this.getRequestById(requestId, actor);
+    }
     const evidences = await this.prisma.signatureEvidence.findMany({
       where: { requestId },
       orderBy: { createdAt: 'asc' },

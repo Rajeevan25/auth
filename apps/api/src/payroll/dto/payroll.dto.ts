@@ -169,6 +169,7 @@ export const createPayrollAdjustmentSchema = z.object({
 export type CreatePayrollAdjustmentDto = z.infer<typeof createPayrollAdjustmentSchema>;
 
 export const createPayrollRunSchema = z.object({
+  legalEntityId: z.string().uuid().nullable().optional(),
   frequency: z.enum(['MONTHLY', 'WEEKLY', 'BIWEEKLY']).default('MONTHLY'),
   periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -240,6 +240,20 @@ export class SettlementService implements OnModuleInit {
     });
   }
 
+  private async assertClearanceComplete(exitCaseId: string): Promise<void> {
+    const openCount = await this.prisma.clearanceItem.count({
+      where: {
+        exitCaseId,
+        status: { in: ['PENDING', 'IN_PROGRESS'] },
+      },
+    });
+    if (openCount > 0) {
+      throw new BadRequestError(
+        `Cannot proceed with Final Settlement: ${openCount} clearance item(s) are still open`,
+      );
+    }
+  }
+
   async verifyFinanceAndSubmitApproval(
     settlementId: string,
     actorId: string,
@@ -249,6 +263,8 @@ export class SettlementService implements OnModuleInit {
     if (s.status !== SettlementStatus.FINANCE_VERIFICATION) {
       throw new BadRequestError('Settlement must be in FINANCE_VERIFICATION');
     }
+
+    await this.assertClearanceComplete(s.exitCaseId);
 
     await this.prisma.finalSettlement.update({
       where: { id: settlementId },
@@ -289,30 +305,61 @@ export class SettlementService implements OnModuleInit {
       paymentReference: string;
       paidAmount: number;
       paidAt: string;
+      idempotencyKey?: string;
     },
   ) {
+    if (dto.idempotencyKey) {
+      const existingPayment = await this.prisma.settlementPayment.findUnique({
+        where: { idempotencyKey: dto.idempotencyKey },
+      });
+      if (existingPayment) {
+        if (existingPayment.settlementId !== settlementId) {
+          throw new BadRequestError('Idempotency key already used for another settlement');
+        }
+        return this.getById(settlementId);
+      }
+    }
+
     const s = await this.getById(settlementId);
     if (s.status !== SettlementStatus.APPROVED && s.status !== SettlementStatus.PAYMENT_PROCESSING) {
       throw new BadRequestError('Settlement must be APPROVED before recording payment');
     }
 
-    await this.prisma.$transaction([
-      this.prisma.settlementPayment.create({
+    await this.assertClearanceComplete(s.exitCaseId);
+
+    const expectedPayable = Math.max(0, Math.round(Number(s.netPayable) * 100) / 100);
+    const paidAmount = Math.round(dto.paidAmount * 100) / 100;
+    if (Math.abs(paidAmount - expectedPayable) > 0.01) {
+      throw new BadRequestError(
+        `Paid amount (${paidAmount.toFixed(2)}) must match settlement netPayable (${expectedPayable.toFixed(2)})`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.finalSettlement.updateMany({
+        where: {
+          id: settlementId,
+          status: { in: [SettlementStatus.APPROVED, SettlementStatus.PAYMENT_PROCESSING] },
+        },
+        data: { status: SettlementStatus.PAID },
+      });
+      if (claimed.count === 0) {
+        throw new BadRequestError('Settlement payment has already been recorded');
+      }
+
+      await tx.settlementPayment.create({
         data: {
           settlementId,
           paymentMethod: dto.paymentMethod ?? 'BANK_TRANSFER',
           bankAccountId: dto.bankAccountId ?? null,
           paymentReference: dto.paymentReference,
-          paidAmount: dto.paidAmount,
+          idempotencyKey: dto.idempotencyKey ?? null,
+          paidAmount,
           paidAt: new Date(dto.paidAt),
           recordedById: actorId,
         },
-      }),
-      this.prisma.finalSettlement.update({
-        where: { id: settlementId },
-        data: { status: SettlementStatus.PAID },
-      }),
-    ]);
+      });
+    });
 
     return this.getById(settlementId);
   }

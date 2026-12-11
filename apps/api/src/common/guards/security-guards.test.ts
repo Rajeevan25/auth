@@ -1,0 +1,117 @@
+import { jest } from '@jest/globals';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { ipMatchesCidr } from '../utils/ip-matcher';
+import { IpRuleGuard } from './ip-rule.guard';
+import { MaintenanceGuard } from './maintenance.guard';
+import { PermissionsGuard } from '../../auth/permissions.guard';
+import { signAccessToken } from '../../utils/token.utils';
+
+function makeContext(req: Record<string, unknown>, replyHeaders: Record<string, string> = {}) {
+  return {
+    switchToHttp: () => ({
+      getRequest: () => req,
+      getResponse: () => ({
+        header: (k: string, v: string) => {
+          replyHeaders[k] = v;
+        },
+      }),
+    }),
+    getHandler: () => () => undefined,
+    getClass: () => class TestController {},
+  } as any;
+}
+
+describe('Security Guards & IP Matcher', () => {
+  describe('ipMatchesCidr', () => {
+    it('matches exact IPv4, IPv4 CIDR, and IPv4-mapped IPv6', () => {
+      expect(ipMatchesCidr('192.168.1.50', '192.168.1.50')).toBe(true);
+      expect(ipMatchesCidr('192.168.1.50', '192.168.1.0/24')).toBe(true);
+      expect(ipMatchesCidr('::ffff:10.0.0.5', '10.0.0.0/8')).toBe(true);
+      expect(ipMatchesCidr('172.16.0.1', '10.0.0.0/8')).toBe(false);
+    });
+  });
+
+  describe('IpRuleGuard', () => {
+    it('blocks matching BLOCK rule and enforces ALLOW allowlist', async () => {
+      const guard = new IpRuleGuard({
+        ipRule: {
+          findMany: jest.fn<any>().mockResolvedValue([
+            { cidrOrIp: '203.0.113.0/24', ruleType: 'BLOCK' },
+            { cidrOrIp: '10.0.0.0/8', ruleType: 'ALLOW' },
+          ]),
+        },
+      } as any);
+
+      await expect(guard.canActivate(makeContext({ url: '/api/users', ip: '203.0.113.42' }))).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(guard.canActivate(makeContext({ url: '/api/users', ip: '198.51.100.2' }))).rejects.toThrow(
+        ForbiddenException,
+      );
+      await expect(guard.canActivate(makeContext({ url: '/api/users', ip: '10.1.2.3' }))).resolves.toBe(true);
+      await expect(guard.canActivate(makeContext({ url: '/api/health', ip: '203.0.113.42' }))).resolves.toBe(
+        true,
+      );
+    });
+  });
+
+  describe('MaintenanceGuard', () => {
+    it('returns 503 + Retry-After for employees, allows ADMIN and /api/auth/login', async () => {
+      const guard = new MaintenanceGuard({
+        systemSetting: {
+          findUnique: jest.fn<any>().mockResolvedValue({
+            value: { enabled: true, message: 'Upgrading DB', retryAfterSeconds: 120 },
+          }),
+        },
+      } as any);
+
+      const headers: Record<string, string> = {};
+      const empToken = signAccessToken({ userId: 'u1', email: 'e@x.com', name: 'Emp', role: 'EMPLOYEE' });
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/leave', headers: { authorization: `Bearer ${empToken}` } }, headers),
+        ),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(headers['Retry-After']).toBe('120');
+
+      const adminToken = signAccessToken({ userId: 'a1', email: 'a@x.com', name: 'Admin', role: 'ADMIN' });
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/admin/dashboard', headers: { authorization: `Bearer ${adminToken}` } }),
+        ),
+      ).resolves.toBe(true);
+
+      await expect(
+        guard.canActivate(makeContext({ url: '/api/auth/login', headers: {} })),
+      ).resolves.toBe(true);
+    });
+  });
+
+  describe('PermissionsGuard', () => {
+    it('enforces @RequirePermissions and respects @Public()', async () => {
+      const reflector = new Reflector();
+      const prisma = {
+        rolePermission: {
+          findMany: jest.fn<any>().mockResolvedValue([{ permission: { key: 'payroll.read' } }]),
+        },
+        userRoleAssignment: { findMany: jest.fn<any>().mockResolvedValue([]) },
+      } as any;
+      const guard = new PermissionsGuard(reflector, prisma);
+
+      jest.spyOn(reflector, 'getAllAndOverride').mockImplementation((key) => {
+        if (key === 'isPublic') return false;
+        if (key === 'permissions') return ['payroll.run'];
+        return undefined;
+      });
+
+      await expect(
+        guard.canActivate(makeContext({ user: { userId: 'u1', role: 'HR_EXECUTIVE' }, headers: {} })),
+      ).rejects.toThrow(ForbiddenException);
+
+      await expect(
+        guard.canActivate(makeContext({ user: { userId: 'sa1', role: 'SUPER_ADMIN' }, headers: {} })),
+      ).resolves.toBe(true);
+    });
+  });
+});

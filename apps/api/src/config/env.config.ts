@@ -33,6 +33,17 @@ const envSchema = z.object({
     .string()
     .default('true')
     .transform((v) => v !== 'false'),
+  TRUST_PROXY: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  CLAMAV_HOST: z.string().optional(),
+  CLAMAV_PORT: z.string().default('3310').transform(Number),
+  REQUIRE_MALWARE_SCAN: z
+    .string()
+    .default('false')
+    .transform((v) => v === 'true'),
+  BREAK_GLASS_IPS: z.string().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);

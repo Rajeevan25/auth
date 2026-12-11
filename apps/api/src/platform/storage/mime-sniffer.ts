@@ -1,3 +1,4 @@
+import net from 'net';
 import path from 'path';
 
 export interface MalwareScanner {
@@ -7,6 +8,69 @@ export interface MalwareScanner {
 export class NoopMalwareScanner implements MalwareScanner {
   async scan(): Promise<'CLEAN' | 'INFECTED' | 'SKIPPED'> {
     return 'SKIPPED';
+  }
+}
+
+/**
+ * ClamAV daemon (`clamd`) TCP INSTREAM scanner.
+ * Fails closed (throws) if `failClosed` is true and clamd is unreachable.
+ */
+export class ClamdMalwareScanner implements MalwareScanner {
+  constructor(
+    private readonly host: string,
+    private readonly port = 3310,
+    private readonly failClosed = true,
+  ) {}
+
+  async scan(buffer: Buffer): Promise<'CLEAN' | 'INFECTED' | 'SKIPPED'> {
+    return new Promise((resolve, reject) => {
+      const socket = net.createConnection({ host: this.host, port: this.port });
+      let response = '';
+      socket.setTimeout(10_000);
+
+      socket.on('connect', () => {
+        socket.write('zINSTREAM\0');
+        const chunkSize = 64 * 1024;
+        for (let offset = 0; offset < buffer.length; offset += chunkSize) {
+          const slice = buffer.subarray(offset, offset + chunkSize);
+          const lenBuf = Buffer.alloc(4);
+          lenBuf.writeUInt32BE(slice.length, 0);
+          socket.write(lenBuf);
+          socket.write(slice);
+        }
+        const zeroBuf = Buffer.alloc(4, 0);
+        socket.write(zeroBuf);
+      });
+
+      socket.on('data', (chunk) => {
+        response += chunk.toString('utf8');
+      });
+
+      socket.on('end', () => {
+        const clean = response.trim().replace(/\0/g, '');
+        if (clean.endsWith('OK')) {
+          resolve('CLEAN');
+        } else if (clean.includes('FOUND')) {
+          resolve('INFECTED');
+        } else if (this.failClosed) {
+          reject(new Error(`Unexpected ClamAV response: ${clean}`));
+        } else {
+          resolve('SKIPPED');
+        }
+      });
+
+      const onError = (err: Error) => {
+        socket.destroy();
+        if (this.failClosed) {
+          reject(err);
+        } else {
+          resolve('SKIPPED');
+        }
+      };
+
+      socket.on('timeout', () => onError(new Error('ClamAV scan timed out')));
+      socket.on('error', onError);
+    });
   }
 }
 

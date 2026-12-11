@@ -217,6 +217,9 @@ export class TemplatesService {
       originalName: `${documentNumber}-${chosen.key}.pdf`,
       category: 'letters',
       createdById: params.issuedById,
+      ownerId: params.employeeId ?? params.issuedById,
+      resourceType: 'GENERATED_DOCUMENT',
+      resourceId: params.subjectId ?? params.employeeId,
       sensitivity: params.sensitivity ?? DocumentSensitivity.CONFIDENTIAL,
     });
 
