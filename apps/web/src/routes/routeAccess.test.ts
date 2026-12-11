@@ -61,7 +61,7 @@ describe('routeAccess', () => {
     it('falls back to role dashboard when from is unauthorized for the logged-in role', () => {
       expect(resolvePostLoginRedirect('/admin/dashboard', 'EMPLOYEE')).toBe('/employee/dashboard');
       expect(resolvePostLoginRedirect('/super-admin/dashboard', 'ADMIN')).toBe('/admin/dashboard');
-      expect(resolvePostLoginRedirect('/finance/payroll', 'RECRUITER')).toBe('/hr/recruitment');
+      expect(resolvePostLoginRedirect('/finance/payroll', 'RECRUITER')).toBe('/recruitment');
     });
 
     it('ignores unsafe, auth, error, or unknown paths', () => {

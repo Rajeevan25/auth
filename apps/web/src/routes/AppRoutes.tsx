@@ -1,96 +1,132 @@
-import React from 'react';
+import React, { lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { LoginPage } from '../pages/LoginPage';
-import { ForgotPasswordPage } from '../pages/ForgotPasswordPage';
-import { ResetPasswordPage } from '../pages/ResetPasswordPage';
-import { DashboardPage } from '../pages/DashboardPage';
-import { ChangePasswordPage } from '../pages/ChangePasswordPage';
-import { MyProfilePage } from '../pages/MyProfilePage';
-import { UsersPage } from '../pages/UsersPage';
-import { UserDetailPage } from '../pages/UserDetailPage';
-import { DepartmentsPage } from '../pages/DepartmentsPage';
-import { DepartmentDetailPage } from '../pages/DepartmentDetailPage';
-import { DesignationsPage } from '../pages/DesignationsPage';
-import { ProjectsPage } from '../pages/ProjectsPage';
-import { ProjectDetailPage } from '../pages/ProjectDetailPage';
-import { TeamsPage } from '../pages/TeamsPage';
-import { TeamDetailPage } from '../pages/TeamDetailPage';
-import { TasksPage } from '../pages/TasksPage';
-import { MyWorkspacePage } from '../pages/MyWorkspacePage';
-import { OrgDetailPage } from '../pages/OrgDetailPage';
-import { LeavePage } from '../pages/LeavePage';
-import { LeaveManagementPage } from '../pages/LeaveManagementPage';
-import { TimesheetPage } from '../pages/TimesheetPage';
-import { TimesheetManagementPage } from '../pages/TimesheetManagementPage';
-import { HrAttendancePage } from '../pages/HrAttendancePage';
-import { HrPayrollPage } from '../pages/HrPayrollPage';
-import { ManagerPayrollVerificationPage } from '../pages/ManagerPayrollVerificationPage';
-import { MyPayrollPage } from '../pages/MyPayrollPage';
-import { PerformancePage } from '../pages/PerformancePage';
-import { RecruitmentPage } from '../pages/RecruitmentPage';
-import { HrOverviewPage } from '../pages/HrOverviewPage';
-import { FinanceSettingsPage } from '../pages/FinanceSettingsPage';
-import { MyExpensesPage } from '../pages/MyExpensesPage';
-import { FinanceBudgetsPage } from '../pages/FinanceBudgetsPage';
-import { FinanceExpensesPage } from '../pages/FinanceExpensesPage';
-import { FinanceOverviewPage } from '../pages/FinanceOverviewPage';
-import { FinanceOperationsPage } from '../pages/FinanceOperationsPage';
-import { CareersBoardPage } from '../pages/careers/CareersBoardPage';
-import { CareerDetailApplyPage } from '../pages/careers/CareerDetailApplyPage';
-import { CandidatePortalPage } from '../pages/careers/CandidatePortalPage';
-import { NotFoundPage } from '../pages/NotFoundPage';
-import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
-import { AdminOrgSettingsPage } from '../pages/admin/AdminOrgSettingsPage';
-import { AdminUsersAccessPage } from '../pages/admin/AdminUsersAccessPage';
-import { AdminAuditLogsPage } from '../pages/admin/AdminAuditLogsPage';
-import { AdminConfigPage } from '../pages/admin/AdminConfigPage';
-import { AdminSecurityPage } from '../pages/admin/AdminSecurityPage';
-import { AdminWorkflowsPage } from '../pages/admin/AdminWorkflowsPage';
-import { AdminIntegrationsPage } from '../pages/admin/AdminIntegrationsPage';
-import { AdminDataManagementPage } from '../pages/admin/AdminDataManagementPage';
-import { AdminMonitoringPage } from '../pages/admin/AdminMonitoringPage';
-import { SuperAdminDashboardPage } from '../pages/super-admin/SuperAdminDashboardPage';
-import { SuperAdminSettingsPage } from '../pages/super-admin/SuperAdminSettingsPage';
-import { SuperAdminOpsPage } from '../pages/super-admin/SuperAdminOpsPage';
-import { MyApprovalsPage } from '../pages/MyApprovalsPage';
-import { SignDocumentPage } from '../pages/SignDocumentPage';
-import { EmploymentHistoryPage } from '../pages/EmploymentHistoryPage';
-import { ProbationManagementPage } from '../pages/ProbationManagementPage';
-import { PromotionsTransfersPage } from '../pages/PromotionsTransfersPage';
-import { OffboardingPage } from '../pages/OffboardingPage';
-import { MyResignationPage } from '../pages/MyResignationPage';
-import { EmployeeDocumentsPage } from '../pages/EmployeeDocumentsPage';
-import { MyDocumentsPage } from '../pages/MyDocumentsPage';
-import { OnboardingManagementPage } from '../pages/OnboardingManagementPage';
-import { OnboardingCaseDetailPage } from '../pages/OnboardingCaseDetailPage';
-import { PreboardingPortalPage } from '../pages/PreboardingPortalPage';
-import { MyOnboardingPage } from '../pages/MyOnboardingPage';
-import { AssetManagementPage } from '../pages/AssetManagementPage';
-import { MyAssetsPage } from '../pages/MyAssetsPage';
-import { LoansManagementPage } from '../pages/LoansManagementPage';
-import { MyLoansPage } from '../pages/MyLoansPage';
-import { ShiftRosteringPage } from '../pages/ShiftRosteringPage';
-import { BenefitsAdminPage } from '../pages/BenefitsAdminPage';
-import { MyBenefitsPage } from '../pages/MyBenefitsPage';
-import { LifecycleReportsPage } from '../pages/LifecycleReportsPage';
-import { MyHelpdeskPage } from '../pages/MyHelpdeskPage';
-import { HrHelpdeskAdminPage } from '../pages/HrHelpdeskAdminPage';
-import { MyPoliciesPage } from '../pages/MyPoliciesPage';
-import { PolicyManagementPage } from '../pages/PolicyManagementPage';
-import { MyLearningPage } from '../pages/MyLearningPage';
-import { MySkillsCareerPage } from '../pages/MySkillsCareerPage';
-import { MyReferralsPage } from '../pages/MyReferralsPage';
-import { LmsAdminPage } from '../pages/LmsAdminPage';
-import { MyTotalRewardsPage } from '../pages/MyTotalRewardsPage';
-import { CompensationPlanningPage } from '../pages/CompensationPlanningPage';
-import { SuccessionTalentPage } from '../pages/SuccessionTalentPage';
-import { GrievanceManagementPage } from '../pages/GrievanceManagementPage';
-import { EngagementSurveysPage } from '../pages/EngagementSurveysPage';
-import { IntranetFeedPage } from '../pages/IntranetFeedPage';
-import { TravelRequestsPage } from '../pages/TravelRequestsPage';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
 import { ROUTE_ROLES } from './routeAccess';
+
+function lazyPage<T extends Record<string, React.ComponentType<any>>>(
+  loader: () => Promise<T>,
+  exportName: keyof T,
+) {
+  return lazy(() => loader().then((m) => ({ default: m[exportName] })));
+}
+
+const LoginPage = lazyPage(() => import('../pages/LoginPage'), 'LoginPage');
+const ForgotPasswordPage = lazyPage(() => import('../pages/ForgotPasswordPage'), 'ForgotPasswordPage');
+const ResetPasswordPage = lazyPage(() => import('../pages/ResetPasswordPage'), 'ResetPasswordPage');
+const DashboardPage = lazyPage(() => import('../pages/DashboardPage'), 'DashboardPage');
+const ChangePasswordPage = lazyPage(() => import('../pages/ChangePasswordPage'), 'ChangePasswordPage');
+const MyProfilePage = lazyPage(() => import('../pages/MyProfilePage'), 'MyProfilePage');
+const UsersPage = lazyPage(() => import('../pages/UsersPage'), 'UsersPage');
+const UserDetailPage = lazyPage(() => import('../pages/UserDetailPage'), 'UserDetailPage');
+const DepartmentsPage = lazyPage(() => import('../pages/DepartmentsPage'), 'DepartmentsPage');
+const DepartmentDetailPage = lazyPage(() => import('../pages/DepartmentDetailPage'), 'DepartmentDetailPage');
+const DesignationsPage = lazyPage(() => import('../pages/DesignationsPage'), 'DesignationsPage');
+const ProjectsPage = lazyPage(() => import('../pages/ProjectsPage'), 'ProjectsPage');
+const ProjectDetailPage = lazyPage(() => import('../pages/ProjectDetailPage'), 'ProjectDetailPage');
+const TeamsPage = lazyPage(() => import('../pages/TeamsPage'), 'TeamsPage');
+const TeamDetailPage = lazyPage(() => import('../pages/TeamDetailPage'), 'TeamDetailPage');
+const TasksPage = lazyPage(() => import('../pages/TasksPage'), 'TasksPage');
+const MyWorkspacePage = lazyPage(() => import('../pages/MyWorkspacePage'), 'MyWorkspacePage');
+const OrgDetailPage = lazyPage(() => import('../pages/OrgDetailPage'), 'OrgDetailPage');
+const LeavePage = lazyPage(() => import('../pages/LeavePage'), 'LeavePage');
+const LeaveManagementPage = lazyPage(() => import('../pages/LeaveManagementPage'), 'LeaveManagementPage');
+const TimesheetPage = lazyPage(() => import('../pages/TimesheetPage'), 'TimesheetPage');
+const TimesheetManagementPage = lazyPage(() => import('../pages/TimesheetManagementPage'), 'TimesheetManagementPage');
+const HrAttendancePage = lazyPage(() => import('../pages/HrAttendancePage'), 'HrAttendancePage');
+const HrPayrollPage = lazyPage(() => import('../pages/HrPayrollPage'), 'HrPayrollPage');
+const ManagerPayrollVerificationPage = lazyPage(
+  () => import('../pages/ManagerPayrollVerificationPage'),
+  'ManagerPayrollVerificationPage',
+);
+const MyPayrollPage = lazyPage(() => import('../pages/MyPayrollPage'), 'MyPayrollPage');
+const PerformancePage = lazyPage(() => import('../pages/PerformancePage'), 'PerformancePage');
+const RecruitmentPage = lazyPage(() => import('../pages/RecruitmentPage'), 'RecruitmentPage');
+const HrOverviewPage = lazyPage(() => import('../pages/HrOverviewPage'), 'HrOverviewPage');
+const FinanceSettingsPage = lazyPage(() => import('../pages/FinanceSettingsPage'), 'FinanceSettingsPage');
+const MyExpensesPage = lazyPage(() => import('../pages/MyExpensesPage'), 'MyExpensesPage');
+const FinanceBudgetsPage = lazyPage(() => import('../pages/FinanceBudgetsPage'), 'FinanceBudgetsPage');
+const FinanceExpensesPage = lazyPage(() => import('../pages/FinanceExpensesPage'), 'FinanceExpensesPage');
+const FinanceOverviewPage = lazyPage(() => import('../pages/FinanceOverviewPage'), 'FinanceOverviewPage');
+const FinanceOperationsPage = lazyPage(() => import('../pages/FinanceOperationsPage'), 'FinanceOperationsPage');
+const CareersBoardPage = lazyPage(() => import('../pages/careers/CareersBoardPage'), 'CareersBoardPage');
+const CareerDetailApplyPage = lazyPage(
+  () => import('../pages/careers/CareerDetailApplyPage'),
+  'CareerDetailApplyPage',
+);
+const CandidatePortalPage = lazyPage(
+  () => import('../pages/careers/CandidatePortalPage'),
+  'CandidatePortalPage',
+);
+const NotFoundPage = lazyPage(() => import('../pages/NotFoundPage'), 'NotFoundPage');
+const ForbiddenPage = lazyPage(() => import('../pages/ForbiddenPage'), 'ForbiddenPage');
+const AdminDashboardPage = lazyPage(() => import('../pages/admin/AdminDashboardPage'), 'AdminDashboardPage');
+const AdminOrgSettingsPage = lazyPage(() => import('../pages/admin/AdminOrgSettingsPage'), 'AdminOrgSettingsPage');
+const AdminUsersAccessPage = lazyPage(() => import('../pages/admin/AdminUsersAccessPage'), 'AdminUsersAccessPage');
+const AdminAuditLogsPage = lazyPage(() => import('../pages/admin/AdminAuditLogsPage'), 'AdminAuditLogsPage');
+const AdminConfigPage = lazyPage(() => import('../pages/admin/AdminConfigPage'), 'AdminConfigPage');
+const AdminSecurityPage = lazyPage(() => import('../pages/admin/AdminSecurityPage'), 'AdminSecurityPage');
+const AdminWorkflowsPage = lazyPage(() => import('../pages/admin/AdminWorkflowsPage'), 'AdminWorkflowsPage');
+const AdminIntegrationsPage = lazyPage(() => import('../pages/admin/AdminIntegrationsPage'), 'AdminIntegrationsPage');
+const AdminDataManagementPage = lazyPage(
+  () => import('../pages/admin/AdminDataManagementPage'),
+  'AdminDataManagementPage',
+);
+const AdminMonitoringPage = lazyPage(() => import('../pages/admin/AdminMonitoringPage'), 'AdminMonitoringPage');
+const SuperAdminDashboardPage = lazyPage(
+  () => import('../pages/super-admin/SuperAdminDashboardPage'),
+  'SuperAdminDashboardPage',
+);
+const SuperAdminSettingsPage = lazyPage(
+  () => import('../pages/super-admin/SuperAdminSettingsPage'),
+  'SuperAdminSettingsPage',
+);
+const SuperAdminOpsPage = lazyPage(() => import('../pages/super-admin/SuperAdminOpsPage'), 'SuperAdminOpsPage');
+const MyApprovalsPage = lazyPage(() => import('../pages/MyApprovalsPage'), 'MyApprovalsPage');
+const SignDocumentPage = lazyPage(() => import('../pages/SignDocumentPage'), 'SignDocumentPage');
+const EmploymentHistoryPage = lazyPage(() => import('../pages/EmploymentHistoryPage'), 'EmploymentHistoryPage');
+const ProbationManagementPage = lazyPage(() => import('../pages/ProbationManagementPage'), 'ProbationManagementPage');
+const PromotionsTransfersPage = lazyPage(() => import('../pages/PromotionsTransfersPage'), 'PromotionsTransfersPage');
+const OffboardingPage = lazyPage(() => import('../pages/OffboardingPage'), 'OffboardingPage');
+const MyResignationPage = lazyPage(() => import('../pages/MyResignationPage'), 'MyResignationPage');
+const EmployeeDocumentsPage = lazyPage(() => import('../pages/EmployeeDocumentsPage'), 'EmployeeDocumentsPage');
+const MyDocumentsPage = lazyPage(() => import('../pages/MyDocumentsPage'), 'MyDocumentsPage');
+const OnboardingManagementPage = lazyPage(
+  () => import('../pages/OnboardingManagementPage'),
+  'OnboardingManagementPage',
+);
+const OnboardingCaseDetailPage = lazyPage(
+  () => import('../pages/OnboardingCaseDetailPage'),
+  'OnboardingCaseDetailPage',
+);
+const PreboardingPortalPage = lazyPage(() => import('../pages/PreboardingPortalPage'), 'PreboardingPortalPage');
+const MyOnboardingPage = lazyPage(() => import('../pages/MyOnboardingPage'), 'MyOnboardingPage');
+const AssetManagementPage = lazyPage(() => import('../pages/AssetManagementPage'), 'AssetManagementPage');
+const MyAssetsPage = lazyPage(() => import('../pages/MyAssetsPage'), 'MyAssetsPage');
+const LoansManagementPage = lazyPage(() => import('../pages/LoansManagementPage'), 'LoansManagementPage');
+const MyLoansPage = lazyPage(() => import('../pages/MyLoansPage'), 'MyLoansPage');
+const ShiftRosteringPage = lazyPage(() => import('../pages/ShiftRosteringPage'), 'ShiftRosteringPage');
+const BenefitsAdminPage = lazyPage(() => import('../pages/BenefitsAdminPage'), 'BenefitsAdminPage');
+const MyBenefitsPage = lazyPage(() => import('../pages/MyBenefitsPage'), 'MyBenefitsPage');
+const LifecycleReportsPage = lazyPage(() => import('../pages/LifecycleReportsPage'), 'LifecycleReportsPage');
+const MyHelpdeskPage = lazyPage(() => import('../pages/MyHelpdeskPage'), 'MyHelpdeskPage');
+const HrHelpdeskAdminPage = lazyPage(() => import('../pages/HrHelpdeskAdminPage'), 'HrHelpdeskAdminPage');
+const MyPoliciesPage = lazyPage(() => import('../pages/MyPoliciesPage'), 'MyPoliciesPage');
+const PolicyManagementPage = lazyPage(() => import('../pages/PolicyManagementPage'), 'PolicyManagementPage');
+const MyLearningPage = lazyPage(() => import('../pages/MyLearningPage'), 'MyLearningPage');
+const MySkillsCareerPage = lazyPage(() => import('../pages/MySkillsCareerPage'), 'MySkillsCareerPage');
+const MyReferralsPage = lazyPage(() => import('../pages/MyReferralsPage'), 'MyReferralsPage');
+const LmsAdminPage = lazyPage(() => import('../pages/LmsAdminPage'), 'LmsAdminPage');
+const MyTotalRewardsPage = lazyPage(() => import('../pages/MyTotalRewardsPage'), 'MyTotalRewardsPage');
+const CompensationPlanningPage = lazyPage(
+  () => import('../pages/CompensationPlanningPage'),
+  'CompensationPlanningPage',
+);
+const SuccessionTalentPage = lazyPage(() => import('../pages/SuccessionTalentPage'), 'SuccessionTalentPage');
+const GrievanceManagementPage = lazyPage(() => import('../pages/GrievanceManagementPage'), 'GrievanceManagementPage');
+const EngagementSurveysPage = lazyPage(() => import('../pages/EngagementSurveysPage'), 'EngagementSurveysPage');
+const IntranetFeedPage = lazyPage(() => import('../pages/IntranetFeedPage'), 'IntranetFeedPage');
+const TravelRequestsPage = lazyPage(() => import('../pages/TravelRequestsPage'), 'TravelRequestsPage');
 
 export const AppRoutes: React.FC = () => {
   return (
@@ -280,15 +316,13 @@ export const AppRoutes: React.FC = () => {
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.employee} />}>
         <Route path="/employee/dashboard" element={<Navigate to="/dashboard" replace />} />
         <Route path="/employee/profile" element={<Navigate to="/profile" replace />} />
-        <Route path="/employee/timesheet" element={<DashboardPage />} />
       </Route>
 
-      {/* ── Unauthorized ──────────────────────────────────────────────────── */}
-      <Route path="/unauthorized" element={<NotFoundPage />} />
+      {/* ── Unauthorized (403) ────────────────────────────────────────────── */}
+      <Route path="/unauthorized" element={<ForbiddenPage />} />
 
       {/* 404 Catch-All */}
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );
 };
-

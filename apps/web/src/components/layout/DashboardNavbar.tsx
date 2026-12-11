@@ -4,6 +4,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { DarkModeToggle } from '../common/DarkModeToggle';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 import { NotificationBell } from '../common/NotificationBell';
+import { CommandPalette } from '../common/CommandPalette';
 
 interface DashboardNavbarProps {
   onToggleSidebar?: () => void;
@@ -85,6 +86,7 @@ export const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ onToggleSideba
 
         {/* User Info & Actions */}
         <div className="flex items-center gap-3 sm:gap-4">
+          <CommandPalette />
           <NotificationBell />
           <DarkModeToggle />
 

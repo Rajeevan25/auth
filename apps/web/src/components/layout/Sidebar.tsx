@@ -37,7 +37,7 @@ const LEAVE_MANAGE_ROLES = [
   'TEAM_LEAD',
 ];
 
-interface SidebarItem {
+export interface SidebarItem {
   label: string;
   to: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -46,13 +46,13 @@ interface SidebarItem {
   children?: SidebarItem[];
 }
 
-interface SidebarSection {
+export interface SidebarSection {
   title: string;
   roles?: string[];
   items: SidebarItem[];
 }
 
-const SIDEBAR_SECTIONS: SidebarSection[] = [
+export const SIDEBAR_SECTIONS: SidebarSection[] = [
   {
     title: 'Overview',
     items: [
@@ -65,27 +65,55 @@ const SIDEBAR_SECTIONS: SidebarSection[] = [
     items: [
       { label: 'My Workspace', to: '/workspace', icon: Briefcase },
       { label: 'My Profile', to: '/profile', icon: User },
-      { label: 'My Leave', to: '/employee/leave', icon: Calendar },
-      { label: 'Timesheet', to: '/employee/timesheet', icon: Clock },
-      { label: 'Payslips', to: '/employee/payslip', icon: FileText },
-      { label: 'My Expenses', to: '/employee/expenses', icon: Receipt },
-      { label: 'My Approvals', to: '/me/approvals', icon: CheckSquare },
-      { label: 'My Documents', to: '/me/documents', icon: FileText },
-      { label: 'My Assets', to: '/me/assets', icon: Briefcase },
-      { label: 'My Loans', to: '/me/loans', icon: DollarSign },
-      { label: 'My Benefits', to: '/me/benefits', icon: Award },
-      { label: 'HR Helpdesk', to: '/me/helpdesk', icon: FileText },
-      { label: 'Company Policies', to: '/me/policies', icon: FileText },
-      { label: 'My Learning (LMS)', to: '/me/learning', icon: Award },
-      { label: 'Skills & Career', to: '/me/skills-career', icon: Briefcase },
-      { label: 'Employee Referrals', to: '/me/referrals', icon: Award },
-      { label: 'Total Rewards', to: '/me/total-rewards', icon: DollarSign },
-      { label: 'Grievance / Ethics', to: '/me/grievances', icon: FileText },
-      { label: 'Company Intranet', to: '/intranet', icon: Award },
-      { label: 'Engagement Surveys', to: '/me/engagement', icon: CheckSquare },
-      { label: 'Travel Requests', to: '/me/travel', icon: Briefcase },
-      { label: 'My Onboarding', to: '/me/onboarding', icon: CheckSquare },
-      { label: 'Resignation', to: '/me/resignation', icon: FileText },
+      {
+        label: 'Time & Leave',
+        to: '/me-group/time',
+        icon: Calendar,
+        children: [
+          { label: 'My Leave', to: '/employee/leave', icon: Calendar },
+          { label: 'Timesheet', to: '/employee/timesheet', icon: Clock },
+          { label: 'Travel Requests', to: '/me/travel', icon: Briefcase },
+        ],
+      },
+      {
+        label: 'Pay & Benefits',
+        to: '/me-group/pay',
+        icon: DollarSign,
+        children: [
+          { label: 'Payslips', to: '/employee/payslip', icon: FileText },
+          { label: 'My Expenses', to: '/employee/expenses', icon: Receipt },
+          { label: 'My Loans', to: '/me/loans', icon: DollarSign },
+          { label: 'My Benefits', to: '/me/benefits', icon: Award },
+          { label: 'Total Rewards', to: '/me/total-rewards', icon: DollarSign },
+        ],
+      },
+      {
+        label: 'Growth & Culture',
+        to: '/me-group/growth',
+        icon: Award,
+        children: [
+          { label: 'My Learning (LMS)', to: '/me/learning', icon: Award },
+          { label: 'Skills & Career', to: '/me/skills-career', icon: Briefcase },
+          { label: 'Employee Referrals', to: '/me/referrals', icon: Award },
+          { label: 'Engagement Surveys', to: '/me/engagement', icon: CheckSquare },
+          { label: 'Company Intranet', to: '/intranet', icon: Award },
+        ],
+      },
+      {
+        label: 'Requests & Lifecycle',
+        to: '/me-group/requests',
+        icon: CheckSquare,
+        children: [
+          { label: 'My Approvals', to: '/me/approvals', icon: CheckSquare },
+          { label: 'My Documents', to: '/me/documents', icon: FileText },
+          { label: 'My Assets', to: '/me/assets', icon: Briefcase },
+          { label: 'HR Helpdesk', to: '/me/helpdesk', icon: FileText },
+          { label: 'Company Policies', to: '/me/policies', icon: FileText },
+          { label: 'Grievance / Ethics', to: '/me/grievances', icon: FileText },
+          { label: 'My Onboarding', to: '/me/onboarding', icon: CheckSquare },
+          { label: 'Resignation', to: '/me/resignation', icon: FileText },
+        ],
+      },
     ],
   },
   {
@@ -416,7 +444,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
             {section.items.map((item) => {
               const Icon = item.icon;
               if (item.children && item.children.length > 0) {
-                const isGroupActive = location.pathname.startsWith(item.to);
+                const isGroupActive =
+                  location.pathname.startsWith(item.to) ||
+                  item.children.some((c) => location.pathname.startsWith(c.to));
                 const isExpanded = expandedGroups[item.to] ?? isGroupActive;
                 return (
                   <li key={item.to}>
