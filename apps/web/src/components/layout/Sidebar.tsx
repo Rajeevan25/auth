@@ -142,6 +142,12 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     title: 'Organization',
     items: [
       {
+        label: 'Directory',
+        to: '/directory',
+        icon: Users,
+        permissions: ['org.directory.basic.read'],
+      },
+      {
         label: 'Employees',
         to: '/users',
         icon: Users,

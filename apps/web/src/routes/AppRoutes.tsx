@@ -18,6 +18,7 @@ const DashboardPage = lazyPage(() => import('../pages/DashboardPage'), 'Dashboar
 const ChangePasswordPage = lazyPage(() => import('../pages/ChangePasswordPage'), 'ChangePasswordPage');
 const MyProfilePage = lazyPage(() => import('../pages/MyProfilePage'), 'MyProfilePage');
 const UsersPage = lazyPage(() => import('../pages/UsersPage'), 'UsersPage');
+const CompanyDirectoryPage = lazyPage(() => import('../pages/CompanyDirectoryPage'), 'CompanyDirectoryPage');
 const UserDetailPage = lazyPage(() => import('../pages/UserDetailPage'), 'UserDetailPage');
 const DepartmentsPage = lazyPage(() => import('../pages/DepartmentsPage'), 'DepartmentsPage');
 const DepartmentDetailPage = lazyPage(() => import('../pages/DepartmentDetailPage'), 'DepartmentDetailPage');
@@ -155,6 +156,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/profile" element={<MyProfilePage />} />
         <Route path="/departments" element={<DepartmentsPage />} />
+        <Route path="/directory" element={<CompanyDirectoryPage />} />
         <Route path="/departments/:id" element={<DepartmentDetailPage />} />
         <Route path="/designations" element={<DesignationsPage />} />
         <Route path="/designations/:id" element={<OrgDetailPage type="designation" />} />

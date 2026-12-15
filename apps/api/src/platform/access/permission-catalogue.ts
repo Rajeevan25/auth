@@ -32,6 +32,7 @@ export const CORE_PERMISSION_CATALOGUE: PermissionDef[] = [
   { key: 'admin.monitoring.read', module: 'admin', description: 'View system logs and background jobs' },
 
   // Users & Organization
+  { key: 'org.directory.basic.read', module: 'organization', description: 'View read-only company directory (name, work email, department, designation, manager)' },
   { key: 'users.directory.read', module: 'users', description: 'View employee directory and profiles' },
   { key: 'users.manage', module: 'users', description: 'Create, update, and manage employee user accounts' },
   { key: 'org.departments.manage', module: 'organization', description: 'Create, update, and manage departments' },
@@ -153,6 +154,7 @@ const ALL_NON_SYSTEM_KEYS = PERMISSION_CATALOGUE.filter((p) => !p.superAdminOnly
 );
 
 const HR_EXEC_KEYS = [
+  'org.directory.basic.read',
   'admin.org.read',
   'admin.users.read',
   'users.directory.read',
@@ -241,6 +243,7 @@ const HR_MANAGER_KEYS = [
 ];
 
 const FINANCE_EXEC_KEYS = [
+  'org.directory.basic.read',
   'admin.org.read',
   'loans.read',
   'loans.disburse',
@@ -270,6 +273,7 @@ const FINANCE_MANAGER_KEYS = [
 ];
 
 const RECRUITER_KEYS = [
+  'org.directory.basic.read',
   'admin.org.read',
   'users.directory.read',
   'onboarding.read',
@@ -280,6 +284,7 @@ const RECRUITER_KEYS = [
 ];
 
 const MANAGER_KEYS = [
+  'org.directory.basic.read',
   'admin.org.read',
   'users.directory.read',
   'probation.read',
@@ -310,6 +315,7 @@ const MANAGER_KEYS = [
 ];
 
 const TEAM_LEAD_KEYS = [
+  'org.directory.basic.read',
   'admin.org.read',
   'users.directory.read',
   'leave.approve',
@@ -325,6 +331,7 @@ const TEAM_LEAD_KEYS = [
 ];
 
 const EMPLOYEE_KEYS = [
+  'org.directory.basic.read',
   'task.view',
   'task.create_subtask',
   'task.update_subtask',

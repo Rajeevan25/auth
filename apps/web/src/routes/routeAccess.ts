@@ -91,6 +91,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/change-password': null,
   '/profile': null,
   '/departments': null,
+  '/directory': null,
   '/designations': null,
   '/projects': null,
   '/teams': null,

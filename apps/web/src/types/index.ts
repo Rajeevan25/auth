@@ -931,6 +931,33 @@ export interface WorkspaceTeamItem {
   weeklyCapacityHours: number;
 }
 
+export type DesignationCategory =
+  | 'EXECUTIVE'
+  | 'MANAGEMENT'
+  | 'HR'
+  | 'FINANCE'
+  | 'OPERATIONS'
+  | 'TECHNICAL'
+  | 'SALES'
+  | 'SUPPORT'
+  | 'GENERAL';
+
+export type DesignationTrack =
+  | 'INDIVIDUAL_CONTRIBUTOR'
+  | 'MANAGEMENT'
+  | 'EXECUTIVE';
+
+export interface DesignationIndustryPack {
+  id: string;
+  name: string;
+  description: string;
+  designationCodes: string[];
+  designationIds: string[];
+  totalCount: number;
+  activeCount: number;
+  inactiveCount: number;
+}
+
 export interface Designation {
   id: string;
   name: string;
@@ -938,10 +965,21 @@ export interface Designation {
   level: number;
   leaveQuota: number;
   description?: string | null;
+  category?: DesignationCategory;
+  track?: DesignationTrack;
+  departmentId?: string | null;
+  department?: { id: string; name: string; code: string } | null;
+  isPreset?: boolean;
+  wfhEligible?: boolean;
+  defaultRoleCode?: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  _count?: { users: number };
+  _count?: {
+    users: number;
+    leavePolicies?: number;
+    salaryGrades?: number;
+  };
   users?: OrgMember[];
 }
 
@@ -984,7 +1022,16 @@ export interface User {
   name: string;
   role: UserRole;
   defaultRoute?: string | null;
-  designation?: { id: string; code: string; name: string; leaveQuota: number } | null;
+  designation?: {
+    id: string;
+    code: string;
+    name: string;
+    level?: number;
+    leaveQuota: number;
+    category?: DesignationCategory;
+    track?: DesignationTrack;
+    wfhEligible?: boolean;
+  } | null;
   department?: { id: string; code: string; name: string } | null;
   workLocation?: string | null;
   shift?: { name: string; startTime: string; endTime: string } | null;

@@ -20,6 +20,8 @@ import {
   AlertCircle,
   Copy,
   CheckCircle,
+  GitBranch,
+  LayoutList,
 } from 'lucide-react';
 import {
   getUsers,
@@ -37,6 +39,7 @@ import type { User, UserRole } from '../types';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
+import { EmployeeHierarchyView } from '../components/users/EmployeeHierarchyView';
 import { useAuth } from '../hooks/useAuth';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -172,8 +175,30 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
   const {
     register,
     handleSubmit,
+    watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<CreateUserForm>({ resolver: zodResolver(createUserSchema) });
+
+  const [noDesignation, setNoDesignation] = useState(false);
+  const [desigValidationError, setDesigValidationError] = useState<string | null>(null);
+
+  const selectedDeptId = watch('departmentId') || '';
+  const selectedDesigId = watch('designationId') || '';
+  const selectedRole = watch('role') || '';
+
+  const deptSpecificDesigs = (desigs ?? []).filter(
+    (d) => selectedDeptId && d.departmentId === selectedDeptId,
+  );
+  const companyWideDesigs = (desigs ?? []).filter((d) => !d.departmentId);
+  const selectedDesigObj = (desigs ?? []).find((d) => d.id === selectedDesigId) ?? null;
+  const createDeptMismatch = Boolean(
+    selectedDesigObj?.departmentId && selectedDesigObj.departmentId !== selectedDeptId,
+  );
+  const suggestedRoleObj =
+    selectedDesigObj?.defaultRoleCode && selectedDesigObj.defaultRoleCode !== selectedRole
+      ? (roles ?? []).find((r) => r.code === selectedDesigObj.defaultRoleCode) ?? null
+      : null;
 
   const mutation = useMutation({
     mutationFn: (data: CreateUserForm) => {
@@ -187,7 +212,7 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
         password: data.password || undefined,
         role: data.role,
         departmentId: data.departmentId || null,
-        designationId: data.designationId || null,
+        designationId: noDesignation ? null : data.designationId || null,
         managerId: data.managerId || null,
         branchId: data.branchId || null,
         shiftConfigId: data.shiftConfigId || null,
@@ -196,6 +221,8 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
     },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['users-hierarchy'] });
+      qc.invalidateQueries({ queryKey: ['designation-unassigned-users'] });
       setCreatedResult({
         tempPassword: res.data.tempPassword,
         inviteSent: res.data.inviteSent,
@@ -203,6 +230,21 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
       });
     },
   });
+
+  const onCreateSubmit = (data: CreateUserForm) => {
+    if (!noDesignation && !data.designationId) {
+      setDesigValidationError('Select a designation or check "No designation" below');
+      return;
+    }
+    if (createDeptMismatch) {
+      setDesigValidationError(
+        'Selected designation belongs to another department. Choose a company-wide or matching designation.',
+      );
+      return;
+    }
+    setDesigValidationError(null);
+    mutation.mutate(data);
+  };
 
   const copyToClipboard = async (text: string) => {
     await navigator.clipboard.writeText(text);
@@ -269,7 +311,7 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="Create New Employee" onClose={onClose}>
       <form
-        onSubmit={handleSubmit((d) => mutation.mutate(d))}
+        onSubmit={handleSubmit(onCreateSubmit)}
         className="grid grid-cols-1 sm:grid-cols-2 gap-4"
       >
         {mutation.isError && (
@@ -345,15 +387,67 @@ function CreateUserModal({ onClose }: { onClose: () => void }) {
             ))}
           </select>
         </FormField>
-        <FormField label="Designation">
-          <select className={inputClass} {...register('designationId')}>
-            <option value="">— None —</option>
-            {desigs?.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} (L{d.level})
-              </option>
-            ))}
+        <FormField label={noDesignation ? 'Designation (Skipped)' : 'Designation *'} error={desigValidationError ?? undefined}>
+          <select
+            className={inputClass}
+            disabled={noDesignation}
+            {...register('designationId', {
+              onChange: () => setDesigValidationError(null),
+            })}
+          >
+            <option value="">{noDesignation ? '— No designation —' : 'Select designation...'}</option>
+            {deptSpecificDesigs.length > 0 && (
+              <optgroup label="Selected Department">
+                {deptSpecificDesigs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (L{d.level})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {companyWideDesigs.length > 0 && (
+              <optgroup label="Company-Wide">
+                {companyWideDesigs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (L{d.level})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
+          <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-slate-500 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={noDesignation}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setNoDesignation(checked);
+                setDesigValidationError(null);
+                if (checked) setValue('designationId', '');
+              }}
+              className="rounded border-slate-300"
+            />
+            No designation (e.g. Platform Super Admin)
+          </label>
+          {createDeptMismatch && (
+            <p className="mt-1 text-[11px] text-amber-600">
+              This designation is linked to another department. Please re-select.
+            </p>
+          )}
+          {suggestedRoleObj && (
+            <div className="mt-1.5 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] text-indigo-700 dark:text-indigo-300">
+              <span>
+                Suggested role: <strong>{suggestedRoleObj.label}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setValue('role', suggestedRoleObj.code as UserRole)}
+                className="font-semibold underline hover:no-underline"
+              >
+                Apply
+              </button>
+            </div>
+          )}
         </FormField>
 
         <FormField label="Work Location / Branch">
@@ -438,6 +532,7 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<EditOrgForm>({
     resolver: zodResolver(editOrgSchema),
@@ -449,6 +544,17 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
     },
   });
 
+  const editDeptId = watch('departmentId') || '';
+  const editDesigId = watch('designationId') || '';
+  const editDeptSpecificDesigs = (desigs ?? []).filter(
+    (d) => editDeptId && d.departmentId === editDeptId,
+  );
+  const editCompanyWideDesigs = (desigs ?? []).filter((d) => !d.departmentId);
+  const editSelectedDesigObj = (desigs ?? []).find((d) => d.id === editDesigId) ?? null;
+  const editDeptMismatch = Boolean(
+    editSelectedDesigObj?.departmentId && editSelectedDesigObj.departmentId !== editDeptId,
+  );
+
   const mutation = useMutation({
     mutationFn: (data: EditOrgForm) =>
       updateUserOrg(target.id, {
@@ -459,6 +565,7 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['users-hierarchy'] });
       qc.invalidateQueries({ queryKey: ['user-detail', target.id] });
       qc.invalidateQueries({ queryKey: ['employee-timeline', target.id] });
       onClose();
@@ -502,13 +609,32 @@ function EditOrgModal({ user: target, onClose }: { user: User; onClose: () => vo
         </FormField>
         <FormField label="Designation">
           <select className={inputClass} {...register('designationId')}>
-            <option value="">— None —</option>
-            {desigs?.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} (L{d.level})
-              </option>
-            ))}
+            <option value="">— No designation —</option>
+            {editDeptSpecificDesigs.length > 0 && (
+              <optgroup label="Selected Department">
+                {editDeptSpecificDesigs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (L{d.level})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {editCompanyWideDesigs.length > 0 && (
+              <optgroup label="Company-Wide">
+                {editCompanyWideDesigs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} (L{d.level})
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
+          {editDeptMismatch && (
+            <p className="mt-1 text-[11px] text-amber-600">
+              Current designation is linked to another department. Choose a company-wide or matching
+              designation before saving.
+            </p>
+          )}
         </FormField>
         <div className="sm:col-span-2">
           <FormField label="Manager">
@@ -555,6 +681,7 @@ export const UsersPage: React.FC = () => {
   const [filterDept, setFilterDept] = useState('');
   const [filterDesig, setFilterDesig] = useState('');
   const [filterActive, setFilterActive] = useState<boolean | undefined>(true);
+  const [viewMode, setViewMode] = useState<'table' | 'hierarchy'>('table');
   const [page, setPage] = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const [editOrgUser, setEditOrgUser] = useState<User | null>(null);
@@ -583,15 +710,46 @@ export const UsersPage: React.FC = () => {
         isActive: filterActive,
       }).then((r) => r.data),
     placeholderData: (prev) => prev,
+    enabled: viewMode === 'table',
+  });
+
+  const hierarchyQuery = useQuery({
+    queryKey: ['users-hierarchy', filterRole, filterDept, filterDesig, filterActive],
+    queryFn: async () => {
+      const baseParams = {
+        limit: 100,
+        role: filterRole || undefined,
+        departmentId: filterDept || undefined,
+        designationId: filterDesig || undefined,
+        isActive: filterActive,
+      };
+      const first = await getUsers({ ...baseParams, page: 1 }).then((r) => r.data);
+      const allUsers = [...(first.users ?? [])];
+      const totalPages = Math.min(first.meta?.totalPages ?? 1, 10);
+      if (totalPages > 1) {
+        const rest = await Promise.all(
+          Array.from({ length: totalPages - 1 }, (_, i) =>
+            getUsers({ ...baseParams, page: i + 2 }).then((r) => r.data.users ?? []),
+          ),
+        );
+        for (const batch of rest) allUsers.push(...batch);
+      }
+      return { users: allUsers, total: first.meta?.total ?? allUsers.length };
+    },
+    enabled: viewMode === 'hierarchy',
   });
 
   const statusMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: { isActive?: boolean; unlockAccount?: boolean } }) =>
       updateUserStatus(id, payload),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['users'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['users-hierarchy'] });
+    },
   });
 
   const users = data?.users ?? [];
+  const hierarchyUsers = hierarchyQuery.data?.users ?? [];
   const meta = data?.meta;
 
   return (
@@ -605,19 +763,49 @@ export const UsersPage: React.FC = () => {
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">Employees</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {meta?.total ?? 0} total employees
+                {viewMode === 'hierarchy'
+                  ? `${hierarchyQuery.data?.total ?? hierarchyUsers.length} total employees`
+                  : `${meta?.total ?? 0} total employees`}
               </p>
             </div>
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => setShowCreate(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                Add Employee
-              </button>
-            )}
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="inline-flex bg-slate-200/70 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition ${
+                    viewMode === 'table'
+                      ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutList className="w-3.5 h-3.5" />
+                  Table
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('hierarchy')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition ${
+                    viewMode === 'hierarchy'
+                      ? 'bg-white dark:bg-slate-900 text-brand-600 shadow-sm'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                  Hierarchy
+                </button>
+              </div>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition shrink-0"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Employee
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Filters */}
@@ -672,7 +860,28 @@ export const UsersPage: React.FC = () => {
             </select>
           </div>
 
-          {/* Table */}
+          {/* Table or Hierarchy */}
+          {viewMode === 'hierarchy' ? (
+            hierarchyQuery.isLoading ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 flex items-center justify-center py-20">
+                <LoadingSpinner size="lg" />
+              </div>
+            ) : hierarchyQuery.isError ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900 text-center py-12 px-4 text-sm text-rose-600 dark:text-rose-400">
+                Failed to load employee hierarchy. Please try again.
+              </div>
+            ) : (
+              <EmployeeHierarchyView
+                users={hierarchyUsers}
+                search={search}
+                isAdmin={isAdmin}
+                currentUserId={me?.id}
+                onSelectUser={(id) => navigate(`/users/${id}`)}
+                onEditOrg={(u) => setEditOrgUser(u)}
+              />
+            )
+          ) : (
+          <>
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
             {isLoading ? (
               <div className="flex items-center justify-center py-20">
@@ -825,6 +1034,8 @@ export const UsersPage: React.FC = () => {
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </main>
       </div>

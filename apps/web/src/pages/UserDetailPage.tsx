@@ -20,8 +20,12 @@ import {
   UserCheck,
   Users,
   UserX,
+  X,
 } from 'lucide-react';
 import {
+  getAssignableRoles,
+  getDepartments,
+  getDesignations,
   getUserActivitySummary,
   getUserById,
   getUsers,
@@ -29,6 +33,7 @@ import {
   updateUserOrg,
   updateUserStatus,
 } from '../lib/hrm-api';
+import type { UserRole } from '../types';
 import {
   EmploymentRecordItem,
   getEmployeeRecords,
@@ -199,6 +204,56 @@ export const UserDetailPage: React.FC = () => {
     },
   });
 
+  const [showEditOrgModal, setShowEditOrgModal] = useState(false);
+  const [orgForm, setOrgForm] = useState<{
+    role: string;
+    departmentId: string;
+    designationId: string;
+    managerId: string;
+  }>({ role: '', departmentId: '', designationId: '', managerId: '' });
+
+  const editOrgDeptsQuery = useQuery({
+    queryKey: ['departments-all'],
+    queryFn: () => getDepartments({ isActive: true, limit: 100 }).then((r) => r.data.departments),
+    enabled: showEditOrgModal,
+  });
+  const editOrgDesigsQuery = useQuery({
+    queryKey: ['designations-all'],
+    queryFn: () => getDesignations({ isActive: true, limit: 100 }).then((r) => r.data.designations),
+    enabled: showEditOrgModal,
+  });
+  const editOrgRolesQuery = useQuery({
+    queryKey: ['roles-assignable'],
+    queryFn: () => getAssignableRoles().then((r) => r.data.roles),
+    enabled: showEditOrgModal,
+  });
+  const editOrgManagersQuery = useQuery({
+    queryKey: ['users-managers'],
+    queryFn: () =>
+      getUsers({ isActive: true, limit: 100 }).then((r) =>
+        (r.data.users ?? []).filter((u) => isLeadershipRole(u.role)),
+      ),
+    enabled: showEditOrgModal,
+  });
+
+  const saveOrgPlacementMutation = useMutation({
+    mutationFn: () =>
+      updateUserOrg(id, {
+        role: (orgForm.role || undefined) as UserRole | undefined,
+        departmentId: orgForm.departmentId || null,
+        designationId: orgForm.designationId || null,
+        managerId: orgForm.managerId || null,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['user-detail', id] });
+      qc.invalidateQueries({ queryKey: ['users'] });
+      qc.invalidateQueries({ queryKey: ['users-hierarchy'] });
+      qc.invalidateQueries({ queryKey: ['designation-unassigned-users'] });
+      qc.invalidateQueries({ queryKey: ['employee-timeline', id] });
+      setShowEditOrgModal(false);
+    },
+  });
+
   const userCustomRolesQuery = useQuery({
     queryKey: ['user-custom-roles', id],
     queryFn: () => getUserCustomRoles(id).then((r) => r.data.assignments),
@@ -336,6 +391,11 @@ export const UserDetailPage: React.FC = () => {
                         <span className="inline-flex items-center gap-1">
                           <Briefcase className="w-3.5 h-3.5" />
                           {user.designation.name}
+                          {typeof user.designation.level === 'number' && (
+                            <span className="text-[11px] text-slate-400">
+                              (L{user.designation.level})
+                            </span>
+                          )}
                         </span>
                       )}
                     </div>
@@ -344,6 +404,23 @@ export const UserDetailPage: React.FC = () => {
 
                 {isAdmin && (
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        saveOrgPlacementMutation.reset();
+                        setOrgForm({
+                          role: user.role ?? '',
+                          departmentId: user.departmentId ?? '',
+                          designationId: user.designationId ?? '',
+                          managerId: user.managerId ?? '',
+                        });
+                        setShowEditOrgModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-brand-300 dark:border-brand-700 text-brand-700 dark:text-brand-300 text-xs font-semibold hover:bg-brand-50 dark:hover:bg-brand-950/40 transition"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      Edit
+                    </button>
                     {isLocked && (
                       <button
                         type="button"
@@ -416,7 +493,26 @@ export const UserDetailPage: React.FC = () => {
                     <InfoRow label="Joining Date" value={formatDate(user.profile?.joiningDate)} />
                     <InfoRow label="Work Location" value={user.profile?.workLocation} />
                     <InfoRow label="Department" value={user.department?.name} />
-                    <InfoRow label="Designation" value={user.designation?.name} />
+                    <InfoRow
+                      label="Designation"
+                      value={
+                        user.designation
+                          ? `${user.designation.name}${typeof user.designation.level === 'number' ? ` (L${user.designation.level})` : ''}`
+                          : 'Unassigned'
+                      }
+                    />
+                    {user.designation?.track && (
+                      <InfoRow
+                        label="Career Track"
+                        value={user.designation.track.replace(/_/g, ' ')}
+                      />
+                    )}
+                    {user.designation && typeof user.designation.wfhEligible === 'boolean' && (
+                      <InfoRow
+                        label="WFH Eligibility"
+                        value={user.designation.wfhEligible ? 'Eligible' : 'On-site Only'}
+                      />
+                    )}
                     <InfoRow label="Account Created" value={formatDate(user.createdAt)} />
                   </SectionCard>
 
@@ -1086,6 +1182,172 @@ export const UserDetailPage: React.FC = () => {
           )}
         </main>
       </div>
+
+      {showEditOrgModal && user && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+            onClick={() => setShowEditOrgModal(false)}
+          />
+          <div className="relative z-10 w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
+              <h2 className="font-bold text-sm text-slate-900 dark:text-white">
+                Edit Org Placement — {user.name}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowEditOrgModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveOrgPlacementMutation.mutate();
+              }}
+              className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-4"
+            >
+              {saveOrgPlacementMutation.isError && (
+                <div className="sm:col-span-2 p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-xs text-red-600 dark:text-red-400">
+                  {(saveOrgPlacementMutation.error as { response?: { data?: { message?: string } } })
+                    ?.response?.data?.message ?? 'Failed to update org placement'}
+                </div>
+              )}
+
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Primary Role
+                </label>
+                <select
+                  value={orgForm.role}
+                  onChange={(e) => setOrgForm((p) => ({ ...p, role: e.target.value }))}
+                  disabled={user.id === currentUser?.id}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm disabled:opacity-60"
+                >
+                  {(editOrgRolesQuery.data ?? []).map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.label}
+                    </option>
+                  ))}
+                  {!(editOrgRolesQuery.data ?? []).some((r) => r.code === orgForm.role) &&
+                    orgForm.role && <option value={orgForm.role}>{orgForm.role}</option>}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Department
+                </label>
+                <select
+                  value={orgForm.departmentId}
+                  onChange={(e) => setOrgForm((p) => ({ ...p, departmentId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                >
+                  <option value="">— None —</option>
+                  {(editOrgDeptsQuery.data ?? []).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Designation
+                </label>
+                {(() => {
+                  const allDesigs = editOrgDesigsQuery.data ?? [];
+                  const deptSpec = allDesigs.filter(
+                    (d) => orgForm.departmentId && d.departmentId === orgForm.departmentId,
+                  );
+                  const companyWide = allDesigs.filter((d) => !d.departmentId);
+                  const chosen = allDesigs.find((d) => d.id === orgForm.designationId);
+                  const mismatch = Boolean(
+                    chosen?.departmentId && chosen.departmentId !== orgForm.departmentId,
+                  );
+                  return (
+                    <>
+                      <select
+                        value={orgForm.designationId}
+                        onChange={(e) =>
+                          setOrgForm((p) => ({ ...p, designationId: e.target.value }))
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                      >
+                        <option value="">— No designation —</option>
+                        {deptSpec.length > 0 && (
+                          <optgroup label="Selected Department">
+                            {deptSpec.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name} (L{d.level})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                        {companyWide.length > 0 && (
+                          <optgroup label="Company-Wide">
+                            {companyWide.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name} (L{d.level})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                      {mismatch && (
+                        <p className="text-[11px] text-amber-600">
+                          Current designation belongs to another department. Choose a company-wide
+                          or matching designation.
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Manager
+                </label>
+                <select
+                  value={orgForm.managerId}
+                  onChange={(e) => setOrgForm((p) => ({ ...p, managerId: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                >
+                  <option value="">— None —</option>
+                  {(editOrgManagersQuery.data ?? [])
+                    .filter((u) => u.id !== user.id)
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.email})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2 flex gap-3 pt-2">
+                <button
+                  type="submit"
+                  disabled={saveOrgPlacementMutation.isPending}
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-semibold transition disabled:opacity-60"
+                >
+                  {saveOrgPlacementMutation.isPending ? 'Saving…' : 'Save Changes'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEditOrgModal(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
