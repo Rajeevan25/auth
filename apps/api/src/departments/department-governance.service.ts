@@ -141,14 +141,43 @@ export class DepartmentGovernanceService {
 
   // ─── Hierarchy Tree ────────────────────────────────────────────────────────
 
-  async getDepartmentTree(): Promise<DepartmentTreeNode[]> {
+  async getDepartmentTree(actor?: WorkUserContext): Promise<DepartmentTreeNode[]> {
     const rows = await this.departmentsRepository.findAllForTree();
+    const isGlobalFinanceOrAdmin =
+      !actor ||
+      this.workAccess.isAdmin(actor.role) ||
+      actor.role === 'HR_MANAGER' ||
+      actor.role === 'FINANCE_MANAGER' ||
+      actor.role === 'FINANCE_EXECUTIVE';
+    const headedIds =
+      !isGlobalFinanceOrAdmin && actor?.userId
+        ? new Set(await this.workAccess.getHeadedDepartmentIds(actor.userId))
+        : new Set<string>();
+    const ownDeptId =
+      !isGlobalFinanceOrAdmin && actor?.userId
+        ? (
+            await this.prisma.user?.findUnique?.({
+              where: { id: actor.userId },
+              select: { departmentId: true },
+            })
+          )?.departmentId ?? null
+        : null;
+
     const nodeMap = new Map<string, DepartmentTreeNode>();
 
     for (const row of rows) {
+      if (!isGlobalFinanceOrAdmin && !row.isActive && !headedIds.has(row.id)) {
+        continue;
+      }
+      const canSeeFinancials = isGlobalFinanceOrAdmin || headedIds.has(row.id);
+      const canSeeProjectsCount = canSeeFinancials || row.id === ownDeptId;
       nodeMap.set(row.id, {
         ...row,
-        budget: toNullableNumber(row.budget),
+        costCenter: canSeeFinancials ? row.costCenter : null,
+        budget: canSeeFinancials ? toNullableNumber(row.budget) : null,
+        _count: canSeeProjectsCount
+          ? row._count
+          : { ...row._count, ownedProjects: undefined as unknown as number },
         children: [],
       });
     }
@@ -1553,7 +1582,15 @@ export class DepartmentGovernanceService {
       }),
     ]);
 
-    return { from, to, milestones, tasks, leaves };
+    const isLeaderOrAdmin =
+      this.workAccess.isAdmin(actor.role) ||
+      (await this.workAccess.isDepartmentHead(actor.userId, departmentId));
+
+    const safeLeaves = isLeaderOrAdmin
+      ? leaves
+      : leaves.map((leave) => ({ ...leave, leaveType: null }));
+
+    return { from, to, milestones, tasks, leaves: safeLeaves };
   }
 
   async listAnnouncements(departmentId: string, actor: WorkUserContext) {

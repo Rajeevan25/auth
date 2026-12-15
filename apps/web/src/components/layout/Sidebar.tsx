@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useWorkAccess } from '../../hooks/useWorkAccess';
 import { getPendingApprovalCount } from '../../lib/leave-api';
 import { getApprovalInbox } from '../../lib/platform-api';
 
@@ -371,6 +372,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
+  const workAccess = useWorkAccess();
   const location = useLocation();
   const desktopAsideRef = useRef<HTMLElement | null>(null);
   const userRole = user?.role ?? 'EMPLOYEE';
@@ -414,23 +416,49 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
   });
   const pendingWorkflowApprovals = approvalInboxData?.length ?? 0;
 
-  const isItemVisible = (item: SidebarItem) =>
-    (!item.roles || item.roles.includes(userRole)) && hasPermission(item.permission);
+  const isItemVisible = (item: SidebarItem) => {
+    if (item.to === '/tasks') {
+      const canViewOrgTasks =
+        workAccess.isAdmin ||
+        workAccess.isProjectManager ||
+        workAccess.isTeamLeader ||
+        workAccess.headedDepartmentIds.length > 0 ||
+        workAccess.can('task.create') ||
+        ['MANAGER', 'TEAM_LEAD'].includes(userRole);
+      if (!canViewOrgTasks) return false;
+    }
+    return (!item.roles || item.roles.includes(userRole)) && hasPermission(item.permission);
+  };
 
   const visibleSections = SIDEBAR_SECTIONS.filter(
     (section) => !section.roles || section.roles.includes(userRole),
   )
-    .map((section) => ({
-      ...section,
-      items: section.items
-        .filter(isItemVisible)
-        .map((item) =>
-          item.children
-            ? { ...item, children: item.children.filter(isItemVisible) }
-            : item,
-        )
-        .filter((item) => !item.children || item.children.length > 0),
-    }))
+    .map((section) => {
+      const baseItems: SidebarItem[] =
+        section.title === 'My Space' && workAccess.departmentId
+          ? [
+              section.items[0],
+              {
+                label: 'My Department',
+                to: `/departments/${workAccess.departmentId}`,
+                icon: Building2,
+              },
+              ...section.items.slice(1),
+            ]
+          : section.items;
+
+      return {
+        ...section,
+        items: baseItems
+          .filter(isItemVisible)
+          .map((item) =>
+            item.children
+              ? { ...item, children: item.children.filter(isItemVisible) }
+              : item,
+          )
+          .filter((item) => !item.children || item.children.length > 0),
+      };
+    })
     .filter((section) => section.items.length > 0);
 
   const navContent = (

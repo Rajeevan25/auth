@@ -191,10 +191,10 @@ export const DesignationsPage: React.FC = () => {
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                       <th className="text-left px-5 py-3 font-semibold">Name</th>
                       <th className="text-left px-5 py-3 font-semibold">Code</th>
-                      <th className="text-left px-5 py-3 font-semibold">Level</th>
-                      <th className="text-left px-5 py-3 font-semibold">Leave Quota</th>
+                      {canManage && <th className="text-left px-5 py-3 font-semibold">Level</th>}
+                      {canManage && <th className="text-left px-5 py-3 font-semibold">Leave Quota</th>}
                       <th className="text-left px-5 py-3 font-semibold hidden md:table-cell">Members</th>
-                      <th className="text-left px-5 py-3 font-semibold">Status</th>
+                      {canManage && <th className="text-left px-5 py-3 font-semibold">Status</th>}
                       {canManage && <th className="text-right px-5 py-3 font-semibold">Actions</th>}
                     </tr>
                   </thead>
@@ -211,26 +211,32 @@ export const DesignationsPage: React.FC = () => {
                             {d.code}
                           </span>
                         </td>
-                        <td className="px-5 py-3">
-                          <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold">
-                            {d.level}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
-                          {d.leaveQuota} days
-                        </td>
+                        {canManage && (
+                          <td className="px-5 py-3">
+                            <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold">
+                              {d.level}
+                            </span>
+                          </td>
+                        )}
+                        {canManage && (
+                          <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
+                            {d.leaveQuota} days
+                          </td>
+                        )}
                         <td className="px-5 py-3 hidden md:table-cell text-xs text-slate-700 dark:text-slate-300">
                           {d._count?.users ?? 0}
                         </td>
-                        <td className="px-5 py-3">
-                          <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                            d.isActive
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                          }`}>
-                            {d.isActive ? 'Active' : 'Inactive'}
-                          </span>
-                        </td>
+                        {canManage && (
+                          <td className="px-5 py-3">
+                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                              d.isActive
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                            }`}>
+                              {d.isActive ? 'Active' : 'Inactive'}
+                            </span>
+                          </td>
+                        )}
                         {canManage && (
                           <td className="px-5 py-3 text-right">
                             <div className="flex items-center justify-end gap-1">

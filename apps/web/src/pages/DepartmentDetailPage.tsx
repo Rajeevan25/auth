@@ -32,6 +32,7 @@ import { DepartmentWorkloadTab } from '../components/departments/DepartmentWorkl
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { useAuth } from '../hooks/useAuth';
+import { useWorkAccess } from '../hooks/useWorkAccess';
 import { ROUTE_ROLES } from '../routes/routeAccess';
 
 type DepartmentTabKey =
@@ -48,6 +49,7 @@ const STRUCTURE_MANAGE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER'];
 export const DepartmentDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { user: me } = useAuth();
+  const workAccess = useWorkAccess();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DepartmentTabKey>('overview');
   const [showEditModal, setShowEditModal] = useState(false);
@@ -61,23 +63,28 @@ export const DepartmentDetailPage: React.FC = () => {
     queryFn: () => getDepartmentById(id!).then((r) => r.data.department),
   });
 
+  const dept: Department | undefined = deptQuery.data;
+  const members: OrgMember[] = useMemo(() => dept?.users ?? [], [dept]);
+
+  const isAdmin = workAccess.isAdmin;
+  const isDeptHeadOrAdmin = Boolean(
+    isAdmin || workAccess.isDeptHead(id) || (dept?.headId && dept.headId === me?.id),
+  );
+  const isOwnDepartment = Boolean(
+    isDeptHeadOrAdmin || (id && workAccess.departmentId === id),
+  );
+
   const pendingApprovalsQuery = useQuery({
     queryKey: ['department-requests', id],
-    enabled: Boolean(id),
+    enabled: Boolean(id) && isDeptHeadOrAdmin,
     queryFn: () => getDepartmentRequests(id!, 'PENDING').then((r) => r.data),
   });
 
   const dashboardQuery = useQuery({
     queryKey: ['department-dashboard', id],
-    enabled: Boolean(id),
+    enabled: Boolean(id) && isOwnDepartment,
     queryFn: () => getDepartmentDashboard(id!).then((r) => r.data),
   });
-
-  const dept: Department | undefined = deptQuery.data;
-  const members: OrgMember[] = useMemo(() => dept?.users ?? [], [dept]);
-
-  const isAdmin = me?.role === 'SUPER_ADMIN' || me?.role === 'ADMIN';
-  const isDeptHeadOrAdmin = Boolean(isAdmin || (dept?.headId && dept.headId === me?.id));
 
   const pendingCount =
     (pendingApprovalsQuery.data?.pendingProjectApprovals.length ?? 0) +
@@ -89,18 +96,30 @@ export const DepartmentDetailPage: React.FC = () => {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { key: 'overview', label: 'Overview & Objectives', icon: LayoutDashboard },
-    { key: 'employees', label: `Employees (${members.length})`, icon: Users },
-    { key: 'projects', label: 'Projects & Budgets', icon: FolderKanban },
-    { key: 'workload', label: 'Workload & Performance', icon: BarChart3 },
     {
-      key: 'approvals',
-      label: 'Approvals & Requests',
-      icon: ShieldCheck,
-      badge: pendingCount > 0 ? pendingCount : undefined,
+      key: 'overview',
+      label: isOwnDepartment ? 'Overview & Objectives' : 'Overview',
+      icon: LayoutDashboard,
     },
-    { key: 'announcements', label: 'Announcements & Calendar', icon: Megaphone },
-    { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
+    { key: 'employees', label: `Directory (${members.length})`, icon: Users },
+    ...(isDeptHeadOrAdmin
+      ? [
+          { key: 'projects' as const, label: 'Projects & Budgets', icon: FolderKanban },
+          { key: 'workload' as const, label: 'Workload & Performance', icon: BarChart3 },
+          {
+            key: 'approvals' as const,
+            label: 'Approvals & Requests',
+            icon: ShieldCheck,
+            badge: pendingCount > 0 ? pendingCount : undefined,
+          },
+        ]
+      : []),
+    ...(isOwnDepartment
+      ? [{ key: 'announcements' as const, label: 'Announcements & Calendar', icon: Megaphone }]
+      : []),
+    ...(isDeptHeadOrAdmin
+      ? [{ key: 'reports' as const, label: 'Reports', icon: FileSpreadsheet }]
+      : []),
   ];
 
   return (
@@ -217,7 +236,11 @@ export const DepartmentDetailPage: React.FC = () => {
 
               {/* Operational Dashboard Strip */}
               {dashboardQuery.data && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div
+                  className={`grid gap-3 ${
+                    isDeptHeadOrAdmin ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3'
+                  }`}
+                >
                   <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
                     <div className="text-[11px] font-semibold text-slate-500">Employees</div>
                     <div className="text-2xl font-extrabold mt-0.5">
@@ -249,17 +272,19 @@ export const DepartmentDetailPage: React.FC = () => {
                       {dashboardQuery.data.tasks.blockedTasks} blocked
                     </div>
                   </div>
-                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
-                    <div className="text-[11px] font-semibold text-slate-500">Attention Needed</div>
-                    <div className="text-2xl font-extrabold text-amber-600 mt-0.5">
-                      {dashboardQuery.data.attention.overdueTasks +
-                        dashboardQuery.data.attention.overallocatedEmployees}
+                  {isDeptHeadOrAdmin && (
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4">
+                      <div className="text-[11px] font-semibold text-slate-500">Attention Needed</div>
+                      <div className="text-2xl font-extrabold text-amber-600 mt-0.5">
+                        {dashboardQuery.data.attention.overdueTasks +
+                          dashboardQuery.data.attention.overallocatedEmployees}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        {dashboardQuery.data.attention.overdueTasks} overdue ·{' '}
+                        {dashboardQuery.data.attention.overallocatedEmployees} overallocated
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-1">
-                      {dashboardQuery.data.attention.overdueTasks} overdue ·{' '}
-                      {dashboardQuery.data.attention.overallocatedEmployees} overallocated
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -268,6 +293,12 @@ export const DepartmentDetailPage: React.FC = () => {
                 <DepartmentOverviewTab
                   department={dept}
                   canManageObjectives={isDeptHeadOrAdmin}
+                  canViewOperations={isOwnDepartment}
+                  canViewFinancials={
+                    isDeptHeadOrAdmin ||
+                    me?.role === 'FINANCE_MANAGER' ||
+                    me?.role === 'FINANCE_EXECUTIVE'
+                  }
                 />
               )}
               {activeTab === 'employees' && (
@@ -275,6 +306,7 @@ export const DepartmentDetailPage: React.FC = () => {
                   departmentId={dept.id}
                   members={members}
                   canViewProfile={canViewProfile}
+                  canViewWorkload={isDeptHeadOrAdmin}
                 />
               )}
               {activeTab === 'projects' && (

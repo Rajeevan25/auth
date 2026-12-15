@@ -64,9 +64,58 @@ export class DepartmentsService {
     }
   }
 
-  async findAll(query: ListDepartmentsQueryDto) {
+  async findAll(query: ListDepartmentsQueryDto, viewer?: ViewerContext) {
     const rows = await this.departmentsRepository.findAll(query);
-    return rows.map((d) => serializeDepartment(d));
+    const isGlobalFinanceOrAdmin =
+      !viewer ||
+      viewer.role === 'SUPER_ADMIN' ||
+      viewer.role === 'ADMIN' ||
+      viewer.role === 'HR_MANAGER' ||
+      viewer.role === 'FINANCE_MANAGER' ||
+      viewer.role === 'FINANCE_EXECUTIVE';
+
+    const headedIds =
+      !isGlobalFinanceOrAdmin && viewer?.userId
+        ? new Set(await this.workAccess.getHeadedDepartmentIds(viewer.userId))
+        : new Set<string>();
+
+    const ownDeptId =
+      !isGlobalFinanceOrAdmin && viewer?.userId
+        ? (
+            await this.prisma.user?.findUnique?.({
+              where: { id: viewer.userId },
+              select: { departmentId: true },
+            })
+          )?.departmentId ?? null
+        : null;
+
+    return rows
+      .filter(
+        (d) =>
+          isGlobalFinanceOrAdmin ||
+          d.isActive !== false ||
+          headedIds.has(d.id),
+      )
+      .map((d) => {
+        const serialized = serializeDepartment(d);
+        const canSeeFinancials = isGlobalFinanceOrAdmin || headedIds.has(d.id);
+        const canSeeProjectsCount = canSeeFinancials || d.id === ownDeptId;
+
+        if (canSeeFinancials && canSeeProjectsCount) {
+          return serialized;
+        }
+
+        const safeCount =
+          !canSeeProjectsCount && serialized._count
+            ? { ...serialized._count, ownedProjects: undefined }
+            : serialized._count;
+
+        return {
+          ...serialized,
+          ...(canSeeFinancials ? {} : { budget: null, costCenter: null }),
+          ...(safeCount ? { _count: safeCount } : {}),
+        };
+      });
   }
 
   async findById(id: string, viewer?: ViewerContext) {
@@ -74,14 +123,57 @@ export class DepartmentsService {
     if (!department) {
       throw new NotFoundError('Department not found');
     }
+
+    const isPrivileged =
+      !viewer ||
+      viewer.role === 'SUPER_ADMIN' ||
+      viewer.role === 'ADMIN' ||
+      viewer.role === 'HR_MANAGER' ||
+      viewer.role === 'FINANCE_MANAGER' ||
+      viewer.role === 'FINANCE_EXECUTIVE' ||
+      (viewer.userId
+        ? await this.workAccess.isDepartmentHead(viewer.userId, id)
+        : false);
+
+    if (!isPrivileged && department.isActive === false) {
+      throw new NotFoundError('Department not found');
+    }
+
+    const ownDeptId =
+      !isPrivileged && viewer?.userId
+        ? (
+            await this.prisma.user?.findUnique?.({
+              where: { id: viewer.userId },
+              select: { departmentId: true },
+            })
+          )?.departmentId ?? null
+        : null;
+    const canSeeOperations = isPrivileged || ownDeptId === id;
+
     const serialized = serializeDepartment(department);
-    if (viewer && Array.isArray((serialized as any).users)) {
+    const safeDept = isPrivileged
+      ? serialized
+      : {
+          ...serialized,
+          budget: null,
+          costCenter: null,
+          ...(!canSeeOperations
+            ? {
+                subDepartments: [],
+                ...(serialized._count
+                  ? { _count: { ...serialized._count, ownedProjects: undefined } }
+                  : {}),
+              }
+            : {}),
+        };
+
+    if (viewer && Array.isArray((safeDept as any).users)) {
       return {
-        ...serialized,
-        users: filterOrgMembersForViewer((serialized as any).users, viewer),
+        ...safeDept,
+        users: filterOrgMembersForViewer((safeDept as any).users, viewer),
       };
     }
-    return serialized;
+    return safeDept;
   }
 
   async create(dto: CreateDepartmentDto) {

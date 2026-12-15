@@ -44,6 +44,7 @@ import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { TaskBoardPanel } from '../components/tasks/TaskBoardPanel';
 import { TeamFormModal } from '../components/teams/TeamFormModal';
+import { useWorkAccess } from '../hooks/useWorkAccess';
 
 type TeamTabKey = 'members' | 'tasks' | 'workload' | 'timesheets' | 'reports' | 'activity';
 
@@ -53,6 +54,7 @@ const inputClass =
 export const TeamDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
+  const workAccess = useWorkAccess();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TeamTabKey>('members');
   const [showEditTeam, setShowEditTeam] = useState(false);
@@ -196,6 +198,12 @@ export const TeamDetailPage: React.FC = () => {
   });
 
   const team = teamQuery.data;
+  const canViewTeamOperations = Boolean(
+    workAccess.isAdmin ||
+      team?.permissions.canManageProject ||
+      team?.permissions.canManageMembers ||
+      team?.permissions.isTeamHead,
+  );
 
   const tabs: Array<{
     key: TeamTabKey;
@@ -204,10 +212,14 @@ export const TeamDetailPage: React.FC = () => {
   }> = [
     { key: 'members', label: `Members (${team?.members.length ?? 0})`, icon: Users },
     { key: 'tasks', label: 'Tasks & Review', icon: CheckCircle2 },
-    { key: 'workload', label: 'Workload & Performance', icon: BarChart3 },
-    { key: 'timesheets', label: 'Team Timesheets', icon: Clock },
-    { key: 'reports', label: 'Progress Reports', icon: FileSpreadsheet },
-    { key: 'activity', label: 'Activity History', icon: History },
+    ...(canViewTeamOperations
+      ? [
+          { key: 'workload' as const, label: 'Workload & Performance', icon: BarChart3 },
+          { key: 'timesheets' as const, label: 'Team Timesheets', icon: Clock },
+          { key: 'reports' as const, label: 'Progress Reports', icon: FileSpreadsheet },
+          { key: 'activity' as const, label: 'Activity History', icon: History },
+        ]
+      : []),
   ];
 
   return (
@@ -297,8 +309,12 @@ export const TeamDetailPage: React.FC = () => {
                       {team.head?.name ?? 'Unassigned'}
                     </strong>
                   </span>
-                  <span>Capacity: {team.weeklyCapacityHours}h / week</span>
-                  <span>Created: {formatShortDate(team.createdAt)}</span>
+                  {canViewTeamOperations && (
+                    <>
+                      <span>Capacity: {team.weeklyCapacityHours}h / week</span>
+                      <span>Created: {formatShortDate(team.createdAt)}</span>
+                    </>
+                  )}
                 </div>
 
                 {team.objectives && (
@@ -385,8 +401,12 @@ export const TeamDetailPage: React.FC = () => {
                           <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
                             <th className="text-left px-5 py-3 font-semibold">Member</th>
                             <th className="text-left px-5 py-3 font-semibold">Role in Team</th>
-                            <th className="text-left px-5 py-3 font-semibold">Allocation</th>
-                            <th className="text-left px-5 py-3 font-semibold">Weekly Capacity</th>
+                            {canViewTeamOperations && (
+                              <>
+                                <th className="text-left px-5 py-3 font-semibold">Allocation</th>
+                                <th className="text-left px-5 py-3 font-semibold">Weekly Capacity</th>
+                              </>
+                            )}
                             <th className="text-left px-5 py-3 font-semibold">Joined</th>
                             {team.permissions.canManageMembers && (
                               <th className="text-right px-5 py-3 font-semibold">Actions</th>
@@ -403,10 +423,14 @@ export const TeamDetailPage: React.FC = () => {
                                 <div className="text-[11px] text-slate-500">{m.user.email}</div>
                               </td>
                               <td className="px-5 py-3 font-mono text-[11px]">{m.roleInTeam}</td>
-                              <td className="px-5 py-3 font-semibold">{m.allocationPercent}%</td>
-                              <td className="px-5 py-3">
-                                {m.weeklyCapacityHours ?? Math.round((40 * m.allocationPercent) / 100)}h
-                              </td>
+                              {canViewTeamOperations && (
+                                <>
+                                  <td className="px-5 py-3 font-semibold">{m.allocationPercent}%</td>
+                                  <td className="px-5 py-3">
+                                    {m.weeklyCapacityHours ?? Math.round((40 * m.allocationPercent) / 100)}h
+                                  </td>
+                                </>
+                              )}
                               <td className="px-5 py-3 text-slate-500">
                                 {formatShortDate(m.joinedAt)}
                               </td>

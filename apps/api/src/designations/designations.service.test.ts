@@ -149,7 +149,7 @@ describe('DesignationsService', () => {
         department: { id: 'dept-1', code: 'ENG', name: 'Engineering' },
         designation: { id: 'desig-1', code: 'SENIOR', name: 'Senior' },
         manager: { id: 'mgr-1', name: 'Bob Manager', email: 'bob@co.com' },
-        profile: { avatarUrl: 'https://img/alice.png' },
+        profile: { avatarUrl: 'https://img/alice.png', phone: '+1-555-0101' },
       });
       expect(users[0].role).toBeUndefined();
       expect(users[0].isActive).toBeUndefined();

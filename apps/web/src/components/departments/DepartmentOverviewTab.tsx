@@ -38,6 +38,8 @@ import {
 interface DepartmentOverviewTabProps {
   department: Department;
   canManageObjectives: boolean;
+  canViewOperations?: boolean;
+  canViewFinancials?: boolean;
 }
 
 const inputClass =
@@ -46,6 +48,8 @@ const inputClass =
 export const DepartmentOverviewTab: React.FC<DepartmentOverviewTabProps> = ({
   department,
   canManageObjectives,
+  canViewOperations = false,
+  canViewFinancials = false,
 }) => {
   const qc = useQueryClient();
   const [modalObj, setModalObj] = useState<DepartmentObjective | null | undefined>(undefined);
@@ -58,11 +62,13 @@ export const DepartmentOverviewTab: React.FC<DepartmentOverviewTabProps> = ({
 
   const objectivesQuery = useQuery({
     queryKey: ['department-objectives', department.id],
+    enabled: canViewOperations,
     queryFn: () => getDepartmentObjectives(department.id).then((r) => r.data.objectives),
   });
 
   const projectsQuery = useQuery({
     queryKey: ['department-projects', department.id],
+    enabled: canViewFinancials,
     queryFn: () => getDepartmentProjects(department.id).then((r) => r.data),
   });
 
@@ -160,120 +166,130 @@ export const DepartmentOverviewTab: React.FC<DepartmentOverviewTabProps> = ({
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <MapPin className="w-3.5 h-3.5" />
-            Branch & Cost Center
+            Branch Location
           </div>
           <div className="text-sm font-bold text-slate-900 dark:text-white">
             {department.branchLocation ?? '—'}
           </div>
-          <div className="text-xs font-mono text-slate-500">
-            Cost Center: {department.costCenter ?? '—'}
-          </div>
+          {canViewFinancials && (
+            <div className="text-xs font-mono text-slate-500">
+              Cost Center: {department.costCenter ?? '—'}
+            </div>
+          )}
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             <Wallet className="w-3.5 h-3.5" />
-            Budget & Creation
+            {canViewFinancials ? 'Budget & Creation' : 'Department Info'}
           </div>
-          <div className="text-sm font-bold text-slate-900 dark:text-white">
-            {formatMoney(department.budget, currency)}
-          </div>
-          <div className="flex items-center gap-1 text-xs text-slate-500">
-            <Calendar className="w-3 h-3" />
-            Created {formatShortDate(department.createdAt)}
-          </div>
+          {canViewFinancials && (
+            <div className="text-sm font-bold text-slate-900 dark:text-white">
+              {formatMoney(department.budget, currency)}
+            </div>
+          )}
+          {canViewOperations && (
+            <div className="flex items-center gap-1 text-xs text-slate-500">
+              <Calendar className="w-3 h-3" />
+              Created {formatShortDate(department.createdAt)}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Budget Breakdown & Sub-Departments */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-            Budget Allocation Snapshot
-          </h2>
-          {budgetSummary ? (
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">Department Budget</div>
-                <div className="font-bold text-slate-900 dark:text-white mt-0.5">
-                  {formatMoney(budgetSummary.departmentBudget, currency)}
+        {canViewFinancials && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Budget Allocation Snapshot
+            </h2>
+            {budgetSummary ? (
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Department Budget</div>
+                  <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                    {formatMoney(budgetSummary.departmentBudget, currency)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Allocated to Projects</div>
+                  <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                    {formatMoney(budgetSummary.allocatedToOwnedProjects, currency)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Spent Across Projects</div>
+                  <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                    {formatMoney(budgetSummary.spentAcrossOwnedProjects, currency)}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
+                  <div className="text-slate-500">Remaining Budget</div>
+                  <div
+                    className={`font-bold mt-0.5 ${
+                      (budgetSummary.remainingDepartmentBudget ?? 0) < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatMoney(budgetSummary.remainingDepartmentBudget, currency)}
+                  </div>
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">Allocated to Projects</div>
-                <div className="font-bold text-slate-900 dark:text-white mt-0.5">
-                  {formatMoney(budgetSummary.allocatedToOwnedProjects, currency)}
+            ) : (
+              <p className="text-xs text-slate-500">Loading budget figures…</p>
+            )}
+            {department.objectivesSummary && (
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Objectives Summary
                 </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  {department.objectivesSummary}
+                </p>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">Spent Across Projects</div>
-                <div className="font-bold text-slate-900 dark:text-white mt-0.5">
-                  {formatMoney(budgetSummary.spentAcrossOwnedProjects, currency)}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                <div className="text-slate-500">Remaining Budget</div>
-                <div
-                  className={`font-bold mt-0.5 ${
-                    (budgetSummary.remainingDepartmentBudget ?? 0) < 0
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-emerald-600 dark:text-emerald-400'
-                  }`}
-                >
-                  {formatMoney(budgetSummary.remainingDepartmentBudget, currency)}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <p className="text-xs text-slate-500">Loading budget figures…</p>
-          )}
-          {department.objectivesSummary && (
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
-                Objectives Summary
-              </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                {department.objectivesSummary}
-              </p>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">Sub-Departments</h2>
-          {(department.subDepartments ?? []).length === 0 ? (
-            <p className="text-xs text-slate-500 py-4">
-              No child departments report under {department.name}.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {department.subDepartments!.map((sub) => (
-                <Link
-                  key={sub.id}
-                  to={`/departments/${sub.id}`}
-                  className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-brand-400 transition"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-900 dark:text-white">
-                        {sub.name}
-                      </span>
-                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
-                        {sub.code}
-                      </span>
+        {canViewOperations && (
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">Sub-Departments</h2>
+            {(department.subDepartments ?? []).length === 0 ? (
+              <p className="text-xs text-slate-500 py-4">
+                No child departments report under {department.name}.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {department.subDepartments!.map((sub) => (
+                  <Link
+                    key={sub.id}
+                    to={`/departments/${sub.id}`}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-brand-400 transition"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          {sub.name}
+                        </span>
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                          {sub.code}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Head: {sub.head?.name ?? 'Unassigned'}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      Head: {sub.head?.name ?? 'Unassigned'}
+                    <div className="text-xs text-slate-500">
+                      {sub._count?.users ?? 0} members · {sub._count?.ownedProjects ?? 0} projects
                     </div>
-                  </div>
-                  <div className="text-xs text-slate-500">
-                    {sub._count?.users ?? 0} members · {sub._count?.ownedProjects ?? 0} projects
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
-        </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Department Objectives */}

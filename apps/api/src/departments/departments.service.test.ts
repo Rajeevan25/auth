@@ -34,10 +34,12 @@ describe('DepartmentsService', () => {
 
   const mockWorkAccess = {
     detectHierarchyCycle: fn(),
+    isDepartmentHead: fn(),
   };
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockWorkAccess.isDepartmentHead.mockResolvedValue(false);
     service = new DepartmentsService(
       mockRepository as unknown as DepartmentsRepository,
       mockPrisma as unknown as PrismaService,
@@ -186,7 +188,7 @@ describe('DepartmentsService', () => {
         department: { id: 'dept-1', code: 'ENG', name: 'Engineering' },
         designation: { id: 'desig-1', code: 'SWE', name: 'Software Engineer' },
         manager: { id: 'mgr-1', name: 'Bob Manager', email: 'bob@co.com' },
-        profile: { avatarUrl: 'https://img/alice.png' },
+        profile: { avatarUrl: 'https://img/alice.png', phone: '+1-555-0101' },
       });
       expect(users[0].role).toBeUndefined();
       expect(users[0].isActive).toBeUndefined();

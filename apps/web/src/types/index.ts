@@ -356,6 +356,8 @@ export interface ProjectListItem {
     documents: number;
     tasks: number;
   };
+  isAssigned?: boolean;
+  isSummaryOnly?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -473,6 +475,7 @@ export interface ProjectDetail {
     actorRoles: string[];
     canManage: boolean;
     canApprove: boolean;
+    canViewFinancials?: boolean;
     allowedTransitions: ProjectStatus[];
   };
   createdAt: string;
@@ -505,6 +508,8 @@ export interface TeamListItem {
   totalTasks: number;
   completedTasks: number;
   completionRate: number;
+  isMember?: boolean;
+  isSummaryOnly?: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -142,11 +142,13 @@ function toBasicMember(u: RawOrgMember) {
     department: u.department ?? null,
     designation: u.designation ?? null,
     manager: u.manager ?? null,
-    profile: u.profile?.avatarUrl
-      ? {
-          avatarUrl: u.profile.avatarUrl,
-        }
-      : null,
+    profile:
+      u.profile?.avatarUrl || u.profile?.phone
+        ? {
+            avatarUrl: u.profile?.avatarUrl ?? null,
+            phone: u.profile?.phone ?? null,
+          }
+        : null,
   };
 }
 

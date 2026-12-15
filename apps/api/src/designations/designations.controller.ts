@@ -33,8 +33,12 @@ export class DesignationsController {
   @Get()
   async findAll(
     @Query(new ZodValidationPipe(listDesignationsQuerySchema)) query: ListDesignationsQueryDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const designations = await this.designationsService.findAll(query);
+    const designations = await this.designationsService.findAll(query, {
+      userId: req.user?.userId,
+      role: req.user?.role,
+    });
     return { success: true, designations };
   }
 

@@ -10,7 +10,10 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { getProjects } from '../../lib/projects-api';
 import { getTasks, moveTask } from '../../lib/tasks-api';
+import { useAuth } from '../../hooks/useAuth';
+import { useWorkAccess } from '../../hooks/useWorkAccess';
 import type { TaskListItem, TaskStatus, WorkPriority } from '../../types';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 import {
@@ -49,9 +52,13 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
   canCreate = true,
 }) => {
   const queryClient = useQueryClient();
+  const { user: me } = useAuth();
+  const workAccess = useWorkAccess();
   const [view, setView] = useState<'kanban' | 'list' | 'review' | 'overdue'>('kanban');
   const [search, setSearch] = useState('');
+  const [selectedProjectId, setSelectedProjectId] = useState('');
   const [priority, setPriority] = useState<WorkPriority | ''>('');
+  const [myTasksOnly, setMyTasksOnly] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
@@ -65,13 +72,23 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
   } | null>(null);
   const [moveComment, setMoveComment] = useState('');
 
-  const queryKey = ['tasks', projectId ?? 'all', teamId ?? 'all', view, priority, search];
+  const effectiveProjectId = projectId || selectedProjectId || undefined;
+  const queryKey = ['tasks', effectiveProjectId ?? 'all', teamId ?? 'all', view, priority, search];
+
+  const projectsFilterQuery = useQuery({
+    queryKey: ['projects', 'task-board-filter'],
+    enabled: !projectId,
+    queryFn: () =>
+      getProjects({ scope: 'mine' }).then((r) =>
+        (r.data.projects ?? []).filter((p) => !p.isSummaryOnly),
+      ),
+  });
 
   const tasksQuery = useQuery({
     queryKey,
     queryFn: () =>
       getTasks({
-        projectId,
+        projectId: effectiveProjectId,
         teamId,
         priority: priority || undefined,
         status: view === 'review' ? 'IN_REVIEW' : undefined,
@@ -126,7 +143,48 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
     },
   });
 
-  const tasks = tasksQuery.data ?? [];
+  const canDragAnyTask = Boolean(
+    workAccess.isAdmin ||
+      workAccess.headedDepartmentIds.length > 0 ||
+      workAccess.leadership.some(
+        (l) => l.scope === 'PROJECT' || l.scope === 'TEAM',
+      ),
+  );
+  const canDragTask = (t: TaskListItem) =>
+    canDragAnyTask || (Boolean(me?.id) && t.assignee?.id === me?.id);
+
+  const allTasks = tasksQuery.data ?? [];
+  const tasks =
+    myTasksOnly && me?.id
+      ? allTasks.filter((t) => t.assignee?.id === me.id)
+      : allTasks;
+
+  const draggedTask = draggedTaskId
+    ? tasks.find((t) => t.id === draggedTaskId) ?? null
+    : null;
+
+  const getAllowedDropStatuses = (task: TaskListItem): Set<TaskStatus> => {
+    if (canDragAnyTask) {
+      return new Set(KANBAN_COLUMNS);
+    }
+    switch (task.status) {
+      case 'BACKLOG':
+        return new Set(['IN_PROGRESS']);
+      case 'READY':
+        return new Set(['IN_PROGRESS', 'BLOCKED']);
+      case 'IN_PROGRESS':
+        return new Set(['BLOCKED', 'IN_REVIEW']);
+      case 'BLOCKED':
+        return new Set(['IN_PROGRESS']);
+      case 'CHANGES_REQUESTED':
+        return new Set(['IN_PROGRESS', 'BLOCKED']);
+      default:
+        return new Set();
+    }
+  };
+  const allowedDropStatuses = draggedTask
+    ? getAllowedDropStatuses(draggedTask)
+    : null;
 
   const handleDropOnColumn = (
     targetStatus: TaskStatus,
@@ -199,6 +257,21 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
             />
           </div>
 
+          {!projectId && (projectsFilterQuery.data ?? []).length > 0 && (
+            <select
+              value={selectedProjectId}
+              onChange={(e) => setSelectedProjectId(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold max-w-[180px]"
+            >
+              <option value="">All Projects</option>
+              {(projectsFilterQuery.data ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.code} — {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             value={priority}
             onChange={(e) => setPriority(e.target.value as WorkPriority | '')}
@@ -210,6 +283,18 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
             <option value="HIGH">High</option>
             <option value="CRITICAL">Critical</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setMyTasksOnly((prev) => !prev)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition border ${
+              myTasksOnly
+                ? 'bg-brand-600 text-white border-brand-600'
+                : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            My Tasks
+          </button>
 
           {canCreate && (
             <button
@@ -246,6 +331,9 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
           {KANBAN_COLUMNS.map((colStatus) => {
             const colTasks = tasks.filter((t) => t.status === colStatus);
             const isDropTarget = dragOverColumn === colStatus;
+            const isValidDrop =
+              !allowedDropStatuses || allowedDropStatuses.has(colStatus);
+            const isSameSourceCol = draggedTask?.status === colStatus;
             return (
               <div
                 key={colStatus}
@@ -266,9 +354,13 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
                   handleDropOnColumn(colStatus, lastTask?.id ?? null, null);
                 }}
                 className={`w-72 shrink-0 rounded-2xl border p-3 space-y-2.5 transition ${
-                  isDropTarget
+                  isDropTarget && isValidDrop
                     ? 'border-brand-500 bg-brand-50/60 dark:bg-brand-950/30'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60'
+                    : allowedDropStatuses && isValidDrop && !isSameSourceCol
+                      ? 'border-brand-300 dark:border-brand-800 bg-slate-100/70 dark:bg-slate-900/60'
+                      : allowedDropStatuses && !isValidDrop && !isSameSourceCol
+                        ? 'opacity-55 border-slate-200 dark:border-slate-800 bg-slate-100/50 dark:bg-slate-900/40'
+                        : 'border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900/60'
                 }`}
               >
                 <div className="flex items-center justify-between px-1">
@@ -281,43 +373,57 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
                 </div>
 
                 <div className="space-y-2 min-h-[64px]">
-                  {colTasks.map((t, idx) => (
-                    <div
-                      key={t.id}
-                      draggable
-                      onDragStart={(e) => {
-                        e.dataTransfer.effectAllowed = 'move';
-                        setDraggedTaskId(t.id);
-                      }}
-                      onDragEnd={() => {
-                        setDraggedTaskId(null);
-                        setDragOverColumn(null);
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (dragOverColumn !== colStatus) {
-                          setDragOverColumn(colStatus);
+                  {colTasks.map((t, idx) => {
+                    const isDraggable = canDragTask(t);
+                    return (
+                      <div
+                        key={t.id}
+                        draggable={isDraggable}
+                        onDragStart={
+                          isDraggable
+                            ? (e) => {
+                                e.dataTransfer.effectAllowed = 'move';
+                                setDraggedTaskId(t.id);
+                              }
+                            : undefined
                         }
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const prevTask = idx > 0 ? colTasks[idx - 1] : null;
-                        handleDropOnColumn(colStatus, prevTask?.id ?? null, t.id);
-                      }}
-                      onClick={() => setSelectedTaskId(t.id)}
-                      className={`p-3 rounded-xl bg-white dark:bg-slate-900 border hover:border-brand-400 cursor-grab active:cursor-grabbing space-y-2 shadow-sm transition ${
-                        draggedTaskId === t.id
-                          ? 'opacity-50 border-brand-400'
-                          : 'border-slate-200 dark:border-slate-800'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
-                          <GripVertical className="w-3 h-3 text-slate-300 dark:text-slate-600" />
-                          {t.taskCode ?? 'TASK'}
-                        </span>
+                        onDragEnd={
+                          isDraggable
+                            ? () => {
+                                setDraggedTaskId(null);
+                                setDragOverColumn(null);
+                              }
+                            : undefined
+                        }
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (dragOverColumn !== colStatus) {
+                            setDragOverColumn(colStatus);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const prevTask = idx > 0 ? colTasks[idx - 1] : null;
+                          handleDropOnColumn(colStatus, prevTask?.id ?? null, t.id);
+                        }}
+                        onClick={() => setSelectedTaskId(t.id)}
+                        className={`p-3 rounded-xl bg-white dark:bg-slate-900 border hover:border-brand-400 space-y-2 shadow-sm transition ${
+                          isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                        } ${
+                          draggedTaskId === t.id
+                            ? 'opacity-50 border-brand-400'
+                            : 'border-slate-200 dark:border-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-400">
+                            {isDraggable && (
+                              <GripVertical className="w-3 h-3 text-slate-300 dark:text-slate-600" />
+                            )}
+                            {t.taskCode ?? 'TASK'}
+                          </span>
                         <span
                           className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${PRIORITY_STYLE[t.priority]}`}
                         >
@@ -332,14 +438,15 @@ export const TaskBoardPanel: React.FC<TaskBoardPanelProps> = ({
                           {t._count.subtasks} subtask{t._count.subtasks > 1 ? 's' : ''} · {t.progressPercent}%
                         </div>
                       )}
-                      <div className="flex items-center justify-between text-[11px] text-slate-500">
-                        <span className="truncate">{t.assignee?.name ?? 'Unassigned'}</span>
-                        <span className={t.isOverdue ? 'text-red-600 font-bold' : ''}>
-                          {formatShortDate(t.dueDate)}
-                        </span>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="truncate">{t.assignee?.name ?? 'Unassigned'}</span>
+                          <span className={t.isOverdue ? 'text-red-600 font-bold' : ''}>
+                            {formatShortDate(t.dueDate)}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             );

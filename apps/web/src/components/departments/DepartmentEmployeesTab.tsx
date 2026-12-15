@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ExternalLink, Mail, Search } from 'lucide-react';
+import { AlertTriangle, ExternalLink, Mail, Phone, Search } from 'lucide-react';
 import { getDepartmentWorkload } from '../../lib/departments-api';
 import type { OrgMember } from '../../types';
 
@@ -9,17 +9,20 @@ interface DepartmentEmployeesTabProps {
   departmentId: string;
   members: OrgMember[];
   canViewProfile: boolean;
+  canViewWorkload?: boolean;
 }
 
 export const DepartmentEmployeesTab: React.FC<DepartmentEmployeesTabProps> = ({
   departmentId,
   members,
   canViewProfile,
+  canViewWorkload = false,
 }) => {
   const [search, setSearch] = useState('');
 
   const workloadQuery = useQuery({
     queryKey: ['department-workload', departmentId],
+    enabled: canViewWorkload,
     queryFn: () => getDepartmentWorkload(departmentId).then((r) => r.data),
   });
 
@@ -90,6 +93,12 @@ export const DepartmentEmployeesTab: React.FC<DepartmentEmployeesTabProps> = ({
                       <Mail className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{member.email}</span>
                     </div>
+                    {member.profile?.phone && (
+                      <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-0.5">
+                        <Phone className="w-3.5 h-3.5 shrink-0" />
+                        <span>{member.profile.phone}</span>
+                      </div>
+                    )}
                   </div>
 
                   {canViewProfile && (

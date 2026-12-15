@@ -138,6 +138,12 @@ export class ProjectGovernanceService {
     const totalEstimatedHours = tasks.reduce((s, t) => s + Number(t.estimatedHours ?? 0), 0);
     const totalActualHours = tasks.reduce((s, t) => s + Number(t.actualHours ?? 0), 0);
 
+    const canViewFinancials =
+      (await this.workAccess.canManageProject(actor, project)) ||
+      project.sponsorId === actor.userId ||
+      actor.role === 'FINANCE_MANAGER' ||
+      actor.role === 'FINANCE_EXECUTIVE';
+
     return {
       projectId: project.id,
       weightedProgressPercent,
@@ -154,8 +160,8 @@ export class ProjectGovernanceService {
         openRisks,
         openIssues,
         pendingChanges,
-        budget: project.budget !== null ? Number(project.budget) : null,
-        spentBudget: Number(project.spentBudget),
+        budget: canViewFinancials && project.budget !== null ? Number(project.budget) : null,
+        spentBudget: canViewFinancials ? Number(project.spentBudget) : 0,
       },
     };
   }

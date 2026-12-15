@@ -199,6 +199,7 @@ describe('TeamsService', () => {
       mockPrisma.projectTeam.findUnique.mockResolvedValue({
         id: 't-1',
         projectId: 'p-1',
+        headId: 'u-th',
         project: { id: 'p-1', code: 'ERP-2026', name: 'ERP' },
       });
       mockPrisma.projectTeamMember.findMany.mockResolvedValue([

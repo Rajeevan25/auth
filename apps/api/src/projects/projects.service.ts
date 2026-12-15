@@ -223,7 +223,55 @@ export class ProjectsService {
     }
 
     const visibilityWhere = await this.workScope.buildProjectVisibilityWhere(actor);
-    if (Object.keys(visibilityWhere).length > 0) {
+    const isDefaultAllScope =
+      query.scope !== 'mine' &&
+      query.scope !== 'managed' &&
+      query.scope !== 'pending_approval';
+
+    if (
+      isDefaultAllScope &&
+      !this.workAccess.isAdmin(actor.role) &&
+      actor.role !== 'HR_MANAGER'
+    ) {
+      const actorDeptId = (
+        await this.prisma.user?.findUnique?.({
+          where: { id: actor.userId },
+          select: { departmentId: true },
+        })
+      )?.departmentId;
+
+      if (actorDeptId) {
+        const deptSummaryWhere: Prisma.ProjectWhereInput = {
+          AND: [
+            {
+              OR: [
+                { owningDepartmentId: actorDeptId },
+                { participatingDepartments: { some: { departmentId: actorDeptId } } },
+              ],
+            },
+            {
+              status: {
+                in: [
+                  ProjectStatus.ACTIVE,
+                  ProjectStatus.IN_PROGRESS,
+                  ProjectStatus.ON_HOLD,
+                  ProjectStatus.TESTING_REVIEW,
+                  ProjectStatus.COMPLETED,
+                ],
+              },
+            },
+            { visibility: { not: 'RESTRICTED' } },
+          ],
+        };
+
+        where.AND = [
+          ...(Array.isArray(where.AND) ? where.AND : []),
+          { OR: [visibilityWhere, deptSummaryWhere] },
+        ];
+      } else if (Object.keys(visibilityWhere).length > 0) {
+        where.AND = [...(Array.isArray(where.AND) ? where.AND : []), visibilityWhere];
+      }
+    } else if (Object.keys(visibilityWhere).length > 0) {
       where.AND = [...(Array.isArray(where.AND) ? where.AND : []), visibilityWhere];
     }
 
@@ -235,6 +283,19 @@ export class ProjectsService {
         sponsor: { select: USER_MINI_SELECT },
         participatingDepartments: {
           include: { department: { select: DEPT_MINI_SELECT } },
+        },
+        members: {
+          where: { userId: actor.userId },
+          select: { id: true },
+        },
+        teams: {
+          where: {
+            OR: [
+              { headId: actor.userId },
+              { members: { some: { userId: actor.userId, isActive: true } } },
+            ],
+          },
+          select: { id: true },
         },
         _count: {
           select: {
@@ -252,9 +313,65 @@ export class ProjectsService {
       orderBy: [{ updatedAt: 'desc' }, { name: 'asc' }],
     });
 
+    const isFinanceOrAdmin =
+      this.workAccess.isAdmin(actor.role) ||
+      actor.role === 'FINANCE_MANAGER' ||
+      actor.role === 'FINANCE_EXECUTIVE';
+    const headedDeptIdsForFinance = isFinanceOrAdmin
+      ? []
+      : await this.workAccess.getHeadedDepartmentIds(actor.userId);
+
     return projects.map((p) => {
+      const isAssigned =
+        isFinanceOrAdmin ||
+        actor.role === 'HR_MANAGER' ||
+        p.projectManagerId === actor.userId ||
+        p.sponsorId === actor.userId ||
+        (p.owningDepartmentId ? headedDeptIdsForFinance.includes(p.owningDepartmentId) : false) ||
+        (p.members?.length ?? 0) > 0 ||
+        (p.teams?.length ?? 0) > 0;
+
+      if (!isAssigned) {
+        return {
+          id: p.id,
+          code: p.code,
+          name: p.name,
+          description: null,
+          clientName: null,
+          owningDepartmentId: p.owningDepartmentId,
+          owningDepartment: p.owningDepartment,
+          projectManagerId: p.projectManagerId,
+          projectManager: p.projectManager,
+          sponsorId: null,
+          sponsor: null,
+          participatingDepartments: [],
+          priority: p.priority,
+          status: p.status,
+          isBillableDefault: false,
+          isActive: p.isActive,
+          startDate: null,
+          targetDate: p.targetDate,
+          actualCompletionDate: null,
+          budget: null,
+          spentBudget: 0,
+          totalTasks: 0,
+          completedTasks: 0,
+          taskCompletionPercent: 0,
+          _count: { teams: 0, milestones: 0, documents: 0, tasks: 0 },
+          isAssigned: false,
+          isSummaryOnly: true,
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+        };
+      }
+
       const totalTasks = p.tasks.length;
       const completedTasks = p.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
+      const canViewFinancials =
+        isFinanceOrAdmin ||
+        p.projectManagerId === actor.userId ||
+        p.sponsorId === actor.userId ||
+        (p.owningDepartmentId ? headedDeptIdsForFinance.includes(p.owningDepartmentId) : false);
       return {
         id: p.id,
         code: p.code,
@@ -280,12 +397,14 @@ export class ProjectsService {
         startDate: p.startDate,
         targetDate: p.targetDate,
         actualCompletionDate: p.actualCompletionDate,
-        budget: toNullableNumber(p.budget),
-        spentBudget: toNumber(p.spentBudget),
+        budget: canViewFinancials ? toNullableNumber(p.budget) : null,
+        spentBudget: canViewFinancials ? toNumber(p.spentBudget) : 0,
         totalTasks,
         completedTasks,
         taskCompletionPercent: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0,
         _count: p._count,
+        isAssigned: true,
+        isSummaryOnly: false,
         createdAt: p.createdAt,
         updatedAt: p.updatedAt,
       };
@@ -351,6 +470,11 @@ export class ProjectsService {
     const allowedTransitions = this.getAllowedTransitionsForActor(project.status, actorRoles);
     const canManage = await this.workAccess.canManageProject(actor, project);
     const canApprove = await this.workAccess.canApproveProject(actor, project);
+    const canViewFinancials =
+      canManage ||
+      actorRoles.has('PROJECT_SPONSOR') ||
+      actor.role === 'FINANCE_MANAGER' ||
+      actor.role === 'FINANCE_EXECUTIVE';
 
     const totalTasks = project.tasks.length;
     const completedTasks = project.tasks.filter((t) => t.status === TaskStatus.APPROVED).length;
@@ -359,8 +483,8 @@ export class ProjectsService {
 
     return {
       ...project,
-      budget: toNullableNumber(project.budget),
-      spentBudget: toNumber(project.spentBudget),
+      budget: canViewFinancials ? toNullableNumber(project.budget) : null,
+      spentBudget: canViewFinancials ? toNumber(project.spentBudget) : 0,
       teams: project.teams.map((t) => ({
         ...t,
         weeklyCapacityHours: toNumber(t.weeklyCapacityHours, 40),
@@ -385,6 +509,7 @@ export class ProjectsService {
         actorRoles: Array.from(actorRoles),
         canManage,
         canApprove,
+        canViewFinancials,
         allowedTransitions,
       },
     };

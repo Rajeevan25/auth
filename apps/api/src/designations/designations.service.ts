@@ -15,13 +15,28 @@ import {
 export class DesignationsService {
   constructor(private readonly designationsRepository: DesignationsRepository) {}
 
-  async findAll(query: ListDesignationsQueryDto) {
-    return this.designationsRepository.findAll(query);
+  private isPrivilegedViewer(viewer?: ViewerContext): boolean {
+    if (!viewer) return true;
+    return (
+      viewer.role === 'SUPER_ADMIN' ||
+      viewer.role === 'ADMIN' ||
+      viewer.role === 'HR_MANAGER'
+    );
+  }
+
+  async findAll(query: ListDesignationsQueryDto, viewer?: ViewerContext) {
+    const effectiveQuery = this.isPrivilegedViewer(viewer)
+      ? query
+      : { ...query, isActive: true };
+    return this.designationsRepository.findAll(effectiveQuery);
   }
 
   async findById(id: string, viewer?: ViewerContext) {
     const designation = await this.designationsRepository.findById(id);
     if (!designation) {
+      throw new NotFoundError('Designation not found');
+    }
+    if (!this.isPrivilegedViewer(viewer) && designation.isActive === false) {
       throw new NotFoundError('Designation not found');
     }
     if (viewer && Array.isArray((designation as any).users)) {

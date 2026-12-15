@@ -67,14 +67,18 @@ export class DepartmentsController {
   @Get()
   async findAll(
     @Query(new ZodValidationPipe(listDepartmentsQuerySchema)) query: ListDepartmentsQueryDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    const departments = await this.departmentsService.findAll(query);
+    const departments = await this.departmentsService.findAll(query, {
+      userId: req.user?.userId,
+      role: req.user?.role,
+    });
     return { success: true, departments };
   }
 
   @Get('tree')
-  async getTree() {
-    const tree = await this.governanceService.getDepartmentTree();
+  async getTree(@Req() req: AuthenticatedRequest) {
+    const tree = await this.governanceService.getDepartmentTree(toActor(req));
     return { success: true, tree };
   }
 

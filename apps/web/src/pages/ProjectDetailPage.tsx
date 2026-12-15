@@ -452,12 +452,14 @@ export const ProjectDetailPage: React.FC = () => {
 
                     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-1">
                       <div className="text-[11px] uppercase text-slate-400 font-semibold">
-                        Budget & Tasks
+                        {project.permissions.canViewFinancials ? 'Budget & Tasks' : 'Tasks & Progress'}
                       </div>
-                      <div className="text-xs text-slate-700 dark:text-slate-300">
-                        Spent: <strong>{formatMoney(project.spentBudget, currency)}</strong> /{' '}
-                        {formatMoney(project.budget, currency)}
-                      </div>
+                      {project.permissions.canViewFinancials && (
+                        <div className="text-xs text-slate-700 dark:text-slate-300">
+                          Spent: <strong>{formatMoney(project.spentBudget, currency)}</strong> /{' '}
+                          {formatMoney(project.budget, currency)}
+                        </div>
+                      )}
                       <div className="text-xs text-slate-500">
                         Tasks: {project.taskSummary.completedTasks}/{project.taskSummary.totalTasks}{' '}
                         ({project.taskSummary.completionPercent}%)

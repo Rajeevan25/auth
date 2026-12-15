@@ -2,9 +2,17 @@ import React, { useState } from 'react';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { TaskBoardPanel } from '../components/tasks/TaskBoardPanel';
+import { useWorkAccess } from '../hooks/useWorkAccess';
 
 export const TasksPage: React.FC = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const workAccess = useWorkAccess();
+  const canCreate =
+    workAccess.isAdmin ||
+    workAccess.isProjectManager ||
+    workAccess.isTeamLeader ||
+    workAccess.headedDepartmentIds.length > 0 ||
+    workAccess.can('task.create');
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -20,7 +28,7 @@ export const TasksPage: React.FC = () => {
               Track tasks, subtasks, dependencies, reviews, and overdue items across projects and teams
             </p>
           </div>
-          <TaskBoardPanel />
+          <TaskBoardPanel canCreate={canCreate} />
         </main>
       </div>
     </div>
