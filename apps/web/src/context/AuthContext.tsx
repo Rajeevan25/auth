@@ -6,6 +6,7 @@ export interface User {
   email: string;
   name: string;
   role: string;
+  defaultRoute?: string | null;
   designation: string | null;
   department: string | null;
   workLocation?: string | null;

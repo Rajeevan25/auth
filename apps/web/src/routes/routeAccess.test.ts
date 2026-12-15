@@ -86,5 +86,26 @@ describe('routeAccess', () => {
       expect(resolvePostLoginRedirect('/login', 'ADMIN')).toBe('/admin/dashboard');
       expect(resolvePostLoginRedirect('/does-not-exist', 'MANAGER')).toBe('/manager/team');
     });
+
+    it('uses role defaultRoute as landing fallback when safe and rejects unsafe defaultRoute', () => {
+      expect(
+        resolvePostLoginRedirect(undefined, 'EMPLOYEE', '/hr/workforce/rostering'),
+      ).toBe('/hr/workforce/rostering');
+      expect(
+        resolvePostLoginRedirect(null, 'EMPLOYEE', '/admin/audit'),
+      ).toBe('/admin/audit');
+      expect(
+        resolvePostLoginRedirect(undefined, 'EMPLOYEE', 'https://evil.com'),
+      ).toBe('/employee/dashboard');
+      expect(
+        resolvePostLoginRedirect(undefined, 'EMPLOYEE', '//evil.com/phish'),
+      ).toBe('/employee/dashboard');
+      expect(
+        resolvePostLoginRedirect(undefined, 'EMPLOYEE', '/login'),
+      ).toBe('/employee/dashboard');
+      expect(
+        getRoleRedirect('EMPLOYEE', '/hr/assets'),
+      ).toBe('/hr/assets');
+    });
   });
 });

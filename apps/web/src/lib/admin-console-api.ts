@@ -105,6 +105,21 @@ export interface RoleMemberAssignmentItem {
   };
 }
 
+export type RoleCategory =
+  | 'CORE'
+  | 'HR'
+  | 'FINANCE'
+  | 'OPERATIONS'
+  | 'GOVERNANCE'
+  | 'CUSTOM';
+
+export interface IndustryRolePack {
+  id: string;
+  name: string;
+  description: string;
+  recommendedRoleCodes: string[];
+}
+
 export interface RoleWithPermissions {
   id: string;
   code: string;
@@ -112,6 +127,11 @@ export interface RoleWithPermissions {
   description: string | null;
   color: string | null;
   isSystem: boolean;
+  isCore?: boolean;
+  isPreset?: boolean;
+  isProtected?: boolean;
+  category?: RoleCategory;
+  defaultRoute?: string | null;
   level: number;
   isActive: boolean;
   primaryUserCount: number;
@@ -146,6 +166,11 @@ export interface UserCustomRoleAssignmentItem {
     level: number;
     isActive: boolean;
     isSystem: boolean;
+    isCore?: boolean;
+    isPreset?: boolean;
+    isProtected?: boolean;
+    category?: RoleCategory;
+    defaultRoute?: string | null;
   };
 }
 
@@ -272,6 +297,7 @@ export const listRolesAndPermissions = () =>
     success: boolean;
     roles: RoleWithPermissions[];
     permissions: PermissionItem[];
+    industryPacks?: IndustryRolePack[];
   }>('/admin/roles');
 
 export const getRoleDetail = (roleId: string) =>
@@ -284,18 +310,47 @@ export const createCustomRole = (data: {
   color?: string;
   level?: number;
   isActive?: boolean;
+  isSystem?: boolean;
+  isProtected?: boolean;
+  category?: RoleCategory;
+  defaultRoute?: string | null;
   permissions?: RolePermissionAssignment[];
 }) => apiClient.post<{ success: boolean; role: RoleWithPermissions }>('/admin/roles', data);
 
 export const updateRole = (
   roleId: string,
-  data: { name?: string; description?: string | null; color?: string | null; level?: number },
+  data: {
+    name?: string;
+    description?: string | null;
+    color?: string | null;
+    level?: number;
+    isProtected?: boolean;
+    category?: RoleCategory;
+    defaultRoute?: string | null;
+  },
 ) => apiClient.patch<{ success: boolean; role: RoleWithPermissions }>(`/admin/roles/${roleId}`, data);
 
-export const updateRoleStatus = (roleId: string, isActive: boolean) =>
+export const updateRoleStatus = (roleId: string, isActive: boolean, force = false) =>
   apiClient.patch<{ success: boolean; role: RoleWithPermissions }>(
     `/admin/roles/${roleId}/status`,
-    { isActive },
+    { isActive, force },
+  );
+
+export const bulkUpdatePresetStatus = (data: {
+  roleIds: string[];
+  isActive: boolean;
+  force?: boolean;
+}) =>
+  apiClient.post<{
+    success: boolean;
+    updatedCount: number;
+    roleIds: string[];
+    isActive: boolean;
+  }>('/admin/roles/presets/status', data);
+
+export const resetPresetRole = (roleId: string) =>
+  apiClient.post<{ success: boolean; role: RoleWithPermissions }>(
+    `/admin/roles/${roleId}/reset-preset`,
   );
 
 export const updateRolePermissions = (

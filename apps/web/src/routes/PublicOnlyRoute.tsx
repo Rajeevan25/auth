@@ -20,7 +20,11 @@ export const PublicOnlyRoute: React.FC = () => {
   if (isAuthenticated && user) {
     const stateFrom = (location.state as { from?: { pathname?: string } })?.from?.pathname;
     const queryFrom = searchParams.get('from');
-    const destination = resolvePostLoginRedirect(stateFrom ?? queryFrom, user.role);
+    const destination = resolvePostLoginRedirect(
+      stateFrom ?? queryFrom,
+      user.role,
+      user.defaultRoute,
+    );
     return <Navigate to={destination} replace />;
   }
 

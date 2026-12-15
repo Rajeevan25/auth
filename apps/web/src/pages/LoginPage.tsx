@@ -69,7 +69,11 @@ export const LoginPage: React.FC = () => {
       // fall back to their role-specific dashboard if missing or unauthorized.
       const stateFrom = (location.state as { from?: { pathname?: string } })?.from?.pathname;
       const queryFrom = searchParams.get('from');
-      const destination = resolvePostLoginRedirect(stateFrom ?? queryFrom, loggedInUser.role);
+      const destination = resolvePostLoginRedirect(
+        stateFrom ?? queryFrom,
+        loggedInUser.role,
+        loggedInUser.defaultRoute,
+      );
       navigate(destination, { replace: true });
     } catch (err) {
       setIsShaking(true);

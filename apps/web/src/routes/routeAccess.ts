@@ -11,7 +11,17 @@ export const ROLE_REDIRECT: Record<string, string> = {
   EMPLOYEE: '/employee/dashboard',
 };
 
-export function getRoleRedirect(role: string): string {
+export function getRoleRedirect(role: string, defaultRoute?: string | null): string {
+  if (
+    defaultRoute &&
+    defaultRoute.startsWith('/') &&
+    !defaultRoute.startsWith('//')
+  ) {
+    const pathname = defaultRoute.split('?')[0].split('#')[0];
+    if (!NON_REDIRECTABLE_PATHS.has(pathname)) {
+      return defaultRoute;
+    }
+  }
   return ROLE_REDIRECT[role] ?? '/dashboard';
 }
 
@@ -262,8 +272,9 @@ export function canRoleAccessPath(
 export function resolvePostLoginRedirect(
   from: string | null | undefined,
   role: string,
+  defaultRoute?: string | null,
 ): string {
-  const fallback = getRoleRedirect(role);
+  const fallback = getRoleRedirect(role, defaultRoute);
   if (!from || !from.startsWith('/') || from.startsWith('//')) {
     return fallback;
   }

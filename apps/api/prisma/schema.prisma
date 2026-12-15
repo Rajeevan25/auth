@@ -4694,19 +4694,24 @@ model BranchLocation {
 }
 
 model Role {
-  id          String               @id @default(uuid())
-  code        String               @unique
-  name        String
-  description String?
-  color       String?
-  isSystem    Boolean              @default(false)
-  level       Int                  @default(10)
-  isActive    Boolean              @default(true)
-  updatedById String?
-  permissions RolePermission[]
-  users       UserRoleAssignment[]
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  id           String               @id @default(uuid())
+  code         String               @unique
+  name         String
+  description  String?
+  color        String?
+  isSystem     Boolean              @default(false)
+  isCore       Boolean              @default(false)
+  isPreset     Boolean              @default(false)
+  isProtected  Boolean              @default(false)
+  category     String               @default("CUSTOM")
+  defaultRoute String?
+  level        Int                  @default(10)
+  isActive     Boolean              @default(true)
+  updatedById  String?
+  permissions  RolePermission[]
+  users        UserRoleAssignment[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
   @@map("roles")
 }

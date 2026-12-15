@@ -165,11 +165,11 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         label: 'Custom Roles',
         to: '/organization/custom-roles',
         icon: KeyRound,
-        roles: ['SUPER_ADMIN', 'ADMIN'],
+        roles: ['ADMIN'],
         strictRoles: true,
       },
       {
-        label: 'System Roles',
+        label: 'Roles & Library',
         to: '/organization/system-roles',
         icon: Shield,
         roles: ['SUPER_ADMIN'],

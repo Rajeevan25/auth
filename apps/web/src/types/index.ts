@@ -983,6 +983,7 @@ export interface User {
   email: string;
   name: string;
   role: UserRole;
+  defaultRoute?: string | null;
   designation?: { id: string; code: string; name: string; leaveQuota: number } | null;
   department?: { id: string; code: string; name: string } | null;
   workLocation?: string | null;

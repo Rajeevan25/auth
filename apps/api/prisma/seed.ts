@@ -1466,7 +1466,7 @@ async function main() {
       reporterId: teamLeadId,
       reviewerId: teamLeadId,
       priority: WorkPriority.HIGH,
-      status: TaskStatus.COMPLETED,
+      status: TaskStatus.APPROVED,
       startDate: new Date('2026-11-10T00:00:00.000Z'),
       dueDate: new Date('2026-11-25T00:00:00.000Z'),
       completedAt: new Date('2026-11-24T15:30:00.000Z'),
@@ -1532,7 +1532,7 @@ async function main() {
       reporterId: seniorId,
       reviewerId: associateId,
       priority: WorkPriority.MEDIUM,
-      status: TaskStatus.TO_DO,
+      status: TaskStatus.READY,
       startDate: new Date('2026-12-03T00:00:00.000Z'),
       dueDate: new Date('2026-12-10T00:00:00.000Z'),
       estimatedHours: 10,
@@ -1620,7 +1620,7 @@ async function main() {
       reporterId: teamLeadId,
       reviewerId: seniorId,
       priority: WorkPriority.HIGH,
-      status: TaskStatus.COMPLETED,
+      status: TaskStatus.APPROVED,
       dueDate: new Date('2026-12-01T00:00:00.000Z'),
       completedAt: new Date('2026-11-30T17:00:00.000Z'),
       estimatedHours: 8,
@@ -1698,7 +1698,7 @@ async function main() {
       reporterId: teamLeadId,
       reviewerId: hrManagerId,
       priority: WorkPriority.MEDIUM,
-      status: TaskStatus.TO_DO,
+      status: TaskStatus.READY,
       dueDate: new Date('2026-12-15T00:00:00.000Z'),
       estimatedHours: 8,
       isBillable: false,
@@ -1716,7 +1716,7 @@ async function main() {
       reporterId: adminId,
       reviewerId: adminId,
       priority: WorkPriority.MEDIUM,
-      status: TaskStatus.COMPLETED,
+      status: TaskStatus.APPROVED,
       completedAt: new Date('2026-10-10T11:00:00.000Z'),
       estimatedHours: 12,
       actualHours: 11,
@@ -1795,7 +1795,7 @@ async function main() {
         actorId: teamLeadId,
         action: 'STATUS_CHANGED',
         fromValueJson: { status: TaskStatus.IN_REVIEW },
-        toValueJson: { status: TaskStatus.COMPLETED },
+        toValueJson: { status: TaskStatus.APPROVED },
         comment: 'Approved lifecycle transition tests and audit logging.',
       },
     });
@@ -2609,26 +2609,52 @@ async function main() {
   const permByKey = new Map(allPerms.map((p) => [p.key, p.id]));
 
   for (const r of SYSTEM_ROLE_SEED) {
-    const role = await prisma.role.upsert({
-      where: { code: r.code },
-      update: { name: r.name, description: r.description, level: r.level, isSystem: true },
-      create: {
-        code: r.code,
-        name: r.name,
-        description: r.description,
-        level: r.level,
-        isSystem: true,
-      },
-    });
-    for (const pk of r.permissionKeys) {
-      const permissionId = permByKey.get(pk);
-      if (permissionId) {
-        await prisma.rolePermission.upsert({
-          where: { roleId_permissionId: { roleId: role.id, permissionId } },
-          update: { scope: r.defaultScope ?? 'ALL' },
-          create: { roleId: role.id, permissionId, scope: r.defaultScope ?? 'ALL' },
+    const existing = await prisma.role.findUnique({ where: { code: r.code } });
+    if (!existing) {
+      const created = await prisma.role.create({
+        data: {
+          code: r.code,
+          name: r.name,
+          description: r.description,
+          color: r.color,
+          level: r.level,
+          isSystem: true,
+          isCore: r.isCore,
+          isPreset: true,
+          isProtected: r.isProtected,
+          category: r.category,
+          defaultRoute: r.defaultRoute,
+          isActive: r.defaultActive,
+        },
+      });
+      const permRows = r.permissionKeys
+        .map((pk) => permByKey.get(pk))
+        .filter((permissionId): permissionId is string => Boolean(permissionId))
+        .map((permissionId) => ({
+          roleId: created.id,
+          permissionId,
+          scope: r.defaultScope ?? 'ALL',
+        }));
+      if (permRows.length > 0) {
+        await prisma.rolePermission.createMany({
+          data: permRows,
+          skipDuplicates: true,
         });
       }
+    } else {
+      // Strictly idempotent: preserve SUPER_ADMIN changes to isActive, name, description,
+      // level, isProtected, defaultRoute, and customized RolePermission rows.
+      await prisma.role.update({
+        where: { id: existing.id },
+        data: {
+          isSystem: true,
+          isCore: r.isCore,
+          isPreset: true,
+          ...(existing.color == null ? { color: r.color } : {}),
+          ...(existing.defaultRoute == null ? { defaultRoute: r.defaultRoute } : {}),
+          ...(existing.category === 'CUSTOM' ? { category: r.category } : {}),
+        },
+      });
     }
   }
 

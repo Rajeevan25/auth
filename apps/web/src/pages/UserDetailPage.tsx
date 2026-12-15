@@ -596,7 +596,7 @@ export const UserDetailPage: React.FC = () => {
                   {canManageCustomRoles && (
                     <div className="lg:col-span-2">
                       <SectionCard
-                        title={`Custom Roles (${userCustomRolesQuery.data?.length ?? 0})`}
+                        title={`Additional Roles (${userCustomRolesQuery.data?.length ?? 0})`}
                         icon={KeyRound}
                       >
                         <div className="space-y-4">
@@ -628,14 +628,44 @@ export const UserDetailPage: React.FC = () => {
                               onChange={(e) => setNewCustomRoleId(e.target.value)}
                               className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
                             >
-                              <option value="">Select custom role...</option>
-                              {(allRolesForCustomQuery.data ?? [])
-                                .filter((r) => !r.isSystem && r.isActive)
-                                .map((r) => (
-                                  <option key={r.id} value={r.id}>
-                                    {r.name} ({r.code})
-                                  </option>
-                                ))}
+                              <option value="">Select active role...</option>
+                              {(() => {
+                                const assignable = (allRolesForCustomQuery.data ?? []).filter(
+                                  (r) =>
+                                    r.isActive &&
+                                    !r.isCore &&
+                                    r.code !== 'SUPER_ADMIN' &&
+                                    r.code !== 'ADMIN' &&
+                                    r.code !== 'EMPLOYEE' &&
+                                    r.code !== user?.role &&
+                                    (actorRole === 'SUPER_ADMIN' ||
+                                      (!r.isProtected && r.level < 90)),
+                                );
+                                const activePresets = assignable.filter((r) => r.isSystem);
+                                const activeCustom = assignable.filter((r) => !r.isSystem);
+                                return (
+                                  <>
+                                    {activePresets.length > 0 && (
+                                      <optgroup label="Activated Presets">
+                                        {activePresets.map((r) => (
+                                          <option key={r.id} value={r.id}>
+                                            {r.name} ({r.code})
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    )}
+                                    {activeCustom.length > 0 && (
+                                      <optgroup label="Custom Roles">
+                                        {activeCustom.map((r) => (
+                                          <option key={r.id} value={r.id}>
+                                            {r.name} ({r.code})
+                                          </option>
+                                        ))}
+                                      </optgroup>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </select>
                             <input
                               type="datetime-local"
@@ -655,7 +685,7 @@ export const UserDetailPage: React.FC = () => {
                               disabled={saveUserCustomRolesMutation.isPending}
                               className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
                             >
-                              Assign Custom Role
+                              Assign Role
                             </button>
                           </form>
 
