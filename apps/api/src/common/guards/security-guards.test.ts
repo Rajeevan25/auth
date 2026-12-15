@@ -1,10 +1,15 @@
 import { jest } from '@jest/globals';
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ipMatchesCidr } from '../utils/ip-matcher';
 import { IpRuleGuard } from './ip-rule.guard';
 import { MaintenanceGuard } from './maintenance.guard';
 import { PermissionsGuard } from '../../auth/permissions.guard';
+import { RolesGuard } from '../../auth/roles.guard';
 import { signAccessToken } from '../../utils/token.utils';
 
 function makeContext(req: Record<string, unknown>, replyHeaders: Record<string, string> = {}) {
@@ -112,6 +117,63 @@ describe('Security Guards & IP Matcher', () => {
       await expect(
         guard.canActivate(makeContext({ user: { userId: 'sa1', role: 'SUPER_ADMIN' }, headers: {} })),
       ).resolves.toBe(true);
+
+      await expect(
+        guard.canActivate(makeContext({ headers: {} })),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('grants access to EMPLOYEE via assigned custom role permission and supports @RequireAnyPermission', async () => {
+      const reflector = new Reflector();
+      const prisma = {
+        rolePermission: { findMany: jest.fn<any>().mockResolvedValue([]) },
+        userRoleAssignment: {
+          findMany: jest.fn<any>().mockResolvedValue([
+            { role: { permissions: [{ permission: { key: 'payroll.read' }, scope: 'ALL' }] } },
+          ]),
+        },
+      } as any;
+      const guard = new PermissionsGuard(reflector, prisma);
+
+      jest.spyOn(reflector, 'getAllAndOverride').mockImplementation((key) => {
+        if (key === 'isPublic') return false;
+        if (key === 'permissions') return ['payroll.read', 'payroll.approve'];
+        if (key === 'permissionMode') return 'any';
+        return undefined;
+      });
+
+      await expect(
+        guard.canActivate(makeContext({ user: { userId: 'emp-1', role: 'EMPLOYEE' }, headers: {} })),
+      ).resolves.toBe(true);
+    });
+  });
+
+  describe('RolesGuard + StrictRoles', () => {
+    it('defers @Roles to PermissionsGuard when @RequirePermissions is set, but enforces @StrictRoles', () => {
+      const reflector = new Reflector();
+      const guard = new RolesGuard(reflector);
+
+      // Permission-gated route defers to PermissionsGuard
+      jest.spyOn(reflector, 'getAllAndOverride').mockImplementation((key) => {
+        if (key === 'strictRoles') return undefined;
+        if (key === 'permissions') return ['payroll.read'];
+        if (key === 'roles') return ['HR_MANAGER'];
+        return undefined;
+      });
+      expect(guard.canActivate(makeContext({ user: { userId: 'e1', role: 'EMPLOYEE' } }))).toBe(true);
+
+      // StrictRoles blocks non-ADMIN even if permissions are present
+      jest.spyOn(reflector, 'getAllAndOverride').mockImplementation((key) => {
+        if (key === 'strictRoles') return ['ADMIN', 'SUPER_ADMIN'];
+        if (key === 'permissions') return ['admin.roles.write'];
+        return undefined;
+      });
+      expect(() =>
+        guard.canActivate(makeContext({ user: { userId: 'hr1', role: 'HR_MANAGER' } })),
+      ).toThrow(ForbiddenException);
+      expect(
+        guard.canActivate(makeContext({ user: { userId: 'a1', role: 'ADMIN' } })),
+      ).toBe(true);
     });
   });
 });

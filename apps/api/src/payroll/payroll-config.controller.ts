@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   UpdatePayrollConfigDto,
@@ -17,30 +17,20 @@ import {
 } from './dto/payroll.dto';
 import { PayrollConfigService } from './payroll-config.service';
 
-const PAYROLL_HR_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.HR_MANAGER,
-  UserRole.HR_EXECUTIVE,
-  UserRole.FINANCE_MANAGER,
-];
-
-const PAYROLL_ADMIN_ROLES = [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER];
-
 @Controller('payroll/config')
 @UseGuards(AuthGuard, RolesGuard)
 export class PayrollConfigController {
   constructor(private readonly configService: PayrollConfigService) {}
 
   @Get()
-  @Roles(...PAYROLL_HR_ROLES)
+  @RequirePermissions('payroll.read')
   async getConfig() {
     const config = await this.configService.getConfig();
     return { success: true, config };
   }
 
   @Patch()
-  @Roles(...PAYROLL_ADMIN_ROLES)
+  @RequirePermissions('payroll.config.manage')
   async updateConfig(
     @Body(new ZodValidationPipe(updatePayrollConfigSchema)) body: UpdatePayrollConfigDto,
   ) {
@@ -49,14 +39,14 @@ export class PayrollConfigController {
   }
 
   @Get('grades')
-  @Roles(...PAYROLL_HR_ROLES)
+  @RequirePermissions('payroll.read')
   async listGrades() {
     const grades = await this.configService.listGrades();
     return { success: true, grades };
   }
 
   @Post('grades')
-  @Roles(...PAYROLL_ADMIN_ROLES)
+  @RequirePermissions('payroll.config.manage')
   async upsertGrade(
     @Body(new ZodValidationPipe(upsertSalaryGradeSchema)) body: UpsertSalaryGradeDto,
   ) {
@@ -65,7 +55,7 @@ export class PayrollConfigController {
   }
 
   @Post('bands')
-  @Roles(...PAYROLL_ADMIN_ROLES)
+  @RequirePermissions('payroll.config.manage')
   async upsertBand(
     @Body(new ZodValidationPipe(upsertSalaryBandSchema)) body: UpsertSalaryBandDto,
   ) {
@@ -74,14 +64,14 @@ export class PayrollConfigController {
   }
 
   @Get('components')
-  @Roles(...PAYROLL_HR_ROLES)
+  @RequirePermissions('payroll.read')
   async listComponents(@Query('includeInactive') includeInactive?: string) {
     const components = await this.configService.listComponents(includeInactive === 'true');
     return { success: true, components };
   }
 
   @Post('components')
-  @Roles(...PAYROLL_ADMIN_ROLES)
+  @RequirePermissions('payroll.config.manage')
   async upsertComponent(
     @Body(new ZodValidationPipe(upsertSalaryComponentSchema)) body: UpsertSalaryComponentDto,
   ) {
@@ -90,14 +80,14 @@ export class PayrollConfigController {
   }
 
   @Get('tax-slabs')
-  @Roles(...PAYROLL_HR_ROLES)
+  @RequirePermissions('payroll.read')
   async listTaxSlabSets() {
     const taxSlabSets = await this.configService.listTaxSlabSets();
     return { success: true, taxSlabSets };
   }
 
   @Post('tax-slabs')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('payroll.config.manage')
   async upsertTaxSlabSet(
     @Body(new ZodValidationPipe(upsertTaxSlabSetSchema)) body: UpsertTaxSlabSetDto,
   ) {

@@ -12,14 +12,14 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { Roles, RolesGuard, StrictRoles } from '../auth/roles.guard';
 import { AuditService } from '../audit/audit.service';
 import { ActorContext } from '../admin-console/admin-console.service';
 import { SuperAdminService } from './super-admin.service';
 
 @Controller('super-admin')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(UserRole.SUPER_ADMIN)
+@StrictRoles(UserRole.SUPER_ADMIN)
 export class SuperAdminController {
   constructor(
     private readonly service: SuperAdminService,

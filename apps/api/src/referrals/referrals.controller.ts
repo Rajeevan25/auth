@@ -9,15 +9,19 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { ReferralsService } from './referrals.service';
 
 @Controller('referrals')
 @UseGuards(AuthGuard, RolesGuard)
 export class ReferralsController {
-  constructor(private readonly service: ReferralsService) {}
+  constructor(
+    private readonly service: ReferralsService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('campaigns')
   async campaigns(@Query('all') all?: string) {
@@ -28,7 +32,7 @@ export class ReferralsController {
   }
 
   @Post('campaigns')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.RECRUITER)
+  @RequirePermissions('referrals.manage')
   async createCampaign(
     @Body()
     body: {
@@ -52,15 +56,13 @@ export class ReferralsController {
 
   @Get()
   async list(@Req() req: AuthenticatedRequest, @Query('scope') scope?: string) {
-    const isHrOrRecruiter = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.HR_EXECUTIVE,
-        UserRole.RECRUITER,
-      ] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHrOrRecruiter = Boolean(
+      perms['referrals.manage'] || perms['recruitment.read'],
+    );
 
     return {
       success: true,
@@ -93,13 +95,7 @@ export class ReferralsController {
   }
 
   @Patch(':id/status')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.RECRUITER,
-  )
+  @RequireAnyPermission('referrals.manage', 'recruitment.manage')
   async updateStatus(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

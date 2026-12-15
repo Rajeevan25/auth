@@ -82,16 +82,44 @@ export interface OrgChartNode {
   designation: { id: string; name: string } | null;
 }
 
+export type PermissionScope = 'OWN' | 'TEAM' | 'DEPARTMENT' | 'ENTITY' | 'ALL';
+
+export interface RolePermissionAssignment {
+  key: string;
+  scope: PermissionScope;
+}
+
+export interface RoleMemberAssignmentItem {
+  assignmentId: string;
+  userId: string;
+  expiresAt: string | null;
+  reason: string | null;
+  createdAt: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    isActive: boolean;
+    department: { id: string; name: string; code: string } | null;
+  };
+}
+
 export interface RoleWithPermissions {
   id: string;
   code: string;
   name: string;
   description: string | null;
+  color: string | null;
   isSystem: boolean;
   level: number;
   isActive: boolean;
+  primaryUserCount: number;
+  assignedUserCount: number;
   userCount: number;
   permissionKeys: string[];
+  permissionAssignments: RolePermissionAssignment[];
+  assignedUsers?: RoleMemberAssignmentItem[];
 }
 
 export interface PermissionItem {
@@ -99,6 +127,34 @@ export interface PermissionItem {
   key: string;
   module: string;
   description: string | null;
+  superAdminOnly?: boolean;
+}
+
+export interface UserCustomRoleAssignmentItem {
+  id: string;
+  roleId: string;
+  expiresAt: string | null;
+  reason: string | null;
+  assignedById: string | null;
+  createdAt: string;
+  role: {
+    id: string;
+    code: string;
+    name: string;
+    description: string | null;
+    color: string | null;
+    level: number;
+    isActive: boolean;
+    isSystem: boolean;
+  };
+}
+
+export interface DirectoryUserLite {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  department: { id: string; name: string; code: string } | null;
 }
 
 export interface AuditLogEntry {
@@ -160,8 +216,32 @@ export const getOrgChart = () =>
 export const listInvites = () =>
   apiClient.get<{ success: boolean; invites: AdminDashboardResponse['pendingInvites'] }>('/admin/users/invites');
 
-export const createInvite = (data: { email: string; name?: string; roleCode?: string }) =>
+export const createInvite = (data: {
+  email: string;
+  name?: string;
+  roleCode?: string;
+  customRoleIds?: string[];
+}) =>
   apiClient.post<{ success: boolean; invite: unknown; inviteToken: string }>('/admin/users/invite', data);
+
+export const listAdminDirectoryUsers = () =>
+  apiClient.get<{ success: boolean; users: DirectoryUserLite[] }>('/admin/users/directory');
+
+export const getUserCustomRoles = (userId: string) =>
+  apiClient.get<{
+    success: boolean;
+    user: { id: string; name: string; email: string; role: string };
+    assignments: UserCustomRoleAssignmentItem[];
+  }>(`/admin/users/${userId}/custom-roles`);
+
+export const setUserCustomRoles = (
+  userId: string,
+  assignments: Array<{ roleId: string; expiresAt?: string | null; reason?: string | null }>,
+) =>
+  apiClient.put<{
+    success: boolean;
+    assignments: UserCustomRoleAssignmentItem[];
+  }>(`/admin/users/${userId}/custom-roles`, { assignments });
 
 export const revokeInvite = (id: string) =>
   apiClient.delete<{ success: boolean }>(`/admin/users/invites/${id}`);
@@ -194,20 +274,68 @@ export const listRolesAndPermissions = () =>
     permissions: PermissionItem[];
   }>('/admin/roles');
 
+export const getRoleDetail = (roleId: string) =>
+  apiClient.get<{ success: boolean; role: RoleWithPermissions }>(`/admin/roles/${roleId}`);
+
 export const createCustomRole = (data: {
   code: string;
   name: string;
   description?: string;
+  color?: string;
   level?: number;
+  isActive?: boolean;
+  permissions?: RolePermissionAssignment[];
 }) => apiClient.post<{ success: boolean; role: RoleWithPermissions }>('/admin/roles', data);
 
-export const updateRolePermissions = (roleId: string, permissionKeys: string[]) =>
-  apiClient.put<{ success: boolean }>(`/admin/roles/${roleId}/permissions`, {
-    permissionKeys,
-  });
+export const updateRole = (
+  roleId: string,
+  data: { name?: string; description?: string | null; color?: string | null; level?: number },
+) => apiClient.patch<{ success: boolean; role: RoleWithPermissions }>(`/admin/roles/${roleId}`, data);
 
-export const deleteCustomRole = (roleId: string) =>
-  apiClient.delete<{ success: boolean }>(`/admin/roles/${roleId}`);
+export const updateRoleStatus = (roleId: string, isActive: boolean) =>
+  apiClient.patch<{ success: boolean; role: RoleWithPermissions }>(
+    `/admin/roles/${roleId}/status`,
+    { isActive },
+  );
+
+export const updateRolePermissions = (
+  roleId: string,
+  permissions: RolePermissionAssignment[] | string[],
+) => {
+  const payload =
+    permissions.length > 0 && typeof permissions[0] === 'string'
+      ? { permissionKeys: permissions as string[] }
+      : { permissions: permissions as RolePermissionAssignment[] };
+  return apiClient.put<{
+    success: boolean;
+    roleId: string;
+    permissionKeys: string[];
+    permissionAssignments: RolePermissionAssignment[];
+  }>(`/admin/roles/${roleId}/permissions`, payload);
+};
+
+export const cloneRole = (
+  sourceRoleId: string,
+  data: { code: string; name: string; description?: string; color?: string; level?: number },
+) =>
+  apiClient.post<{ success: boolean; role: RoleWithPermissions }>(
+    `/admin/roles/${sourceRoleId}/clone`,
+    data,
+  );
+
+export const setRoleUsers = (
+  roleId: string,
+  assignments: Array<{ userId: string; expiresAt?: string | null; reason?: string | null }>,
+) =>
+  apiClient.put<{ success: boolean; role: RoleWithPermissions }>(
+    `/admin/roles/${roleId}/users`,
+    { assignments },
+  );
+
+export const deleteCustomRole = (roleId: string, force = false) =>
+  apiClient.delete<{ success: boolean; deleted: boolean; unassignedCount?: number }>(
+    `/admin/roles/${roleId}${force ? '?force=true' : ''}`,
+  );
 
 export const getAdminAuditLogs = (params?: {
   action?: string;

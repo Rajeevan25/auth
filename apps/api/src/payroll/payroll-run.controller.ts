@@ -9,9 +9,10 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { PayrollRunStatus, UserRole } from '@prisma/client';
+import { PayrollRunStatus } from '@prisma/client';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   CreatePayrollRunDto,
@@ -21,48 +22,27 @@ import {
 } from './dto/payroll.dto';
 import { PayrollRunService } from './payroll-run.service';
 
-const HR_PAYROLL_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.HR_MANAGER,
-  UserRole.HR_EXECUTIVE,
-];
-
-const APPROVAL_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.HR_MANAGER,
-  UserRole.FINANCE_MANAGER,
-];
-
-const PAYMENT_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.FINANCE_MANAGER,
-  UserRole.FINANCE_EXECUTIVE,
-];
-
 @Controller('payroll/runs')
 @UseGuards(AuthGuard, RolesGuard)
 export class PayrollRunController {
   constructor(private readonly runService: PayrollRunService) {}
 
   @Get()
-  @Roles(...HR_PAYROLL_ROLES, UserRole.FINANCE_MANAGER, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('payroll.read')
   async listRuns(@Query('status') status?: PayrollRunStatus) {
     const runs = await this.runService.listRuns({ status });
     return { success: true, runs };
   }
 
   @Get(':id')
-  @Roles(...HR_PAYROLL_ROLES, UserRole.FINANCE_MANAGER, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('payroll.read')
   async getRun(@Param('id', ParseUUIDPipe) id: string) {
     const run = await this.runService.getRunById(id);
     return { success: true, run };
   }
 
   @Post()
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.manage')
   async createRun(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(createPayrollRunSchema)) body: CreatePayrollRunDto,
@@ -72,14 +52,14 @@ export class PayrollRunController {
   }
 
   @Post(':id/calculate')
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.manage')
   async calculateRun(@Param('id', ParseUUIDPipe) id: string) {
     const run = await this.runService.calculateRun(id);
     return { success: true, message: 'Payroll run calculated', run };
   }
 
   @Post(':id/submit-approval')
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.manage')
   async submitForApproval(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -90,7 +70,7 @@ export class PayrollRunController {
   }
 
   @Post(':id/return')
-  @Roles(...APPROVAL_ROLES)
+  @RequirePermissions('payroll.approve')
   async returnRun(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -101,7 +81,7 @@ export class PayrollRunController {
   }
 
   @Post(':id/approve')
-  @Roles(...APPROVAL_ROLES)
+  @RequirePermissions('payroll.approve')
   async approveRun(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -112,7 +92,7 @@ export class PayrollRunController {
   }
 
   @Post(':id/initiate-payment')
-  @Roles(...PAYMENT_ROLES)
+  @RequirePermissions('payroll.pay')
   async initiatePayment(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -123,7 +103,7 @@ export class PayrollRunController {
   }
 
   @Post(':id/mark-paid')
-  @Roles(...PAYMENT_ROLES)
+  @RequirePermissions('payroll.pay')
   async markPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -134,7 +114,7 @@ export class PayrollRunController {
   }
 
   @Post(':id/finalize')
-  @Roles(...APPROVAL_ROLES)
+  @RequirePermissions('payroll.approve')
   async finalizeRun(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -145,7 +125,7 @@ export class PayrollRunController {
   }
 
   @Post(':id/cancel')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('payroll.approve')
   async cancelRun(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,

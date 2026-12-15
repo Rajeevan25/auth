@@ -11,11 +11,11 @@ import {
 import {
   SettlementComponentType,
   SettlementDirection,
-  UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { SettlementService } from './settlement.service';
 
@@ -52,40 +52,21 @@ export class SettlementController {
   constructor(private readonly service: SettlementService) {}
 
   @Post('exit-case/:exitCaseId')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-  )
+  @RequireAnyPermission('offboarding.read', 'settlement.approve')
   async createOrGet(@Param('exitCaseId') exitCaseId: string) {
     const data = await this.service.createOrGetForExitCase(exitCaseId);
     return { success: true, data };
   }
 
   @Get(':id')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-    UserRole.FINANCE_EXECUTIVE,
-  )
+  @RequireAnyPermission('offboarding.read', 'settlement.verify')
   async getById(@Param('id') id: string) {
     const data = await this.service.getById(id);
     return { success: true, data };
   }
 
   @Post(':id/components')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-  )
+  @RequireAnyPermission('offboarding.read', 'settlement.approve')
   async addComponent(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -97,21 +78,21 @@ export class SettlementController {
   }
 
   @Delete('components/:componentId')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('settlement.approve')
   async removeComponent(@Param('componentId') componentId: string) {
     const data = await this.service.removeComponent(componentId);
     return { success: true, data };
   }
 
   @Post(':id/hr-review')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('settlement.prepare')
   async hrReview(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const data = await this.service.submitHrReview(id, req.user!.userId);
     return { success: true, data };
   }
 
   @Post(':id/finance-verify')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FINANCE_MANAGER, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('settlement.verify')
   async financeVerify(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const data = await this.service.verifyFinanceAndSubmitApproval(
       id,
@@ -122,7 +103,7 @@ export class SettlementController {
   }
 
   @Post(':id/payment')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FINANCE_MANAGER, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('settlement.verify')
   async recordPayment(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -139,14 +120,14 @@ export class SettlementController {
   }
 
   @Post(':id/finalize')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('settlement.approve')
   async finalize(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const data = await this.service.finalize(id, req.user!.userId);
     return { success: true, data };
   }
 
   @Post(':id/adjustments')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FINANCE_MANAGER, UserRole.HR_MANAGER)
+  @RequirePermissions('settlement.approve')
   async adjust(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

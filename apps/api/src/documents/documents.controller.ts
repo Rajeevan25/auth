@@ -8,11 +8,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { DocumentSensitivity, UserRole } from '@prisma/client';
+import { DocumentSensitivity } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { DocumentsService } from './documents.service';
 
 const createCategorySchema = z.object({
@@ -50,10 +52,13 @@ const requestSchema = z.object({
 @Controller('documents')
 @UseGuards(AuthGuard, RolesGuard)
 export class DocumentsController {
-  constructor(private readonly service: DocumentsService) {}
+  constructor(
+    private readonly service: DocumentsService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('documents.read')
   async overview() {
     const data = await this.service.getOverview();
     return { success: true, data };
@@ -66,7 +71,7 @@ export class DocumentsController {
   }
 
   @Post('categories')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('documents.verify')
   async createCategory(
     @Body(new ZodValidationPipe(createCategorySchema))
     body: z.infer<typeof createCategorySchema>,
@@ -102,7 +107,7 @@ export class DocumentsController {
   }
 
   @Post('versions/:versionId/verify')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('documents.read')
   async verify(
     @Req() req: AuthenticatedRequest,
     @Param('versionId') versionId: string,
@@ -129,15 +134,17 @@ export class DocumentsController {
 
   @Get('requests')
   async listRequests(@Req() req: AuthenticatedRequest, @Query('employeeId') employeeId?: string) {
-    const isHr = (
-      [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHr = Boolean(perms['documents.read']);
     const data = await this.service.listRequests(isHr ? employeeId : req.user!.userId);
     return { success: true, data };
   }
 
   @Post('requests')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('documents.read')
   async createRequest(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(requestSchema)) body: z.infer<typeof requestSchema>,
@@ -147,7 +154,7 @@ export class DocumentsController {
   }
 
   @Get('access-logs')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('documents.verify')
   async accessLogs(@Query('documentId') documentId?: string) {
     const data = await this.service.listAccessLogs(documentId);
     return { success: true, data };

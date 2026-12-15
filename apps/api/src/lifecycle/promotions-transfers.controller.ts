@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { EntitySettlementMode, ServiceContinuityMode, UserRole } from '@prisma/client';
+import { EntitySettlementMode, ServiceContinuityMode } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PromotionsTransfersService } from './promotions-transfers.service';
 
@@ -57,13 +58,7 @@ export class PromotionsTransfersController {
   }
 
   @Post('promotions')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('promotions.request')
   async createPromotion(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(promotionSchema)) body: z.infer<typeof promotionSchema>,
@@ -77,13 +72,7 @@ export class PromotionsTransfersController {
   }
 
   @Post('transfers')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('promotions.request')
   async createTransfer(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(transferSchema)) body: z.infer<typeof transferSchema>,

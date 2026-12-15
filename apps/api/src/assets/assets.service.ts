@@ -192,6 +192,7 @@ export class AssetsService implements OnModuleInit {
           [UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
         ).includes(actorRole);
       } else {
+        const now = new Date();
         const [primaryMatch, assignedMatch] = await Promise.all([
           this.prisma.rolePermission.findFirst({
             where: {
@@ -203,6 +204,7 @@ export class AssetsService implements OnModuleInit {
           this.prisma.userRoleAssignment.findFirst({
             where: {
               userId: actorUserId,
+              OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
               role: {
                 isActive: true,
                 permissions: { some: { permissionId: perm.id } },

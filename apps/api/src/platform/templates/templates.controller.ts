@@ -9,11 +9,12 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../../auth/auth.guard';
-import { Roles, RolesGuard } from '../../auth/roles.guard';
+import { RequirePermissions } from '../../auth/permissions.guard';
+import { RolesGuard } from '../../auth/roles.guard';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { AccessScopeService } from '../access/access-scope.service';
 import { TemplatesService } from './templates.service';
 
 const createTemplateSchema = z.object({
@@ -41,10 +42,13 @@ const voidSchema = z.object({
 @Controller('templates')
 @UseGuards(AuthGuard, RolesGuard)
 export class TemplatesController {
-  constructor(private readonly templatesService: TemplatesService) {}
+  constructor(
+    private readonly templatesService: TemplatesService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('templates.read')
   async list(
     @Query('category') category?: string,
     @Query('legalEntityId') legalEntityId?: string,
@@ -54,7 +58,7 @@ export class TemplatesController {
   }
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('templates.manage')
   async create(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(createTemplateSchema)) body: z.infer<typeof createTemplateSchema>,
@@ -67,7 +71,7 @@ export class TemplatesController {
   }
 
   @Post(':id/versions')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('templates.manage')
   async createVersion(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(updateBodySchema)) body: z.infer<typeof updateBodySchema>,
@@ -77,7 +81,7 @@ export class TemplatesController {
   }
 
   @Patch('versions/:versionId')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('templates.manage')
   async updateDraft(
     @Param('versionId') versionId: string,
     @Body(new ZodValidationPipe(updateBodySchema)) body: z.infer<typeof updateBodySchema>,
@@ -87,7 +91,7 @@ export class TemplatesController {
   }
 
   @Post('versions/:versionId/publish')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('templates.manage')
   async publish(
     @Req() req: AuthenticatedRequest,
     @Param('versionId') versionId: string,
@@ -97,7 +101,7 @@ export class TemplatesController {
   }
 
   @Post('versions/:versionId/preview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('templates.read')
   async preview(
     @Param('versionId') versionId: string,
     @Body(new ZodValidationPipe(previewSchema)) body: z.infer<typeof previewSchema>,
@@ -113,14 +117,11 @@ export class TemplatesController {
     @Query('subjectType') subjectType?: string,
     @Query('subjectId') subjectId?: string,
   ) {
-    const isHrOrAdmin = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.HR_EXECUTIVE,
-      ] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHrOrAdmin = Boolean(perms['templates.read'] || perms['templates.manage']);
 
     const effectiveEmployeeId = isHrOrAdmin ? employeeId : req.user!.userId;
     const data = await this.templatesService.listGeneratedDocuments({
@@ -132,7 +133,7 @@ export class TemplatesController {
   }
 
   @Post('generated/:id/void')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('templates.manage')
   async voidDoc(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(voidSchema)) body: z.infer<typeof voidSchema>,

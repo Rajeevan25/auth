@@ -1,20 +1,13 @@
 import { Controller, Get, Param, ParseUUIDPipe, Post, Req, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { FinanceOperationsService } from './finance-operations.service';
 import { FinanceOverviewService } from './finance-overview.service';
 
-const FINANCE_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.FINANCE_MANAGER,
-  UserRole.FINANCE_EXECUTIVE,
-];
-
 @Controller('finance')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(...FINANCE_ROLES)
+@RequirePermissions('finance.read')
 export class FinanceOperationsController {
   constructor(
     private readonly opsService: FinanceOperationsService,

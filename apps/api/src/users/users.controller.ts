@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -13,8 +14,10 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { ForbiddenError } from '../utils/errors';
 import {
   CreateUserDto,
@@ -47,7 +50,10 @@ const ADMIN_HR_ROLES = [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGE
 @Controller('users')
 @UseGuards(AuthGuard, RolesGuard)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    @Optional() private readonly accessScope?: AccessScopeService,
+  ) {}
 
   @Get('me/profile')
   async getMyProfile(@Req() req: AuthenticatedRequest) {
@@ -75,7 +81,7 @@ export class UsersController {
   }
 
   @Get()
-  @Roles(...DIRECTORY_ROLES)
+  @RequirePermissions('users.directory.read')
   async findAll(
     @Req() req: AuthenticatedRequest,
     @Query(new ZodValidationPipe(listUsersQuerySchema)) query: ListUsersQueryDto,
@@ -98,7 +104,11 @@ export class UsersController {
   ) {
     const actorRole = req.user?.role as UserRole;
     const isSelf = req.user?.userId === id;
-    const canViewDirectory = (DIRECTORY_ROLES as readonly string[]).includes(actorRole);
+    let canViewDirectory = (DIRECTORY_ROLES as readonly string[]).includes(actorRole);
+    if (!canViewDirectory && !isSelf && req.user?.userId && this.accessScope) {
+      const perms = await this.accessScope.getUserPermissions(req.user.userId, actorRole);
+      canViewDirectory = Boolean(perms['users.directory.read'] || perms['users.manage']);
+    }
 
     if (!isSelf && !canViewDirectory) {
       throw new ForbiddenError('You do not have permission to view this user profile');
@@ -127,7 +137,7 @@ export class UsersController {
   }
 
   @Post()
-  @Roles(...ADMIN_HR_ROLES)
+  @RequirePermissions('users.manage')
   async create(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(createUserSchema)) body: CreateUserDto,
@@ -144,7 +154,7 @@ export class UsersController {
   }
 
   @Patch(':id')
-  @Roles(...ADMIN_HR_ROLES)
+  @RequirePermissions('users.manage')
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -159,7 +169,7 @@ export class UsersController {
   }
 
   @Patch(':id/org')
-  @Roles(...ADMIN_HR_ROLES)
+  @RequirePermissions('users.manage')
   async updateOrg(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,
@@ -179,7 +189,7 @@ export class UsersController {
   }
 
   @Patch(':id/status')
-  @Roles(...ADMIN_HR_ROLES)
+  @RequirePermissions('users.manage')
   async updateStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,

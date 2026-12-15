@@ -1,16 +1,21 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { BenefitCategory, UserRole } from '@prisma/client';
+import { BenefitCategory } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { BenefitsService } from './benefits.service';
 
 @Controller('benefits')
 @UseGuards(AuthGuard, RolesGuard)
 export class BenefitsController {
-  constructor(private readonly service: BenefitsService) {}
+  constructor(
+    private readonly service: BenefitsService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('benefits.manage')
   async overview() {
     return { success: true, data: await this.service.getOverview() };
   }
@@ -21,7 +26,7 @@ export class BenefitsController {
   }
 
   @Post('plans')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('benefits.manage')
   async createPlan(
     @Body()
     body: {
@@ -38,9 +43,11 @@ export class BenefitsController {
 
   @Get('enrolments')
   async enrolments(@Req() req: AuthenticatedRequest) {
-    const isHr = (
-      [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHr = Boolean(perms['benefits.manage']);
     return {
       success: true,
       data: await this.service.listEnrolments(isHr ? undefined : req.user!.userId),

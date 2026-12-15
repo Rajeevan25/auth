@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
-  KeyRound,
   Lock,
   MailPlus,
   Plus,
@@ -12,10 +11,8 @@ import {
 } from 'lucide-react';
 import { AdminConsoleLayout } from './AdminConsoleLayout';
 import {
-  createCustomRole,
   createGroup,
   createInvite,
-  deleteCustomRole,
   deleteGroup,
   listGroups,
   listInvites,
@@ -25,8 +22,8 @@ import {
   revokeInvite,
   revokeSession,
   unlockUserAccount,
-  updateRolePermissions,
 } from '../../lib/admin-console-api';
+import { RolesPermissionsWorkspace } from '../../components/admin/RolesPermissionsWorkspace';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type AccessSection = 'invites' | 'groups' | 'roles' | 'sessions' | 'lockouts';
@@ -42,13 +39,26 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
     queryFn: () => listInvites().then((r) => r.data.invites),
     enabled: section === 'invites',
   });
-  const [inviteForm, setInviteForm] = useState({ email: '', name: '', roleCode: 'EMPLOYEE' });
+  const inviteRolesQuery = useQuery({
+    queryKey: ['admin-roles'],
+    queryFn: () => listRolesAndPermissions().then((r) => r.data),
+    enabled: section === 'invites',
+  });
+  const activeCustomRoles = (inviteRolesQuery.data?.roles ?? []).filter(
+    (r) => !r.isSystem && r.isActive,
+  );
+  const [inviteForm, setInviteForm] = useState<{
+    email: string;
+    name: string;
+    roleCode: string;
+    customRoleIds: string[];
+  }>({ email: '', name: '', roleCode: 'EMPLOYEE', customRoleIds: [] });
   const [lastToken, setLastToken] = useState('');
   const inviteMutation = useMutation({
     mutationFn: () => createInvite(inviteForm),
     onSuccess: (res) => {
       setLastToken(res.data.inviteToken);
-      setInviteForm({ email: '', name: '', roleCode: 'EMPLOYEE' });
+      setInviteForm({ email: '', name: '', roleCode: 'EMPLOYEE', customRoleIds: [] });
       qc.invalidateQueries({ queryKey: ['admin-invites'] });
     },
   });
@@ -74,30 +84,6 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
   const deleteGroupMutation = useMutation({
     mutationFn: (id: string) => deleteGroup(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-groups'] }),
-  });
-
-  // Roles & Permissions
-  const rolesQuery = useQuery({
-    queryKey: ['admin-roles'],
-    queryFn: () => listRolesAndPermissions().then((r) => r.data),
-    enabled: section === 'roles',
-  });
-  const [newRole, setNewRole] = useState({ code: '', name: '', description: '' });
-  const createRoleMutation = useMutation({
-    mutationFn: () => createCustomRole(newRole),
-    onSuccess: () => {
-      setNewRole({ code: '', name: '', description: '' });
-      qc.invalidateQueries({ queryKey: ['admin-roles'] });
-    },
-  });
-  const togglePermMutation = useMutation({
-    mutationFn: ({ roleId, keys }: { roleId: string; keys: string[] }) =>
-      updateRolePermissions(roleId, keys),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-roles'] }),
-  });
-  const deleteRoleMutation = useMutation({
-    mutationFn: (id: string) => deleteCustomRole(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-roles'] }),
   });
 
   // Sessions
@@ -168,6 +154,7 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
                 <option value="EMPLOYEE">EMPLOYEE</option>
                 <option value="TEAM_LEAD">TEAM_LEAD</option>
                 <option value="MANAGER">MANAGER</option>
+                <option value="RECRUITER">RECRUITER</option>
                 <option value="HR_EXECUTIVE">HR_EXECUTIVE</option>
                 <option value="HR_MANAGER">HR_MANAGER</option>
                 <option value="FINANCE_EXECUTIVE">FINANCE_EXECUTIVE</option>
@@ -181,6 +168,40 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
               >
                 Send Invite
               </button>
+              {activeCustomRoles.length > 0 && (
+                <div className="sm:col-span-4 pt-1 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-500">
+                    Optional Custom Roles:
+                  </span>
+                  {activeCustomRoles.map((cr) => {
+                    const selected = inviteForm.customRoleIds.includes(cr.id);
+                    return (
+                      <label
+                        key={cr.id}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
+                          selected
+                            ? 'bg-indigo-500/10 border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          onChange={() =>
+                            setInviteForm((p) => ({
+                              ...p,
+                              customRoleIds: selected
+                                ? p.customRoleIds.filter((id) => id !== cr.id)
+                                : [...p.customRoleIds, cr.id],
+                            }))
+                          }
+                        />
+                        {cr.name}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </form>
 
             {lastToken && (
@@ -292,126 +313,7 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
           </>
         )}
 
-        {section === 'roles' && (
-          <>
-            <div>
-              <h1 className="text-2xl font-bold flex items-center gap-2">
-                <KeyRound className="w-6 h-6 text-indigo-500" />
-                Roles & Permissions Matrix
-              </h1>
-              <p className="text-sm text-slate-500">
-                Create custom roles and toggle granular permissions per role.
-              </p>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                createRoleMutation.mutate();
-              }}
-              className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-3"
-            >
-              <input
-                required
-                placeholder="Code (e.g. IT_AUDITOR)"
-                value={newRole.code}
-                onChange={(e) => setNewRole((p) => ({ ...p, code: e.target.value }))}
-                className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-              />
-              <input
-                required
-                placeholder="Display Name"
-                value={newRole.name}
-                onChange={(e) => setNewRole((p) => ({ ...p, name: e.target.value }))}
-                className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-              />
-              <input
-                placeholder="Description"
-                value={newRole.description}
-                onChange={(e) =>
-                  setNewRole((p) => ({ ...p, description: e.target.value }))
-                }
-                className="px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 text-sm font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white"
-              >
-                Create Custom Role
-              </button>
-            </form>
-
-            {rolesQuery.isLoading ? (
-              <LoadingSpinner />
-            ) : (
-              <div className="space-y-4">
-                {(rolesQuery.data?.roles ?? []).map((role) => (
-                  <div
-                    key={role.id}
-                    className="p-5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-bold text-sm">{role.name}</h3>
-                          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
-                            {role.code}
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            ({role.userCount} users)
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500">{role.description}</p>
-                      </div>
-                      {!role.isSystem && (
-                        <button
-                          type="button"
-                          onClick={() => deleteRoleMutation.mutate(role.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-500"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {(rolesQuery.data?.permissions ?? []).map((perm) => {
-                        const checked = role.permissionKeys.includes(perm.key);
-                        const disabled = role.code === 'SUPER_ADMIN';
-                        return (
-                          <label
-                            key={perm.id}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs cursor-pointer transition ${
-                              checked
-                                ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-300'
-                                : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-500'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              disabled={disabled}
-                              checked={checked}
-                              onChange={() => {
-                                const next = checked
-                                  ? role.permissionKeys.filter((k) => k !== perm.key)
-                                  : [...role.permissionKeys, perm.key];
-                                togglePermMutation.mutate({
-                                  roleId: role.id,
-                                  keys: next,
-                                });
-                              }}
-                            />
-                            {perm.key}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
+        {section === 'roles' && <RolesPermissionsWorkspace mode="admin" />}
 
         {section === 'sessions' && (
           <>

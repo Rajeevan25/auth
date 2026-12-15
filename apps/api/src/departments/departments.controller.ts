@@ -13,7 +13,8 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { WorkUserContext } from '../work-access/work-access.types';
 import { DepartmentGovernanceService } from './department-governance.service';
@@ -115,7 +116,7 @@ export class DepartmentsController {
   }
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.departments.manage')
   async create(@Body(new ZodValidationPipe(createDepartmentSchema)) body: CreateDepartmentDto) {
     const department = await this.departmentsService.create(body);
     return {
@@ -126,7 +127,7 @@ export class DepartmentsController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.departments.manage')
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateDepartmentSchema)) body: UpdateDepartmentDto,
@@ -140,7 +141,7 @@ export class DepartmentsController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.departments.manage')
   async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     const department = await this.departmentsService.deactivate(id);
     return {

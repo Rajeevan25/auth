@@ -12,16 +12,10 @@ import {
 import { BudgetPeriodType, BudgetScopeType, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { FinanceService } from './finance.service';
-
-const FINANCE_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.FINANCE_MANAGER,
-  UserRole.FINANCE_EXECUTIVE,
-];
 
 const createCostCenterSchema = z.object({
   code: z.string().min(2).max(30),
@@ -63,7 +57,7 @@ export class FinanceController {
   }
 
   @Post('cost-centers')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.manage')
   async createCostCenter(
     @Body(new ZodValidationPipe(createCostCenterSchema))
     body: z.infer<typeof createCostCenterSchema>,
@@ -73,7 +67,7 @@ export class FinanceController {
   }
 
   @Get('budgets')
-  @Roles(...FINANCE_ROLES, UserRole.HR_MANAGER, UserRole.MANAGER)
+  @RequireAnyPermission('finance.read', 'hr.overview.read', 'department.view')
   async listBudgets(@Query('fiscalYear') fiscalYear?: string) {
     const year = fiscalYear ? Number.parseInt(fiscalYear, 10) : undefined;
     const budgets = await this.financeService.listBudgets(Number.isFinite(year) ? year : undefined);
@@ -81,7 +75,7 @@ export class FinanceController {
   }
 
   @Post('budgets')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.manage')
   async createBudget(
     @Body(new ZodValidationPipe(createBudgetSchema)) body: z.infer<typeof createBudgetSchema>,
     @Req() req: AuthenticatedRequest,
@@ -91,7 +85,7 @@ export class FinanceController {
   }
 
   @Post('budgets/:id/freeze')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.manage')
   async toggleFreeze(
     @Param('id', ParseUUIDPipe) id: string,
     @Body('freeze') freeze: boolean,
@@ -101,7 +95,7 @@ export class FinanceController {
   }
 
   @Post('budgets/transfer')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.manage')
   async transferBudget(
     @Body(new ZodValidationPipe(transferBudgetSchema))
     body: z.infer<typeof transferBudgetSchema>,
@@ -115,7 +109,7 @@ export class FinanceController {
   }
 
   @Get('journals')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.read')
   async listJournals() {
     const journals = await this.financeService.listJournals();
     return { success: true, journals };

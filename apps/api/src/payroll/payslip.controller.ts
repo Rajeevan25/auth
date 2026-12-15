@@ -10,19 +10,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { PayslipPaymentStatus, UserRole } from '@prisma/client';
+import { PayslipPaymentStatus } from '@prisma/client';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ReissuePayslipDto, reissuePayslipSchema } from './dto/payroll.dto';
 import { PayslipService } from './payslip.service';
-
-const HR_PAYROLL_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.HR_MANAGER,
-  UserRole.HR_EXECUTIVE,
-];
 
 @Controller('payroll/payslips')
 @UseGuards(AuthGuard, RolesGuard)
@@ -77,7 +71,7 @@ export class PayslipController {
   // ── HR Payslip Management Endpoints ────────────────────────────────────────
 
   @Get()
-  @Roles(...HR_PAYROLL_ROLES, UserRole.FINANCE_MANAGER, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('payroll.read')
   async listHrPayslips(
     @Query('runId') runId?: string,
     @Query('userId') userId?: string,
@@ -87,14 +81,14 @@ export class PayslipController {
   }
 
   @Post('run/:runId/publish')
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.manage')
   async publishRunPayslips(@Param('runId', ParseUUIDPipe) runId: string) {
     const result = await this.payslipService.publishRunPayslips(runId);
     return { success: true, message: 'Payslips published to employees', ...result };
   }
 
   @Post(':id/reissue')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('payroll.approve')
   async reissuePayslip(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(reissuePayslipSchema)) body: ReissuePayslipDto,

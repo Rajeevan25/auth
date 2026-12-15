@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { RosteringService } from './rostering.service';
 
 @Controller('rostering')
@@ -15,13 +15,13 @@ export class RosteringController {
   }
 
   @Get('rosters')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.MANAGER)
+  @RequirePermissions('rostering.manage')
   async listRosters() {
     return { success: true, data: await this.service.listRosters() };
   }
 
   @Post('rosters')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.MANAGER)
+  @RequirePermissions('rostering.manage')
   async createRoster(
     @Body() body: { name: string; departmentId?: string; periodStart: string; periodEnd: string },
   ) {
@@ -29,7 +29,7 @@ export class RosteringController {
   }
 
   @Post('rosters/:id/assignments')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.MANAGER)
+  @RequirePermissions('rostering.manage')
   async assign(
     @Param('id') id: string,
     @Body() body: { employeeId: string; shiftConfigId: string; workDate: string; isOnCall?: boolean },
@@ -38,7 +38,7 @@ export class RosteringController {
   }
 
   @Post('rosters/:id/publish')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.MANAGER)
+  @RequirePermissions('rostering.manage')
   async publish(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return { success: true, data: await this.service.publishRoster(id, req.user!.userId) };
   }

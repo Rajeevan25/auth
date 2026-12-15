@@ -9,27 +9,27 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { TravelService } from './travel.service';
 
 @Controller('travel')
 @UseGuards(AuthGuard, RolesGuard)
 export class TravelController {
-  constructor(private readonly service: TravelService) {}
+  constructor(
+    private readonly service: TravelService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('requests')
   async list(@Req() req: AuthenticatedRequest, @Query('scope') scope?: string) {
-    const canViewAll = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.FINANCE_MANAGER,
-        UserRole.MANAGER,
-      ] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const canViewAll = Boolean(perms['travel.approve']);
 
     return {
       success: true,
@@ -64,13 +64,7 @@ export class TravelController {
   }
 
   @Patch('requests/:id/review')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.FINANCE_MANAGER,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('travel.approve')
   async review(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

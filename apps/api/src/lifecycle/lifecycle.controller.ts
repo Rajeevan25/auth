@@ -13,11 +13,11 @@ import {
   LifecycleEventStatus,
   LifecycleEventType,
   ServiceContinuityMode,
-  UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { LifecycleApplierService } from './lifecycle-applier.service';
 import { LifecycleService } from './lifecycle.service';
@@ -60,7 +60,7 @@ export class LifecycleController {
   }
 
   @Get('events')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('lifecycle.history.read')
   async listEvents(
     @Query('employeeId') employeeId?: string,
     @Query('legalEntityId') legalEntityId?: string,
@@ -79,13 +79,7 @@ export class LifecycleController {
   }
 
   @Post('events')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequireAnyPermission('lifecycle.events.create', 'promotions.request')
   async createEvent(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(createEventSchema)) body: z.infer<typeof createEventSchema>,
@@ -98,27 +92,21 @@ export class LifecycleController {
   }
 
   @Post('events/:id/submit')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequireAnyPermission('lifecycle.events.create', 'promotions.request')
   async submitEvent(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const data = await this.lifecycleService.submitEvent(id, req.user!.userId, req.ip);
     return { success: true, data };
   }
 
   @Post('events/:id/cancel')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('lifecycle.events.create')
   async cancelEvent(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const data = await this.lifecycleService.cancelEvent(id, req.user!.userId);
     return { success: true, data };
   }
 
   @Post('events/:id/apply')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('lifecycle.events.apply')
   async retryApply(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     const data = await this.applier.applyEvent(id, req.user!.userId);
     return { success: true, data };

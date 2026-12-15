@@ -8,11 +8,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { AssetCondition, AssetStatus, UserRole } from '@prisma/client';
+import { AssetCondition, AssetStatus } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { AssetsService } from './assets.service';
 
 const registerAssetSchema = z.object({
@@ -49,17 +51,20 @@ const returnSchema = z.object({
 @Controller('assets')
 @UseGuards(AuthGuard, RolesGuard)
 export class AssetsController {
-  constructor(private readonly service: AssetsService) {}
+  constructor(
+    private readonly service: AssetsService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.read')
   async overview() {
     const data = await this.service.getOverview();
     return { success: true, data };
   }
 
   @Get('assignment-policy')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.read')
   async assignmentPolicy(@Req() req: AuthenticatedRequest) {
     const data = await this.service.getAssignmentPolicy(req.user!.userId, req.user!.role);
     return { success: true, data };
@@ -72,14 +77,14 @@ export class AssetsController {
   }
 
   @Get()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.read')
   async list(@Query('status') status?: AssetStatus) {
     const data = await this.service.listAssets(status);
     return { success: true, data };
   }
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.manage')
   async register(
     @Body(new ZodValidationPipe(registerAssetSchema))
     body: z.infer<typeof registerAssetSchema>,
@@ -95,7 +100,7 @@ export class AssetsController {
   }
 
   @Get('assignments')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.read')
   async assignments() {
     const data = await this.service.listAssignments();
     return { success: true, data };
@@ -103,9 +108,11 @@ export class AssetsController {
 
   @Get('requests')
   async requests(@Req() req: AuthenticatedRequest) {
-    const isHr = (
-      [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHr = Boolean(perms['assets.read'] || perms['assets.manage']);
     const data = await this.service.listRequests(isHr ? undefined : req.user!.userId);
     return { success: true, data };
   }
@@ -120,7 +127,7 @@ export class AssetsController {
   }
 
   @Post(':id/assign')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.manage')
   async assign(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -137,7 +144,7 @@ export class AssetsController {
   }
 
   @Post('assignments/:assignmentId/return')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.manage')
   async returnAsset(
     @Req() req: AuthenticatedRequest,
     @Param('assignmentId') assignmentId: string,
@@ -148,7 +155,7 @@ export class AssetsController {
   }
 
   @Post(':id/maintenance')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('assets.manage')
   async maintenance(
     @Param('id') id: string,
     @Body() body: { issue: string; vendorName?: string; cost?: number; notes?: string },
@@ -158,7 +165,7 @@ export class AssetsController {
   }
 
   @Post(':id/dispose')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('assets.manage')
   async dispose(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

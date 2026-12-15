@@ -2,7 +2,7 @@ import React, { lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from './ProtectedRoute';
 import { PublicOnlyRoute } from './PublicOnlyRoute';
-import { ROUTE_ROLES } from './routeAccess';
+import { ROUTE_PERMISSIONS, ROUTE_ROLES } from './routeAccess';
 
 function lazyPage<T extends Record<string, React.ComponentType<any>>>(
   loader: () => Promise<T>,
@@ -82,6 +82,8 @@ const SuperAdminSettingsPage = lazyPage(
   'SuperAdminSettingsPage',
 );
 const SuperAdminOpsPage = lazyPage(() => import('../pages/super-admin/SuperAdminOpsPage'), 'SuperAdminOpsPage');
+const SuperAdminRolesPage = lazyPage(() => import('../pages/super-admin/SuperAdminRolesPage'), 'SuperAdminRolesPage');
+const OrganizationRolesPage = lazyPage(() => import('../pages/OrganizationRolesPage'), 'OrganizationRolesPage');
 const MyApprovalsPage = lazyPage(() => import('../pages/MyApprovalsPage'), 'MyApprovalsPage');
 const SignDocumentPage = lazyPage(() => import('../pages/SignDocumentPage'), 'SignDocumentPage');
 const EmploymentHistoryPage = lazyPage(() => import('../pages/EmploymentHistoryPage'), 'EmploymentHistoryPage');
@@ -189,14 +191,23 @@ export const AppRoutes: React.FC = () => {
       </Route>
 
       {/* ── Users / Employee Directory ────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.usersDirectory} />}>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={ROUTE_ROLES.usersDirectory}
+            requiredPermissions={ROUTE_PERMISSIONS.usersDirectory}
+          />
+        }
+      >
         <Route path="/users" element={<UsersPage />} />
         <Route path="/users/:id" element={<UserDetailPage />} />
       </Route>
 
-      {/* ── Super Admin ───────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.superAdmin} />}>
+      {/* ── Super Admin (Strict SUPER_ADMIN only) ─────────────────────────── */}
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.superAdmin} strictRoleOnly />}>
+        <Route path="/organization/system-roles" element={<OrganizationRolesPage mode="super-admin" />} />
         <Route path="/super-admin/dashboard" element={<SuperAdminDashboardPage />} />
+        <Route path="/super-admin/roles" element={<SuperAdminRolesPage />} />
         <Route path="/super-admin/feature-flags" element={<SuperAdminSettingsPage section="feature-flags" />} />
         <Route path="/super-admin/providers" element={<SuperAdminSettingsPage section="providers" />} />
         <Route path="/super-admin/maintenance" element={<SuperAdminSettingsPage section="maintenance" />} />
@@ -207,8 +218,9 @@ export const AppRoutes: React.FC = () => {
         <Route path="/super-admin/audit" element={<SuperAdminSettingsPage section="audit" />} />
       </Route>
 
-      {/* ── Admin ─────────────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.admin} />}>
+      {/* ── Admin (Strict ADMIN & SUPER_ADMIN; Audit also supports admin.audit.read) ── */}
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.admin} strictRoleOnly />}>
+        <Route path="/organization/custom-roles" element={<OrganizationRolesPage mode="admin" />} />
         <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
         <Route path="/admin/org/profile" element={<AdminOrgSettingsPage section="profile" />} />
         <Route path="/admin/org/branches" element={<AdminOrgSettingsPage section="branches" />} />
@@ -234,57 +246,157 @@ export const AppRoutes: React.FC = () => {
         <Route path="/admin/data/retention" element={<AdminDataManagementPage section="retention" />} />
         <Route path="/admin/monitoring/logs" element={<AdminMonitoringPage section="logs" />} />
         <Route path="/admin/monitoring/jobs" element={<AdminMonitoringPage section="jobs" />} />
+      </Route>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={ROUTE_ROLES.admin}
+            requiredPermissions={['admin.audit.read']}
+          />
+        }
+      >
         <Route path="/admin/audit" element={<AdminAuditLogsPage />} />
       </Route>
 
-      {/* ── Leave Management (Approvers, HR & Admin) ──────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.leaveAndTimesheetManage} />}>
+      {/* ── Leave & Timesheet Management ──────────────────────────────────── */}
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={ROUTE_ROLES.leaveAndTimesheetManage}
+            requiredPermissions={ROUTE_PERMISSIONS.leaveManage}
+          />
+        }
+      >
         <Route path="/leave/manage" element={<LeaveManagementPage />} />
+      </Route>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={ROUTE_ROLES.leaveAndTimesheetManage}
+            requiredPermissions={ROUTE_PERMISSIONS.timesheetManage}
+          />
+        }
+      >
         <Route path="/timesheet/manage" element={<TimesheetManagementPage />} />
       </Route>
 
-      {/* ── HR Routes ─────────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} />}>
+      {/* ── HR Routes (Role or Custom Role Permission) ────────────────────── */}
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.hrDashboard} />}>
         <Route path="/hr/dashboard" element={<HrOverviewPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.usersDirectory} />}>
         <Route path="/hr/employees" element={<Navigate to="/users" replace />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.onboarding} />}>
         <Route path="/hr/lifecycle/onboarding" element={<OnboardingManagementPage />} />
         <Route path="/hr/lifecycle/onboarding/:id" element={<OnboardingCaseDetailPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.probation} />}>
         <Route path="/hr/lifecycle/probation" element={<ProbationManagementPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.offboarding} />}>
         <Route path="/hr/lifecycle/offboarding" element={<OffboardingPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.lifecycleChanges} />}>
         <Route path="/hr/lifecycle/changes" element={<PromotionsTransfersPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.lifecycleHistory} />}>
         <Route path="/hr/lifecycle/history" element={<EmploymentHistoryPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.documents} />}>
         <Route path="/hr/services/documents" element={<EmployeeDocumentsPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.assets} />}>
         <Route path="/hr/services/assets" element={<AssetManagementPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.benefits} />}>
         <Route path="/hr/services/benefits" element={<BenefitsAdminPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.helpdesk} />}>
         <Route path="/hr/helpdesk" element={<HrHelpdeskAdminPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.policies} />}>
         <Route path="/hr/policies" element={<PolicyManagementPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.lms} />}>
         <Route path="/hr/learning" element={<LmsAdminPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.compensation} />}>
         <Route path="/hr/compensation" element={<CompensationPlanningPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.succession} />}>
         <Route path="/hr/succession" element={<SuccessionTalentPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.grievances} />}>
         <Route path="/hr/grievances" element={<GrievanceManagementPage mode="restricted" />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.engagement} />}>
         <Route path="/hr/engagement" element={<EngagementSurveysPage mode="hr" />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.attendance} />}>
         <Route path="/hr/attendance" element={<HrAttendancePage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.payroll} />}>
         <Route path="/hr/payroll" element={<HrPayrollPage />} />
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.hr} requiredPermissions={ROUTE_PERMISSIONS.leaveManage} />}>
         <Route path="/hr/leave" element={<Navigate to="/leave/manage" replace />} />
       </Route>
 
-      <Route element={<ProtectedRoute allowedRoles={[...ROUTE_ROLES.hr, 'MANAGER']} />}>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={[...ROUTE_ROLES.hr, 'MANAGER']}
+            requiredPermissions={ROUTE_PERMISSIONS.rostering}
+          />
+        }
+      >
         <Route path="/hr/workforce/rostering" element={<ShiftRosteringPage />} />
       </Route>
 
-      <Route element={<ProtectedRoute allowedRoles={[...ROUTE_ROLES.hr, 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE']} />}>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={[...ROUTE_ROLES.hr, 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE']}
+            requiredPermissions={ROUTE_PERMISSIONS.loans}
+          />
+        }
+      >
         <Route path="/hr/services/loans" element={<LoansManagementPage />} />
+      </Route>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={[...ROUTE_ROLES.hr, 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE']}
+            requiredPermissions={ROUTE_PERMISSIONS.hrReports}
+          />
+        }
+      >
         <Route path="/hr/reports" element={<LifecycleReportsPage />} />
       </Route>
 
-      {/* ── Recruiter only ────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.recruiter} />}>
+      {/* ── Recruiter ─────────────────────────────────────────────────────── */}
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={ROUTE_ROLES.recruiter}
+            requiredPermissions={ROUTE_PERMISSIONS.recruitment}
+          />
+        }
+      >
         <Route path="/hr/recruitment" element={<Navigate to="/recruitment" replace />} />
         <Route path="/hr/candidates" element={<Navigate to="/recruitment?tab=candidates" replace />} />
       </Route>
 
       {/* ── Finance Routes ────────────────────────────────────────────────── */}
-      <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.finance} />}>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={ROUTE_ROLES.finance}
+            requiredPermissions={ROUTE_PERMISSIONS.finance}
+          />
+        }
+      >
         <Route path="/finance/dashboard" element={<FinanceOverviewPage />} />
         <Route path="/finance/payroll" element={<HrPayrollPage defaultTab="payments" />} />
         <Route path="/finance/expenses" element={<FinanceExpensesPage />} />

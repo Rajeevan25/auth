@@ -3,7 +3,9 @@ import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@ne
 import { Reflector } from '@nestjs/core';
 import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { ROLES_KEY, RolesGuard } from '../auth/roles.guard';
+import { PERMISSIONS_KEY, PermissionsGuard } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { PrismaService } from '../prisma/prisma.service';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { BadRequestError, ForbiddenError } from '../utils/errors';
 import * as tokenUtils from '../utils/token.utils';
@@ -56,7 +58,7 @@ describe('UsersController & Guards (Integration)', () => {
     expect(() => authGuard.canActivate(ctx)).toThrow(UnauthorizedException);
   });
 
-  it('AuthGuard populates req.user and RolesGuard blocks EMPLOYEE on GET /users', () => {
+  it('AuthGuard populates req.user and PermissionsGuard enforces users.directory.read on GET /users', async () => {
     const token = tokenUtils.signAccessToken({
       userId: VALID_USER_UUID,
       email: 'emp@hrm.dev',
@@ -71,8 +73,26 @@ describe('UsersController & Guards (Integration)', () => {
     const ctx = createHttpContext(req, controller.findAll);
 
     expect(authGuard.canActivate(ctx)).toBe(true);
-    expect(Reflect.getMetadata(ROLES_KEY, controller.findAll)).toContain(UserRole.HR_MANAGER);
-    expect(() => rolesGuard.canActivate(ctx)).toThrow(ForbiddenException);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, controller.findAll)).toContain('users.directory.read');
+
+    const mockPrismaNoPerms = {
+      rolePermission: { findMany: fn().mockResolvedValue([]) },
+      userRoleAssignment: { findMany: fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+    const permGuardDenied = new PermissionsGuard(new Reflector(), mockPrismaNoPerms);
+    await expect(permGuardDenied.canActivate(ctx)).rejects.toThrow(ForbiddenException);
+
+    const mockPrismaCustomRole = {
+      rolePermission: { findMany: fn().mockResolvedValue([]) },
+      userRoleAssignment: {
+        findMany: fn().mockResolvedValue([
+          { role: { permissions: [{ permission: { key: 'users.directory.read' }, scope: 'ALL' }] } },
+        ]),
+      },
+    } as unknown as PrismaService;
+    const permGuardAllowed = new PermissionsGuard(new Reflector(), mockPrismaCustomRole);
+    await expect(permGuardAllowed.canActivate(ctx)).resolves.toBe(true);
+    expect(rolesGuard.canActivate(ctx)).toBe(true);
   });
 
   it('allows EMPLOYEE to view their own profile via findById, but blocks viewing others', async () => {

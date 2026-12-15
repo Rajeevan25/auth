@@ -4698,9 +4698,11 @@ model Role {
   code        String               @unique
   name        String
   description String?
+  color       String?
   isSystem    Boolean              @default(false)
   level       Int                  @default(10)
   isActive    Boolean              @default(true)
+  updatedById String?
   permissions RolePermission[]
   users       UserRoleAssignment[]
   createdAt   DateTime             @default(now())
@@ -4743,14 +4745,20 @@ model UserEntityAccess {
 }
 
 model UserRoleAssignment {
-  id        String   @id @default(uuid())
-  userId    String
-  roleId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  id           String    @id @default(uuid())
+  userId       String
+  roleId       String
+  assignedById String?
+  expiresAt    DateTime?
+  reason       String?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role      @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
 
   @@unique([userId, roleId])
+  @@index([userId, expiresAt])
+  @@index([roleId])
   @@map("user_role_assignments")
 }
 
@@ -4776,17 +4784,18 @@ model UserGroupMember {
 }
 
 model UserInvite {
-  id           String    @id @default(uuid())
-  email        String
-  name         String?
-  roleCode     UserRole  @default(EMPLOYEE)
-  departmentId String?
-  tokenHash    String    @unique
-  invitedById  String
-  expiresAt    DateTime
-  acceptedAt   DateTime?
-  revokedAt    DateTime?
-  createdAt    DateTime  @default(now())
+  id            String    @id @default(uuid())
+  email         String
+  name          String?
+  roleCode      UserRole  @default(EMPLOYEE)
+  customRoleIds String[]  @default([])
+  departmentId  String?
+  tokenHash     String    @unique
+  invitedById   String
+  expiresAt     DateTime
+  acceptedAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
 
   @@index([email])
   @@map("user_invites")

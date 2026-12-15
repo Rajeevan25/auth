@@ -8,9 +8,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { EngagementService } from './engagement.service';
 
 @Controller('engagement')
@@ -33,7 +33,7 @@ export class EngagementController {
   }
 
   @Post('surveys')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('engagement.manage')
   async createSurvey(
     @Req() req: AuthenticatedRequest,
     @Body()
@@ -76,13 +76,13 @@ export class EngagementController {
   }
 
   @Get('surveys/:id/analytics')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('engagement.read')
   async analytics(@Param('id') id: string) {
     return { success: true, data: await this.service.getAnalytics(id) };
   }
 
   @Post('surveys/:id/action-plans')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('engagement.manage')
   async createActionPlan(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

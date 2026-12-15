@@ -9,9 +9,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { GrievanceService } from './grievance.service';
 
 @Controller('grievances')
@@ -67,7 +67,7 @@ export class GrievanceController {
   }
 
   @Post(':id/assign')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('grievances.manage')
   async assign(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -84,7 +84,7 @@ export class GrievanceController {
   }
 
   @Post(':id/notes')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('grievances.read')
   async addNote(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -101,7 +101,7 @@ export class GrievanceController {
   }
 
   @Patch(':id/status')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('grievances.read')
   async updateStatus(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -118,7 +118,7 @@ export class GrievanceController {
   }
 
   @Post(':id/disciplinary-actions')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('grievances.manage')
   async issueDisciplinary(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

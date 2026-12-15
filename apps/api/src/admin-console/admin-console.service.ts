@@ -1,13 +1,26 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { Prisma, UserRole } from '@prisma/client';
+import { PermissionScope, Prisma, UserRole } from '@prisma/client';
 import * as crypto from 'crypto';
+import { PermissionCacheService } from '../auth/permission-cache.service';
+import { AccessScopeService } from '../platform/access/access-scope.service';
+import { SUPER_ADMIN_ONLY_PERMISSION_KEYS } from '../platform/access/permission-catalogue';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import type {
+  CloneRoleDto,
+  CreateCustomRoleDto,
+  SetRoleUsersDto,
+  SetUserCustomRolesDto,
+  UpdateRoleDto,
+  UpdateRolePermissionsDto,
+} from './dto/roles.dto';
 
 export interface ActorContext {
   userId: string;
@@ -22,6 +35,8 @@ export class AdminConsoleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Optional() private readonly permissionCache?: PermissionCacheService,
+    @Optional() private readonly accessScope?: AccessScopeService,
   ) {}
 
   private auditMutation(
@@ -311,13 +326,32 @@ export class AdminConsoleService {
   }
 
   async createInvite(
-    data: { email: string; name?: string; roleCode?: UserRole; departmentId?: string },
+    data: {
+      email: string;
+      name?: string;
+      roleCode?: UserRole;
+      departmentId?: string;
+      customRoleIds?: string[];
+    },
     actor: ActorContext,
   ) {
     const email = data.email.trim().toLowerCase();
     const existingUser = await this.prisma.user.findUnique({ where: { email } });
     if (existingUser) {
       throw new ConflictException(`User with email "${email}" already exists`);
+    }
+
+    const customRoleIds = Array.from(new Set(data.customRoleIds ?? []));
+    if (customRoleIds.length > 0) {
+      const customRoles = await this.prisma.role.findMany({
+        where: { id: { in: customRoleIds }, isSystem: false, isActive: true },
+        select: { id: true },
+      });
+      if (customRoles.length !== customRoleIds.length) {
+        throw new BadRequestException(
+          'One or more selected custom roles are invalid or inactive',
+        );
+      }
     }
 
     const rawToken = crypto.randomBytes(24).toString('hex');
@@ -329,6 +363,7 @@ export class AdminConsoleService {
         email,
         name: data.name ?? null,
         roleCode: data.roleCode ?? UserRole.EMPLOYEE,
+        customRoleIds,
         departmentId: data.departmentId ?? null,
         tokenHash,
         invitedById: actor.userId,
@@ -342,7 +377,12 @@ export class AdminConsoleService {
       'UserInvite',
       invite.id,
       undefined,
-      { email: invite.email, roleCode: invite.roleCode, expiresAt: invite.expiresAt },
+      {
+        email: invite.email,
+        roleCode: invite.roleCode,
+        customRoleIds: invite.customRoleIds,
+        expiresAt: invite.expiresAt,
+      },
     );
 
     return { invite, inviteToken: rawToken };
@@ -511,55 +551,320 @@ export class AdminConsoleService {
   }
 
   // ── Roles & Permissions Matrix ───────────────────────────────────────────
+  private assertCanManageCustomRoles(actor: ActorContext): void {
+    if (actor.role !== UserRole.SUPER_ADMIN && actor.role !== UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Only Admin or Super Admin can manage roles and permissions',
+      );
+    }
+  }
+
+  private assertCanModifyRole(
+    actor: ActorContext,
+    role: { code: string; isSystem: boolean },
+  ): void {
+    this.assertCanManageCustomRoles(actor);
+    if (role.isSystem && actor.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'Only a Super Admin can modify system roles',
+      );
+    }
+  }
+
+  private assertLevelAllowed(actor: ActorContext, level?: number): void {
+    if (level === undefined) return;
+    if (actor.role !== UserRole.SUPER_ADMIN && level >= 90) {
+      throw new ForbiddenException(
+        'Admin cannot assign role level 90 or above',
+      );
+    }
+  }
+
+  private normalizeRoleCode(rawCode: string): string {
+    const normalized = rawCode
+      .trim()
+      .toUpperCase()
+      .replace(/[\s-]+/g, '_');
+    if (!/^[A-Z][A-Z0-9_]{1,49}$/.test(normalized)) {
+      throw new BadRequestException(
+        'Role code must start with a letter and contain only A-Z, 0-9, or _ (2-50 chars)',
+      );
+    }
+    if ((Object.values(UserRole) as string[]).includes(normalized)) {
+      throw new BadRequestException(
+        `"${normalized}" is a reserved system role code`,
+      );
+    }
+    return normalized;
+  }
+
+  private normalizePermissionAssignments(
+    input: {
+      permissions?: Array<{ key: string; scope?: PermissionScope }>;
+      permissionKeys?: string[];
+    },
+    actor: ActorContext,
+  ): Array<{ key: string; scope: PermissionScope }> {
+    const map = new Map<string, PermissionScope>();
+    if (Array.isArray(input.permissions)) {
+      for (const item of input.permissions) {
+        map.set(item.key, item.scope ?? PermissionScope.ALL);
+      }
+    } else if (Array.isArray(input.permissionKeys)) {
+      for (const key of input.permissionKeys) {
+        map.set(key, PermissionScope.ALL);
+      }
+    }
+
+    if (actor.role !== UserRole.SUPER_ADMIN) {
+      for (const key of map.keys()) {
+        if (SUPER_ADMIN_ONLY_PERMISSION_KEYS.has(key)) {
+          throw new ForbiddenException(
+            `Only Super Admin can assign system permission "${key}"`,
+          );
+        }
+      }
+    }
+
+    return Array.from(map.entries()).map(([key, scope]) => ({ key, scope }));
+  }
+
+  private async invalidateUsersForRole(roleId: string, roleCode?: string): Promise<void> {
+    if (!this.permissionCache) return;
+    const [assignments, primaryUsers] = await Promise.all([
+      this.prisma.userRoleAssignment.findMany({
+        where: { roleId },
+        select: { userId: true },
+      }),
+      roleCode && (Object.values(UserRole) as string[]).includes(roleCode)
+        ? this.prisma.user.findMany({
+            where: { role: roleCode as UserRole },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const userIds = Array.from(
+      new Set([
+        ...assignments.map((a) => a.userId),
+        ...primaryUsers.map((u) => u.id),
+      ]),
+    );
+    this.permissionCache.invalidateUsers(userIds);
+  }
+
   async listRolesAndPermissions() {
-    const [roles, permissions, userCounts] = await Promise.all([
+    await this.accessScope?.ensureCatalogueSynced();
+
+    const now = new Date();
+    const [roles, permissions, primaryCounts, assignmentCounts] = await Promise.all([
       this.prisma.role.findMany({
         include: { permissions: { include: { permission: true } } },
-        orderBy: [{ level: 'desc' }, { name: 'asc' }],
+        orderBy: [{ isSystem: 'desc' }, { level: 'desc' }, { name: 'asc' }],
       }),
       this.prisma.permission.findMany({ orderBy: [{ module: 'asc' }, { key: 'asc' }] }),
       this.prisma.user.groupBy({ by: ['role'], _count: { _all: true } }),
+      this.prisma.userRoleAssignment.groupBy({
+        by: ['roleId'],
+        where: { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+        _count: { _all: true },
+      }),
     ]);
 
-    const countMap = new Map(userCounts.map((c) => [c.role as string, c._count._all]));
+    const primaryCountMap = new Map(
+      primaryCounts.map((c) => [c.role as string, c._count._all]),
+    );
+    const assignedCountMap = new Map(
+      assignmentCounts.map((c) => [c.roleId, c._count._all]),
+    );
 
     return {
-      roles: roles.map((r) => ({
-        ...r,
-        userCount: countMap.get(r.code) ?? 0,
-        permissionKeys: r.permissions.map((rp) => rp.permission.key),
+      roles: roles.map((r) => {
+        const primaryUserCount = primaryCountMap.get(r.code) ?? 0;
+        const assignedUserCount = assignedCountMap.get(r.id) ?? 0;
+        return {
+          ...r,
+          primaryUserCount,
+          assignedUserCount,
+          userCount: primaryUserCount + assignedUserCount,
+          permissionKeys: r.permissions.map((rp) => rp.permission.key),
+          permissionAssignments: r.permissions.map((rp) => ({
+            key: rp.permission.key,
+            scope: rp.scope,
+          })),
+        };
+      }),
+      permissions: permissions.map((p) => ({
+        ...p,
+        superAdminOnly: SUPER_ADMIN_ONLY_PERMISSION_KEYS.has(p.key),
       })),
-      permissions,
     };
   }
 
-  async createCustomRole(
-    data: { code: string; name: string; description?: string; level?: number },
-    actor: ActorContext,
-  ) {
-    const normalizedCode = data.code.trim().toUpperCase().replace(/\s+/g, '_');
+  async getRoleDetail(roleId: string) {
+    const role = await this.prisma.role.findUnique({
+      where: { id: roleId },
+      include: {
+        permissions: { include: { permission: true } },
+        users: {
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                role: true,
+                isActive: true,
+                department: { select: { id: true, name: true, code: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    });
+    if (!role) throw new NotFoundException('Role not found');
+    const primaryUserCount = (Object.values(UserRole) as string[]).includes(role.code)
+      ? await this.prisma.user.count({ where: { role: role.code as UserRole } })
+      : 0;
+    return {
+      ...role,
+      primaryUserCount,
+      assignedUserCount: role.users.length,
+      userCount: primaryUserCount + role.users.length,
+      permissionKeys: role.permissions.map((rp) => rp.permission.key),
+      permissionAssignments: role.permissions.map((rp) => ({
+        key: rp.permission.key,
+        scope: rp.scope,
+      })),
+      assignedUsers: role.users.map((u) => ({
+        assignmentId: u.id,
+        userId: u.userId,
+        expiresAt: u.expiresAt,
+        reason: u.reason,
+        createdAt: u.createdAt,
+        user: u.user,
+      })),
+    };
+  }
+
+  async createCustomRole(data: CreateCustomRoleDto, actor: ActorContext) {
+    this.assertCanManageCustomRoles(actor);
+    const normalizedCode = this.normalizeRoleCode(data.code);
+    const level = data.level ?? 20;
+    this.assertLevelAllowed(actor, level);
+
     const existing = await this.prisma.role.findUnique({
       where: { code: normalizedCode },
     });
     if (existing) {
       throw new ConflictException(`Role code "${normalizedCode}" already exists`);
     }
-    const role = await this.prisma.role.create({
+
+    const permAssignments = this.normalizePermissionAssignments(data, actor);
+    const perms =
+      permAssignments.length > 0
+        ? await this.prisma.permission.findMany({
+            where: { key: { in: permAssignments.map((p) => p.key) } },
+          })
+        : [];
+    const scopeByKey = new Map(permAssignments.map((p) => [p.key, p.scope]));
+
+    const role = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.role.create({
+        data: {
+          code: normalizedCode,
+          name: data.name.trim(),
+          description: data.description ?? null,
+          color: data.color ?? null,
+          level,
+          isActive: data.isActive ?? true,
+          isSystem: false,
+          updatedById: actor.userId,
+        },
+      });
+      if (perms.length > 0) {
+        await tx.rolePermission.createMany({
+          data: perms.map((p) => ({
+            roleId: created.id,
+            permissionId: p.id,
+            scope: scopeByKey.get(p.key) ?? PermissionScope.ALL,
+          })),
+        });
+      }
+      return created;
+    });
+
+    await this.auditMutation(actor, 'ROLE_CREATED', 'Role', role.id, undefined, {
+      ...role,
+      permissions: permAssignments,
+    });
+    return this.getRoleDetail(role.id);
+  }
+
+  async updateRole(roleId: string, data: UpdateRoleDto, actor: ActorContext) {
+    const role = await this.prisma.role.findUnique({ where: { id: roleId } });
+    if (!role) throw new NotFoundException('Role not found');
+    this.assertCanModifyRole(actor, role);
+    this.assertLevelAllowed(actor, data.level);
+
+    if (role.isSystem && data.level !== undefined && data.level !== role.level) {
+      throw new BadRequestException('System role hierarchy level cannot be altered');
+    }
+
+    const updated = await this.prisma.role.update({
+      where: { id: roleId },
       data: {
-        code: normalizedCode,
-        name: data.name.trim(),
-        description: data.description ?? null,
-        level: data.level ?? 20,
-        isSystem: false,
+        name: data.name !== undefined ? data.name.trim() : undefined,
+        description: data.description !== undefined ? data.description : undefined,
+        color: data.color !== undefined ? data.color : undefined,
+        level: !role.isSystem && data.level !== undefined ? data.level : undefined,
+        updatedById: actor.userId,
       },
     });
-    await this.auditMutation(actor, 'ROLE_CREATED', 'Role', role.id, undefined, role);
-    return role;
+
+    await this.auditMutation(actor, 'ROLE_UPDATED', 'Role', roleId, role, updated);
+    return this.getRoleDetail(roleId);
+  }
+
+  async updateRoleStatus(
+    roleId: string,
+    isActive: boolean,
+    actor: ActorContext,
+  ) {
+    const role = await this.prisma.role.findUnique({ where: { id: roleId } });
+    if (!role) throw new NotFoundException('Role not found');
+    this.assertCanModifyRole(actor, role);
+
+    const protectedCoreCodes: string[] = [
+      UserRole.SUPER_ADMIN,
+      UserRole.ADMIN,
+      UserRole.EMPLOYEE,
+    ];
+    if (!isActive && protectedCoreCodes.includes(role.code)) {
+      throw new BadRequestException(`Core role "${role.code}" cannot be deactivated`);
+    }
+
+    const updated = await this.prisma.role.update({
+      where: { id: roleId },
+      data: { isActive, updatedById: actor.userId },
+    });
+
+    await this.invalidateUsersForRole(roleId, role.code);
+    await this.auditMutation(
+      actor,
+      isActive ? 'ROLE_REACTIVATED' : 'ROLE_DEACTIVATED',
+      'Role',
+      roleId,
+      { isActive: role.isActive },
+      { isActive: updated.isActive },
+    );
+
+    return this.getRoleDetail(roleId);
   }
 
   async updateRolePermissions(
     roleId: string,
-    permissionKeys: string[],
+    input: UpdateRolePermissionsDto | string[],
     actor: ActorContext,
   ) {
     const role = await this.prisma.role.findUnique({
@@ -567,44 +872,351 @@ export class AdminConsoleService {
       include: { permissions: { include: { permission: true } } },
     });
     if (!role) throw new NotFoundException('Role not found');
+    this.assertCanModifyRole(actor, role);
+
     if (role.code === UserRole.SUPER_ADMIN) {
       throw new BadRequestException('SUPER_ADMIN permissions cannot be modified');
     }
 
-    const perms = await this.prisma.permission.findMany({
-      where: { key: { in: permissionKeys } },
-    });
+    const dto: UpdateRolePermissionsDto = Array.isArray(input)
+      ? { permissionKeys: input }
+      : input;
+    const assignments = this.normalizePermissionAssignments(dto, actor);
+
+    const perms =
+      assignments.length > 0
+        ? await this.prisma.permission.findMany({
+            where: { key: { in: assignments.map((a) => a.key) } },
+          })
+        : [];
+    const scopeByKey = new Map(assignments.map((a) => [a.key, a.scope]));
 
     await this.prisma.$transaction([
       this.prisma.rolePermission.deleteMany({ where: { roleId } }),
       ...perms.map((p) =>
         this.prisma.rolePermission.create({
-          data: { roleId, permissionId: p.id },
+          data: {
+            roleId,
+            permissionId: p.id,
+            scope: scopeByKey.get(p.key) ?? PermissionScope.ALL,
+          },
         }),
       ),
     ]);
 
+    await this.invalidateUsersForRole(roleId, role.code);
     await this.auditMutation(
       actor,
       'ROLE_PERMISSIONS_UPDATED',
       'Role',
       roleId,
-      { permissionKeys: role.permissions.map((p) => p.permission.key) },
-      { permissionKeys: perms.map((p) => p.key) },
+      {
+        permissions: role.permissions.map((p) => ({
+          key: p.permission.key,
+          scope: p.scope,
+        })),
+      },
+      {
+        permissions: perms.map((p) => ({
+          key: p.key,
+          scope: scopeByKey.get(p.key) ?? PermissionScope.ALL,
+        })),
+      },
     );
 
-    return { roleId, permissionKeys: perms.map((p) => p.key) };
+    return {
+      roleId,
+      permissionKeys: perms.map((p) => p.key),
+      permissionAssignments: perms.map((p) => ({
+        key: p.key,
+        scope: scopeByKey.get(p.key) ?? PermissionScope.ALL,
+      })),
+    };
   }
 
-  async deleteCustomRole(roleId: string, actor: ActorContext) {
-    const role = await this.prisma.role.findUnique({ where: { id: roleId } });
+  async cloneRole(sourceRoleId: string, data: CloneRoleDto, actor: ActorContext) {
+    this.assertCanManageCustomRoles(actor);
+    const source = await this.prisma.role.findUnique({
+      where: { id: sourceRoleId },
+      include: { permissions: { include: { permission: true } } },
+    });
+    if (!source) throw new NotFoundException('Source role not found');
+
+    const normalizedCode = this.normalizeRoleCode(data.code);
+    const existing = await this.prisma.role.findUnique({
+      where: { code: normalizedCode },
+    });
+    if (existing) {
+      throw new ConflictException(`Role code "${normalizedCode}" already exists`);
+    }
+
+    const level =
+      data.level ??
+      (actor.role === UserRole.SUPER_ADMIN
+        ? Math.min(source.level, 99)
+        : Math.min(source.level, 89));
+    this.assertLevelAllowed(actor, level);
+
+    const copiedPermissions = source.permissions
+      .filter(
+        (rp) =>
+          actor.role === UserRole.SUPER_ADMIN ||
+          !SUPER_ADMIN_ONLY_PERMISSION_KEYS.has(rp.permission.key),
+      )
+      .map((rp) => ({
+        permissionId: rp.permissionId,
+        scope: rp.scope,
+      }));
+
+    const cloned = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.role.create({
+        data: {
+          code: normalizedCode,
+          name: data.name.trim(),
+          description: data.description ?? source.description,
+          color: data.color ?? source.color,
+          level,
+          isActive: true,
+          isSystem: false,
+          updatedById: actor.userId,
+        },
+      });
+      if (copiedPermissions.length > 0) {
+        await tx.rolePermission.createMany({
+          data: copiedPermissions.map((cp) => ({
+            roleId: created.id,
+            permissionId: cp.permissionId,
+            scope: cp.scope,
+          })),
+        });
+      }
+      return created;
+    });
+
+    await this.auditMutation(actor, 'ROLE_CLONED', 'Role', cloned.id, {
+      sourceRoleId,
+      sourceCode: source.code,
+    }, cloned);
+    return this.getRoleDetail(cloned.id);
+  }
+
+  async deleteCustomRole(
+    roleId: string,
+    actor: ActorContext,
+    force = false,
+  ) {
+    this.assertCanManageCustomRoles(actor);
+    const role = await this.prisma.role.findUnique({
+      where: { id: roleId },
+      include: { users: { select: { userId: true } } },
+    });
     if (!role) throw new NotFoundException('Role not found');
     if (role.isSystem) {
       throw new BadRequestException('System roles cannot be deleted');
     }
+
+    if (role.users.length > 0 && !force) {
+      throw new ConflictException(
+        `Role is currently assigned to ${role.users.length} user(s). Confirm force removal to unassign and delete.`,
+      );
+    }
+
+    const affectedUserIds = role.users.map((u) => u.userId);
     await this.prisma.role.delete({ where: { id: roleId } });
+    this.permissionCache?.invalidateUsers(affectedUserIds);
+
     await this.auditMutation(actor, 'ROLE_DELETED', 'Role', roleId, role, undefined);
-    return { deleted: true };
+    return { deleted: true, unassignedCount: affectedUserIds.length };
+  }
+
+  async setRoleUsers(roleId: string, dto: SetRoleUsersDto, actor: ActorContext) {
+    this.assertCanManageCustomRoles(actor);
+    const role = await this.prisma.role.findUnique({
+      where: { id: roleId },
+      include: { users: { select: { userId: true } } },
+    });
+    if (!role) throw new NotFoundException('Role not found');
+    if (role.isSystem) {
+      throw new BadRequestException(
+        'System roles are assigned as primary roles, not additive custom role assignments',
+      );
+    }
+    if (!role.isActive && dto.assignments.length > 0) {
+      throw new BadRequestException(
+        'Cannot assign users to an inactive custom role. Reactivate it first.',
+      );
+    }
+
+    const deduped = new Map<string, (typeof dto.assignments)[number]>();
+    for (const a of dto.assignments) {
+      deduped.set(a.userId, a);
+    }
+    const items = Array.from(deduped.values());
+
+    if (items.length > 0) {
+      const existingUsers = await this.prisma.user.findMany({
+        where: { id: { in: items.map((i) => i.userId) } },
+        select: { id: true },
+      });
+      if (existingUsers.length !== items.length) {
+        throw new BadRequestException('One or more target users were not found');
+      }
+    }
+
+    const previousUserIds = role.users.map((u) => u.userId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userRoleAssignment.deleteMany({ where: { roleId } });
+      if (items.length > 0) {
+        await tx.userRoleAssignment.createMany({
+          data: items.map((item) => ({
+            roleId,
+            userId: item.userId,
+            assignedById: actor.userId,
+            expiresAt: item.expiresAt ? new Date(item.expiresAt) : null,
+            reason: item.reason ?? null,
+          })),
+        });
+      }
+    });
+
+    const allAffected = Array.from(
+      new Set([...previousUserIds, ...items.map((i) => i.userId)]),
+    );
+    this.permissionCache?.invalidateUsers(allAffected);
+
+    await this.auditMutation(
+      actor,
+      'ROLE_USERS_UPDATED',
+      'Role',
+      roleId,
+      { userIds: previousUserIds },
+      { assignments: items },
+    );
+
+    return this.getRoleDetail(roleId);
+  }
+
+  async getUserCustomRoles(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, email: true, role: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const assignments = await this.prisma.userRoleAssignment.findMany({
+      where: { userId },
+      include: {
+        role: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            description: true,
+            color: true,
+            level: true,
+            isActive: true,
+            isSystem: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return {
+      user,
+      assignments: assignments.map((a) => ({
+        id: a.id,
+        roleId: a.roleId,
+        expiresAt: a.expiresAt,
+        reason: a.reason,
+        assignedById: a.assignedById,
+        createdAt: a.createdAt,
+        role: a.role,
+      })),
+    };
+  }
+
+  async setUserCustomRoles(
+    userId: string,
+    dto: SetUserCustomRolesDto,
+    actor: ActorContext,
+  ) {
+    this.assertCanManageCustomRoles(actor);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const deduped = new Map<string, (typeof dto.assignments)[number]>();
+    for (const a of dto.assignments) {
+      deduped.set(a.roleId, a);
+    }
+    const items = Array.from(deduped.values());
+
+    if (items.length > 0) {
+      const roles = await this.prisma.role.findMany({
+        where: { id: { in: items.map((i) => i.roleId) } },
+        select: { id: true, isSystem: true, isActive: true, code: true },
+      });
+      if (roles.length !== items.length) {
+        throw new BadRequestException('One or more custom roles were not found');
+      }
+      const invalid = roles.find((r) => r.isSystem || !r.isActive);
+      if (invalid) {
+        throw new BadRequestException(
+          invalid.isSystem
+            ? `Role "${invalid.code}" is a system role and cannot be assigned as a custom role`
+            : `Role "${invalid.code}" is inactive and cannot be assigned`,
+        );
+      }
+    }
+
+    const before = await this.prisma.userRoleAssignment.findMany({
+      where: { userId },
+      select: { roleId: true, expiresAt: true, reason: true },
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userRoleAssignment.deleteMany({ where: { userId } });
+      if (items.length > 0) {
+        await tx.userRoleAssignment.createMany({
+          data: items.map((item) => ({
+            userId,
+            roleId: item.roleId,
+            assignedById: actor.userId,
+            expiresAt: item.expiresAt ? new Date(item.expiresAt) : null,
+            reason: item.reason ?? null,
+          })),
+        });
+      }
+    });
+
+    this.permissionCache?.invalidateUser(userId);
+    await this.auditMutation(
+      actor,
+      'USER_CUSTOM_ROLES_UPDATED',
+      'User',
+      userId,
+      { assignments: before },
+      { assignments: items },
+    );
+
+    return this.getUserCustomRoles(userId);
+  }
+
+  listDirectoryUsersForAssignment() {
+    return this.prisma.user.findMany({
+      where: { isActive: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        department: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { name: 'asc' },
+    });
   }
 
   // ── Phase 2: Configuration Management ────────────────────────────────────

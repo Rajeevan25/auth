@@ -15,6 +15,35 @@ export function getRoleRedirect(role: string): string {
   return ROLE_REDIRECT[role] ?? '/dashboard';
 }
 
+export const ROUTE_PERMISSIONS = {
+  usersDirectory: ['users.directory.read'],
+  leaveManage: ['leave.approve', 'leave.manage'],
+  timesheetManage: ['timesheets.approve'],
+  hrDashboard: ['hr.overview.read'],
+  onboarding: ['onboarding.read', 'onboarding.manage'],
+  probation: ['probation.read', 'probation.assess', 'probation.decide'],
+  offboarding: ['offboarding.read', 'offboarding.manage'],
+  lifecycleChanges: ['promotions.request', 'promotions.approve', 'lifecycle.events.create'],
+  lifecycleHistory: ['lifecycle.history.read'],
+  documents: ['documents.read', 'documents.verify', 'templates.read'],
+  assets: ['assets.read', 'assets.manage'],
+  loans: ['loans.read', 'loans.manage', 'loans.disburse'],
+  benefits: ['benefits.manage'],
+  rostering: ['rostering.manage'],
+  hrReports: ['lifecycle.reports.read'],
+  attendance: ['attendance.read', 'attendance.manage'],
+  payroll: ['payroll.read', 'payroll.manage', 'payroll.approve', 'payroll.pay', 'payroll.config.manage'],
+  helpdesk: ['helpdesk.read', 'helpdesk.manage'],
+  policies: ['policies.read', 'policies.manage'],
+  lms: ['lms.read', 'lms.manage'],
+  compensation: ['compensation.read', 'compensation.manage'],
+  succession: ['succession.read', 'succession.manage'],
+  grievances: ['grievances.read', 'grievances.manage'],
+  engagement: ['engagement.read', 'engagement.manage'],
+  recruitment: ['recruitment.read', 'recruitment.manage', 'recruitment.admin'],
+  finance: ['finance.read', 'finance.manage', 'finance.expenses.approve', 'finance.settings.read', 'payroll.pay'],
+} as const;
+
 export const ROUTE_ROLES = {
   usersDirectory: [
     'SUPER_ADMIN',
@@ -82,8 +111,11 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/recruitment': null,
 
   '/users': ROUTE_ROLES.usersDirectory,
+  '/organization/custom-roles': ROUTE_ROLES.admin,
+  '/organization/system-roles': ROUTE_ROLES.superAdmin,
 
   '/super-admin/dashboard': ROUTE_ROLES.superAdmin,
+  '/super-admin/roles': ROUTE_ROLES.superAdmin,
   '/super-admin/feature-flags': ROUTE_ROLES.superAdmin,
   '/super-admin/providers': ROUTE_ROLES.superAdmin,
   '/super-admin/maintenance': ROUTE_ROLES.superAdmin,
@@ -184,13 +216,20 @@ const NON_REDIRECTABLE_PATHS = new Set([
   '/change-password',
 ]);
 
-export function canRoleAccessPath(role: string, pathname: string): boolean {
+export function canRoleAccessPath(
+  role: string,
+  pathname: string,
+  permissions?: Record<string, unknown>,
+): boolean {
   if (!role) {
     return false;
   }
   if (pathname.startsWith('/users/') || pathname.startsWith('/sign/')) {
     if (pathname.startsWith('/sign/')) return true;
-    return ROUTE_ROLES.usersDirectory.includes(role);
+    return (
+      ROUTE_ROLES.usersDirectory.includes(role) ||
+      Boolean(permissions?.['users.directory.read'])
+    );
   }
   if (
     pathname.startsWith('/departments/') ||
@@ -207,7 +246,13 @@ export function canRoleAccessPath(role: string, pathname: string): boolean {
   if (allowedRoles === null) {
     return true;
   }
-  return allowedRoles.includes(role);
+  if (allowedRoles.includes(role)) {
+    return true;
+  }
+  if (permissions && pathname === '/admin/audit') {
+    return Boolean(permissions['admin.audit.read']);
+  }
+  return false;
 }
 
 /**

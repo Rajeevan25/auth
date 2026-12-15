@@ -12,9 +12,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   AdjustBalanceDto,
@@ -48,14 +48,14 @@ export class LeaveAdminController {
   // ── Admin / SuperAdmin only: Leave Year, Carry-Forward, Accrual, Thresholds ─
 
   @Get('years')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async listYears() {
     const years = await this.adminService.listLeaveYears();
     return { success: true, years };
   }
 
   @Post('years')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async createYear(
     @Body(new ZodValidationPipe(createLeaveYearSchema)) body: CreateLeaveYearDto,
   ) {
@@ -64,14 +64,14 @@ export class LeaveAdminController {
   }
 
   @Patch('years/:year/activate')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async activateYear(@Param('year', ParseIntPipe) year: number) {
     const updated = await this.adminService.activateLeaveYear(year);
     return { success: true, message: `Leave year ${year} activated`, year: updated };
   }
 
   @Post('leave-types')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async createLeaveType(
     @Body(new ZodValidationPipe(upsertLeaveTypeSchema)) body: UpsertLeaveTypeDto,
   ) {
@@ -80,7 +80,7 @@ export class LeaveAdminController {
   }
 
   @Patch('leave-types/:id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async updateLeaveType(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(upsertLeaveTypeSchema)) body: UpsertLeaveTypeDto,
@@ -90,7 +90,7 @@ export class LeaveAdminController {
   }
 
   @Post('policies')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async upsertPolicy(
     @Body(new ZodValidationPipe(upsertLeavePolicySchema)) body: UpsertLeavePolicyDto,
   ) {
@@ -99,7 +99,7 @@ export class LeaveAdminController {
   }
 
   @Post('approval-rules')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async upsertApprovalRule(
     @Body(new ZodValidationPipe(upsertApprovalRuleSchema)) body: UpsertApprovalRuleDto,
   ) {
@@ -108,14 +108,14 @@ export class LeaveAdminController {
   }
 
   @Delete('approval-rules/:id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async deleteApprovalRule(@Param('id', ParseUUIDPipe) id: string) {
     await this.adminService.deleteApprovalRule(id);
     return { success: true, message: 'Approval threshold rule deleted' };
   }
 
   @Post('accruals/run')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async runAccrual(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(runAccrualSchema)) body: RunAccrualDto,
@@ -125,7 +125,7 @@ export class LeaveAdminController {
   }
 
   @Post('carry-forward/run')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('leave.admin')
   async runCarryForward(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(runCarryForwardSchema)) body: RunCarryForwardDto,
@@ -137,12 +137,7 @@ export class LeaveAdminController {
   // ── Admin / SuperAdmin / HR: Holidays & Balance Adjustments ─────────────────
 
   @Get('holidays')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-  )
+  @RequirePermissions('leave.manage')
   async listHolidays(@Query('year') year?: string) {
     const holidays = await this.adminService.listHolidays(
       year ? Number(year) : undefined,
@@ -151,12 +146,7 @@ export class LeaveAdminController {
   }
 
   @Post('holidays')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-  )
+  @RequirePermissions('leave.manage')
   async createHoliday(
     @Body(new ZodValidationPipe(createHolidaySchema)) body: CreateHolidayDto,
   ) {
@@ -165,24 +155,14 @@ export class LeaveAdminController {
   }
 
   @Delete('holidays/:id')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-  )
+  @RequirePermissions('leave.manage')
   async deleteHoliday(@Param('id', ParseUUIDPipe) id: string) {
     await this.adminService.deleteHoliday(id);
     return { success: true, message: 'Holiday removed' };
   }
 
   @Post('balances/adjust')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-  )
+  @RequirePermissions('leave.manage')
   async adjustBalance(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(adjustBalanceSchema)) body: AdjustBalanceDto,

@@ -13,7 +13,8 @@ import {
 } from '@nestjs/common';
 import { TimesheetStatus } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   CalendarQueryDto,
@@ -122,7 +123,7 @@ export class TimesheetController {
   }
 
   @Get('approvals/pending')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER', 'TEAM_LEAD')
+  @RequirePermissions('timesheets.approve')
   async getPendingApprovals(@Req() req: AuthenticatedRequest) {
     const data = await this.timesheetService.getPendingApprovals(
       req.user!.userId,
@@ -132,7 +133,7 @@ export class TimesheetController {
   }
 
   @Post('approvals/:id/decide')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER', 'TEAM_LEAD')
+  @RequirePermissions('timesheets.approve')
   async decideTimesheet(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,

@@ -9,9 +9,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { LmsService } from './lms.service';
 
 @Controller('lms')
@@ -20,7 +20,7 @@ export class LmsController {
   constructor(private readonly service: LmsService) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('lms.read')
   async overview() {
     return { success: true, data: await this.service.getOverview() };
   }
@@ -42,7 +42,7 @@ export class LmsController {
   }
 
   @Post('courses')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('lms.read')
   async createCourse(
     @Req() req: AuthenticatedRequest,
     @Body()
@@ -78,7 +78,7 @@ export class LmsController {
   }
 
   @Post('paths')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('lms.manage')
   async createPath(
     @Body()
     body: {
@@ -109,7 +109,7 @@ export class LmsController {
   }
 
   @Post('courses/:id/assign')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('lms.read')
   async assignMandatory(
     @Req() req: AuthenticatedRequest,
     @Param('id') courseId: string,
@@ -155,7 +155,7 @@ export class LmsController {
   }
 
   @Post('sessions')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('lms.read')
   async createSession(
     @Body()
     body: {

@@ -8,15 +8,19 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { CompensationService } from './compensation.service';
 
 @Controller('compensation')
 @UseGuards(AuthGuard, RolesGuard)
 export class CompensationController {
-  constructor(private readonly service: CompensationService) {}
+  constructor(
+    private readonly service: CompensationService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('me/total-rewards')
   async myTotalRewards(@Req() req: AuthenticatedRequest) {
@@ -27,7 +31,7 @@ export class CompensationController {
   }
 
   @Post('total-rewards')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('compensation.manage')
   async generateTotalRewards(
     @Body()
     body: {
@@ -49,20 +53,13 @@ export class CompensationController {
   }
 
   @Get('cycles')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('compensation.read')
   async listCycles() {
     return { success: true, data: await this.service.listCycles() };
   }
 
   @Post('cycles')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('compensation.manage')
   async createCycle(
     @Req() req: AuthenticatedRequest,
     @Body()
@@ -82,7 +79,7 @@ export class CompensationController {
   }
 
   @Post('cycles/:cycleId/budget-pools')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('compensation.manage')
   async upsertBudgetPool(
     @Param('cycleId') cycleId: string,
     @Body() body: { departmentName: string; allocatedBudget: number },
@@ -94,27 +91,20 @@ export class CompensationController {
   }
 
   @Get('cycles/:cycleId/worksheet')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('compensation.read')
   async worksheet(
     @Req() req: AuthenticatedRequest,
     @Param('cycleId') cycleId: string,
   ) {
-    const isHrOrFinance = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.HR_EXECUTIVE,
-        UserRole.FINANCE_MANAGER,
-      ] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHrOrFinance = Boolean(
+      perms['compensation.manage'] ||
+        req.user!.role === 'HR_EXECUTIVE' ||
+        req.user!.role === 'FINANCE_MANAGER',
+    );
 
     return {
       success: true,
@@ -126,12 +116,7 @@ export class CompensationController {
   }
 
   @Post('cycles/:cycleId/proposals')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('compensation.read')
   async upsertProposal(
     @Req() req: AuthenticatedRequest,
     @Param('cycleId') cycleId: string,
@@ -154,7 +139,7 @@ export class CompensationController {
   }
 
   @Patch('proposals/:id/review')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('compensation.manage')
   async reviewProposal(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

@@ -2,7 +2,8 @@ import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@ne
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { LegalEntitiesService } from './legal-entities.service';
 
@@ -45,14 +46,14 @@ export class LegalEntitiesController {
   }
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('org.entities.manage')
   async create(@Body(new ZodValidationPipe(createEntitySchema)) body: z.infer<typeof createEntitySchema>) {
     const data = await this.service.createEntity(body);
     return { success: true, data };
   }
 
   @Patch(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  @RequirePermissions('org.entities.manage')
   async update(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(updateEntitySchema)) body: z.infer<typeof updateEntitySchema>,
@@ -68,7 +69,7 @@ export class LegalEntitiesController {
   }
 
   @Post('categories')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.entities.manage')
   async createCategory(
     @Body(new ZodValidationPipe(createCategorySchema)) body: z.infer<typeof createCategorySchema>,
   ) {

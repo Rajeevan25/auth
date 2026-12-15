@@ -21,6 +21,7 @@ import {
   ChevronDown,
   ChevronRight,
   History,
+  KeyRound,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -44,13 +45,33 @@ export interface SidebarItem {
   icon: React.ComponentType<{ className?: string }>;
   roles?: string[];
   permission?: string;
+  permissions?: string[];
+  strictRoles?: boolean;
   children?: SidebarItem[];
 }
 
 export interface SidebarSection {
   title: string;
   roles?: string[];
+  strictRoles?: boolean;
   items: SidebarItem[];
+}
+
+export function canSeeSidebarItem(
+  item: Pick<SidebarItem, 'roles' | 'permission' | 'permissions' | 'strictRoles'>,
+  userRole: string,
+  hasAnyPermission: (keys?: readonly string[]) => boolean,
+): boolean {
+  if (item.strictRoles) {
+    return !item.roles || item.roles.includes(userRole);
+  }
+  const requiredPerms = item.permissions ?? (item.permission ? [item.permission] : undefined);
+  if (!item.roles && !requiredPerms) {
+    return true;
+  }
+  const roleOk = Boolean(item.roles && item.roles.includes(userRole));
+  const permOk = Boolean(requiredPerms && requiredPerms.length > 0 && hasAnyPermission(requiredPerms));
+  return roleOk || permOk;
 }
 
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
@@ -133,20 +154,35 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
           'MANAGER',
           'TEAM_LEAD',
         ],
+        permissions: ['users.directory.read'],
       },
       { label: 'Departments', to: '/departments', icon: Building2 },
       { label: 'Projects', to: '/projects', icon: FolderKanban },
       { label: 'Teams', to: '/teams', icon: Users },
       { label: 'Tasks', to: '/tasks', icon: CheckSquare },
       { label: 'Designations', to: '/designations', icon: Award },
+      {
+        label: 'Custom Roles',
+        to: '/organization/custom-roles',
+        icon: KeyRound,
+        roles: ['SUPER_ADMIN', 'ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'System Roles',
+        to: '/organization/system-roles',
+        icon: Shield,
+        roles: ['SUPER_ADMIN'],
+        strictRoles: true,
+      },
     ],
   },
   {
     title: 'Management',
     roles: LEAVE_MANAGE_ROLES,
     items: [
-      { label: 'Leave Management', to: '/leave/manage', icon: CheckSquare },
-      { label: 'Timesheet Approvals', to: '/timesheet/manage', icon: Clock },
+      { label: 'Leave Management', to: '/leave/manage', icon: CheckSquare, permissions: ['leave.approve', 'leave.manage'] },
+      { label: 'Timesheet Approvals', to: '/timesheet/manage', icon: Clock, permissions: ['timesheets.approve'] },
     ],
   },
   {
@@ -173,42 +209,49 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         to: '/hr/dashboard',
         icon: LayoutDashboard,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+        permissions: ['hr.overview.read'],
       },
       {
         label: 'Employee Lifecycle',
         to: '/hr/lifecycle',
         icon: History,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+        permissions: ['onboarding.read', 'offboarding.read', 'probation.read', 'promotions.request', 'lifecycle.history.read'],
         children: [
           {
             label: 'Onboarding Management',
             to: '/hr/lifecycle/onboarding',
             icon: Users,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['onboarding.read', 'onboarding.manage'],
           },
           {
             label: 'Offboarding & Exit',
             to: '/hr/lifecycle/offboarding',
             icon: FileText,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['offboarding.read', 'offboarding.manage'],
           },
           {
             label: 'Probation Management',
             to: '/hr/lifecycle/probation',
             icon: Clock,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['probation.read', 'probation.assess', 'probation.decide'],
           },
           {
             label: 'Promotions & Transfers',
             to: '/hr/lifecycle/changes',
             icon: TrendingUp,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['promotions.request', 'promotions.approve'],
           },
           {
             label: 'Employment History',
             to: '/hr/lifecycle/history',
             icon: History,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['lifecycle.history.read'],
           },
         ],
       },
@@ -217,72 +260,84 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         to: '/hr/services',
         icon: Briefcase,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+        permissions: ['documents.read', 'assets.read', 'loans.read', 'benefits.manage', 'helpdesk.read', 'policies.read', 'lms.read', 'compensation.read', 'succession.read', 'grievances.read', 'engagement.read'],
         children: [
           {
             label: 'Employee Documents',
             to: '/hr/services/documents',
             icon: FileText,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['documents.read', 'documents.verify', 'templates.read'],
           },
           {
             label: 'Asset Management',
             to: '/hr/services/assets',
             icon: Briefcase,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['assets.read', 'assets.manage'],
           },
           {
             label: 'Loans & Salary Advances',
             to: '/hr/services/loans',
             icon: DollarSign,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE'],
+            permissions: ['loans.read', 'loans.manage', 'loans.disburse'],
           },
           {
             label: 'Benefits Administration',
             to: '/hr/services/benefits',
             icon: Award,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['benefits.manage'],
           },
           {
             label: 'HR Service Desk',
             to: '/hr/helpdesk',
             icon: FileText,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['helpdesk.read', 'helpdesk.manage'],
           },
           {
             label: 'Policy Management',
             to: '/hr/policies',
             icon: FileText,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['policies.read', 'policies.manage'],
           },
           {
             label: 'LMS Administration',
             to: '/hr/learning',
             icon: Award,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['lms.read', 'lms.manage'],
           },
           {
             label: 'Compensation Planning',
             to: '/hr/compensation',
             icon: DollarSign,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['compensation.read', 'compensation.manage'],
           },
           {
             label: 'Succession & Talent',
             to: '/hr/succession',
             icon: Award,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER'],
+            permissions: ['succession.read', 'succession.manage'],
           },
           {
             label: 'Grievances (Restricted)',
             to: '/hr/grievances',
             icon: FileText,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['grievances.read', 'grievances.manage'],
           },
           {
             label: 'Engagement & eNPS',
             to: '/hr/engagement',
             icon: Award,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['engagement.read', 'engagement.manage'],
           },
         ],
       },
@@ -291,24 +346,28 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         to: '/hr/workforce',
         icon: Calendar,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+        permissions: ['rostering.manage', 'leave.approve', 'attendance.read'],
         children: [
           {
             label: 'Shift Rostering',
             to: '/hr/workforce/rostering',
             icon: Calendar,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+            permissions: ['rostering.manage'],
           },
           {
             label: 'Leave Management',
             to: '/leave/manage',
             icon: CheckSquare,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+            permissions: ['leave.approve', 'leave.manage'],
           },
           {
             label: 'Attendance Management',
             to: '/hr/attendance',
             icon: Clock,
             roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+            permissions: ['attendance.read', 'attendance.manage'],
           },
         ],
       },
@@ -317,18 +376,21 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         to: '/hr/reports',
         icon: TrendingUp,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'FINANCE_MANAGER'],
+        permissions: ['lifecycle.reports.read'],
       },
       {
         label: 'Payroll',
         to: '/hr/payroll',
         icon: DollarSign,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE'],
+        permissions: ['payroll.read', 'payroll.manage', 'payroll.approve'],
       },
       {
         label: 'Recruitment Management',
         to: '/recruitment',
         icon: Briefcase,
         roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'RECRUITER'],
+        permissions: ['recruitment.read', 'recruitment.manage'],
       },
     ],
   },
@@ -336,29 +398,39 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     title: 'Finance',
     roles: ['SUPER_ADMIN', 'ADMIN', 'FINANCE_MANAGER', 'FINANCE_EXECUTIVE'],
     items: [
-      { label: 'Finance Overview', to: '/finance/dashboard', icon: DollarSign },
-      { label: 'Employee Reimbursements', to: '/finance/expenses', icon: Receipt },
-      { label: 'Finance Operations', to: '/finance/operations', icon: Briefcase },
-      { label: 'Budgets & Cost Centres', to: '/finance/budgets', icon: TrendingUp },
-      { label: 'Payroll Financials', to: '/finance/payroll', icon: FileText },
-      { label: 'Finance Settings', to: '/finance/settings', icon: Settings },
+      { label: 'Finance Overview', to: '/finance/dashboard', icon: DollarSign, permissions: ['finance.read'] },
+      { label: 'Employee Reimbursements', to: '/finance/expenses', icon: Receipt, permissions: ['finance.expenses.approve'] },
+      { label: 'Finance Operations', to: '/finance/operations', icon: Briefcase, permissions: ['finance.read', 'finance.manage'] },
+      { label: 'Budgets & Cost Centres', to: '/finance/budgets', icon: TrendingUp, permissions: ['finance.read', 'finance.manage'] },
+      { label: 'Payroll Financials', to: '/finance/payroll', icon: FileText, permissions: ['payroll.pay', 'payroll.read'] },
+      { label: 'Finance Settings', to: '/finance/settings', icon: Settings, permissions: ['finance.settings.read', 'finance.settings.manage'] },
     ],
   },
   {
     title: 'Administration',
     roles: ['SUPER_ADMIN', 'ADMIN'],
+    strictRoles: true,
     items: [
       {
         label: 'Admin Console',
         to: '/admin/dashboard',
         icon: Shield,
         roles: ['SUPER_ADMIN', 'ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'Audit Logs',
+        to: '/admin/audit',
+        icon: FileText,
+        roles: ['SUPER_ADMIN', 'ADMIN'],
+        permissions: ['admin.audit.read'],
       },
       {
         label: 'Platform Settings',
         to: '/super-admin/dashboard',
         icon: Settings,
         roles: ['SUPER_ADMIN'],
+        strictRoles: true,
       },
     ],
   },
@@ -371,7 +443,7 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
-  const { hasPermission } = usePermissions();
+  const { hasAnyPermission } = usePermissions();
   const workAccess = useWorkAccess();
   const location = useLocation();
   const desktopAsideRef = useRef<HTMLElement | null>(null);
@@ -427,39 +499,44 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         ['MANAGER', 'TEAM_LEAD'].includes(userRole);
       if (!canViewOrgTasks) return false;
     }
-    return (!item.roles || item.roles.includes(userRole)) && hasPermission(item.permission);
+    return canSeeSidebarItem(item, userRole, hasAnyPermission);
   };
 
-  const visibleSections = SIDEBAR_SECTIONS.filter(
-    (section) => !section.roles || section.roles.includes(userRole),
-  )
-    .map((section) => {
-      const baseItems: SidebarItem[] =
-        section.title === 'My Space' && workAccess.departmentId
-          ? [
-              section.items[0],
-              {
-                label: 'My Department',
-                to: `/departments/${workAccess.departmentId}`,
-                icon: Building2,
-              },
-              ...section.items.slice(1),
-            ]
-          : section.items;
+  const visibleSections = SIDEBAR_SECTIONS.map((section) => {
+    const baseItems: SidebarItem[] =
+      section.title === 'My Space' && workAccess.departmentId
+        ? [
+            section.items[0],
+            {
+              label: 'My Department',
+              to: `/departments/${workAccess.departmentId}`,
+              icon: Building2,
+            },
+            ...section.items.slice(1),
+          ]
+        : section.items;
 
-      return {
-        ...section,
-        items: baseItems
-          .filter(isItemVisible)
-          .map((item) =>
-            item.children
-              ? { ...item, children: item.children.filter(isItemVisible) }
-              : item,
-          )
-          .filter((item) => !item.children || item.children.length > 0),
-      };
-    })
-    .filter((section) => section.items.length > 0);
+    const filteredItems = baseItems
+      .filter(isItemVisible)
+      .map((item) => {
+        if (!item.children) return item;
+        const visibleChildren = item.children.filter(isItemVisible);
+        return { ...item, children: visibleChildren };
+      })
+      .filter((item) => !item.children || item.children.length > 0);
+
+    return {
+      ...section,
+      items: filteredItems,
+    };
+  }).filter((section) => {
+    if (section.items.length === 0) return false;
+    if (section.strictRoles && section.roles && !section.roles.includes(userRole)) {
+      // Allow non-strict individual items (e.g. Audit Logs via admin.audit.read)
+      return section.items.some((item) => !item.strictRoles);
+    }
+    return true;
+  });
 
   const navContent = (
     <nav aria-label="Sidebar Navigation" className="p-4 space-y-6">

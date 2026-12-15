@@ -7,6 +7,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { MailService } from '../mail/mail.service';
+import { PermissionCacheService } from '../auth/permission-cache.service';
 import { NumberingService } from '../platform/numbering/numbering.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -33,6 +34,7 @@ export class UsersService {
     private readonly prisma: PrismaService,
     @Optional() private readonly mailService?: MailService,
     @Optional() private readonly numbering?: NumberingService,
+    @Optional() private readonly permissionCache?: PermissionCacheService,
   ) {}
 
   private generateTempPassword(): string {
@@ -457,6 +459,9 @@ export class UsersService {
     });
 
     const updated = await this.usersRepository.updateOrg(targetUserId, dto);
+    if (dto.role !== undefined) {
+      this.permissionCache?.invalidateUser(targetUserId);
+    }
 
     if (this.prisma.lifecycleEvent && this.prisma.employmentRecord) {
       const openPrimary = await this.prisma.employmentRecord.findFirst({
@@ -577,6 +582,7 @@ export class UsersService {
     }
 
     const updated = await this.usersRepository.updateStatus(targetUserId, updateData);
+    this.permissionCache?.invalidateUser(targetUserId);
 
     // Revoke active sessions immediately when deactivating a user
     if (dto.isActive === false) {

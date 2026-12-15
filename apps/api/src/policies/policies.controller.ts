@@ -9,18 +9,22 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { PoliciesService } from './policies.service';
 
 @Controller('policies')
 @UseGuards(AuthGuard, RolesGuard)
 export class PoliciesController {
-  constructor(private readonly service: PoliciesService) {}
+  constructor(
+    private readonly service: PoliciesService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('compliance/overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('policies.read')
   async complianceOverview() {
     return { success: true, data: await this.service.getComplianceOverview() };
   }
@@ -32,9 +36,11 @@ export class PoliciesController {
 
   @Get('exceptions')
   async listExceptions(@Req() req: AuthenticatedRequest) {
-    const isHr = (
-      [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHr = Boolean(perms['policies.read'] || perms['policies.manage']);
     return {
       success: true,
       data: await this.service.listExceptions(isHr ? undefined : req.user!.userId),
@@ -59,7 +65,7 @@ export class PoliciesController {
   }
 
   @Patch('exceptions/:id/review')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('policies.manage')
   async reviewException(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -77,9 +83,11 @@ export class PoliciesController {
     @Query('category') category?: string,
     @Query('status') status?: string,
   ) {
-    const isHr = (
-      [UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isHr = Boolean(perms['policies.read'] || perms['policies.manage']);
     return {
       success: true,
       data: await this.service.listPolicies({
@@ -91,7 +99,7 @@ export class PoliciesController {
   }
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('policies.read')
   async createPolicy(
     @Req() req: AuthenticatedRequest,
     @Body()
@@ -121,7 +129,7 @@ export class PoliciesController {
   }
 
   @Post(':id/versions')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('policies.read')
   async createVersion(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -140,7 +148,7 @@ export class PoliciesController {
   }
 
   @Post('versions/:versionId/publish')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('policies.manage')
   async publishVersion(
     @Req() req: AuthenticatedRequest,
     @Param('versionId') versionId: string,

@@ -9,9 +9,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { HrHelpdeskService } from './hr-helpdesk.service';
 
 @Controller('hr-helpdesk')
@@ -20,7 +20,7 @@ export class HrHelpdeskController {
   constructor(private readonly service: HrHelpdeskService) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('helpdesk.read')
   async overview(@Req() req: AuthenticatedRequest) {
     return {
       success: true,
@@ -37,7 +37,7 @@ export class HrHelpdeskController {
   }
 
   @Post('categories')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('helpdesk.manage')
   async createCategory(
     @Body()
     body: {
@@ -53,13 +53,13 @@ export class HrHelpdeskController {
   }
 
   @Get('sla-policies')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('helpdesk.read')
   async slaPolicies() {
     return { success: true, data: await this.service.listSlaPolicies() };
   }
 
   @Post('sla-policies')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('helpdesk.manage')
   async upsertSlaPolicy(
     @Body()
     body: {
@@ -137,7 +137,7 @@ export class HrHelpdeskController {
   }
 
   @Patch('cases/:id/assign')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('helpdesk.read')
   async assignCase(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -170,7 +170,7 @@ export class HrHelpdeskController {
   }
 
   @Post('cases/:id/access')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('helpdesk.read')
   async grantAccess(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -219,7 +219,7 @@ export class HrHelpdeskController {
   }
 
   @Post('kb/articles')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('helpdesk.read')
   async createArticle(
     @Req() req: AuthenticatedRequest,
     @Body()

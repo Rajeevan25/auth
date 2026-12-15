@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { LeaveExtensionsService } from './leave-extensions.service';
 
@@ -33,7 +33,7 @@ export class LeaveExtensionsController {
   }
 
   @Post('encashment-policies')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('leave.admin')
   async upsertPolicy(@Body() body: {
     legalEntityId?: string;
     leaveTypeId: string;
@@ -63,7 +63,7 @@ export class LeaveExtensionsController {
   }
 
   @Post('comp-off')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.MANAGER)
+  @RequirePermissions('leave.manage')
   async grantCompOff(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(compOffSchema)) body: z.infer<typeof compOffSchema>,
@@ -79,7 +79,7 @@ export class LeaveExtensionsController {
   }
 
   @Post('sandwich-rules')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('leave.admin')
   async upsertSandwich(@Body() body: {
     legalEntityId?: string;
     leaveTypeId: string;

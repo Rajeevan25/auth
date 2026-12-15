@@ -9,6 +9,7 @@ import {
   Clock,
   DollarSign,
   Edit2,
+  KeyRound,
   Lock,
   Mail,
   MapPin,
@@ -34,6 +35,11 @@ import {
   getEmployeeTimeline,
   LifecycleEventItem,
 } from '../lib/lifecycle-api';
+import {
+  getUserCustomRoles,
+  listRolesAndPermissions,
+  setUserCustomRoles,
+} from '../lib/admin-console-api';
 import {
   formatLkr,
   getUserSalaryHistory,
@@ -131,6 +137,10 @@ export const UserDetailPage: React.FC = () => {
     canSeePersonal || actorRole === 'MANAGER' || actorRole === 'TEAM_LEAD';
   const canSeeActivity = ACTIVITY_ROLES.includes(actorRole) || currentUser?.id === id;
   const canSeePayroll = PAYROLL_ROLES.includes(actorRole);
+  const canManageCustomRoles = actorRole === 'SUPER_ADMIN' || actorRole === 'ADMIN';
+  const [newCustomRoleId, setNewCustomRoleId] = useState('');
+  const [newCustomRoleExpiry, setNewCustomRoleExpiry] = useState('');
+  const [newCustomRoleReason, setNewCustomRoleReason] = useState('');
 
   const {
     data: user,
@@ -186,6 +196,32 @@ export const UserDetailPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['users'] });
       qc.invalidateQueries({ queryKey: ['employee-timeline', id] });
       setEditingManager(false);
+    },
+  });
+
+  const userCustomRolesQuery = useQuery({
+    queryKey: ['user-custom-roles', id],
+    queryFn: () => getUserCustomRoles(id).then((r) => r.data.assignments),
+    enabled: Boolean(id) && canManageCustomRoles && activeTab === 'organization',
+  });
+
+  const allRolesForCustomQuery = useQuery({
+    queryKey: ['admin-roles'],
+    queryFn: () => listRolesAndPermissions().then((r) => r.data.roles),
+    enabled: canManageCustomRoles && activeTab === 'organization',
+  });
+
+  const saveUserCustomRolesMutation = useMutation({
+    mutationFn: (
+      assignments: Array<{ roleId: string; expiresAt?: string | null; reason?: string | null }>,
+    ) => setUserCustomRoles(id, assignments),
+    onSuccess: () => {
+      setNewCustomRoleId('');
+      setNewCustomRoleExpiry('');
+      setNewCustomRoleReason('');
+      qc.invalidateQueries({ queryKey: ['user-custom-roles', id] });
+      qc.invalidateQueries({ queryKey: ['admin-roles'] });
+      qc.invalidateQueries({ queryKey: ['my-permissions'] });
     },
   });
 
@@ -556,6 +592,147 @@ export const UserDetailPage: React.FC = () => {
                       <p className="text-xs text-slate-500">No direct reports.</p>
                     )}
                   </SectionCard>
+
+                  {canManageCustomRoles && (
+                    <div className="lg:col-span-2">
+                      <SectionCard
+                        title={`Custom Roles (${userCustomRolesQuery.data?.length ?? 0})`}
+                        icon={KeyRound}
+                      >
+                        <div className="space-y-4">
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!newCustomRoleId) return;
+                              const current = (userCustomRolesQuery.data ?? [])
+                                .filter((a) => a.roleId !== newCustomRoleId)
+                                .map((a) => ({
+                                  roleId: a.roleId,
+                                  expiresAt: a.expiresAt,
+                                  reason: a.reason,
+                                }));
+                              current.push({
+                                roleId: newCustomRoleId,
+                                expiresAt: newCustomRoleExpiry
+                                  ? new Date(newCustomRoleExpiry).toISOString()
+                                  : null,
+                                reason: newCustomRoleReason.trim() || null,
+                              });
+                              saveUserCustomRolesMutation.mutate(current);
+                            }}
+                            className="grid grid-cols-1 sm:grid-cols-4 gap-2"
+                          >
+                            <select
+                              required
+                              value={newCustomRoleId}
+                              onChange={(e) => setNewCustomRoleId(e.target.value)}
+                              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                            >
+                              <option value="">Select custom role...</option>
+                              {(allRolesForCustomQuery.data ?? [])
+                                .filter((r) => !r.isSystem && r.isActive)
+                                .map((r) => (
+                                  <option key={r.id} value={r.id}>
+                                    {r.name} ({r.code})
+                                  </option>
+                                ))}
+                            </select>
+                            <input
+                              type="datetime-local"
+                              value={newCustomRoleExpiry}
+                              onChange={(e) => setNewCustomRoleExpiry(e.target.value)}
+                              title="Optional expiration date"
+                              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                            />
+                            <input
+                              value={newCustomRoleReason}
+                              onChange={(e) => setNewCustomRoleReason(e.target.value)}
+                              placeholder="Reason (optional)"
+                              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"
+                            />
+                            <button
+                              type="submit"
+                              disabled={saveUserCustomRolesMutation.isPending}
+                              className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
+                            >
+                              Assign Custom Role
+                            </button>
+                          </form>
+
+                          {userCustomRolesQuery.isLoading ? (
+                            <LoadingSpinner size="sm" />
+                          ) : (userCustomRolesQuery.data ?? []).length > 0 ? (
+                            <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
+                              {(userCustomRolesQuery.data ?? []).map((a) => {
+                                const expired =
+                                  Boolean(a.expiresAt) && new Date(a.expiresAt!) <= new Date();
+                                return (
+                                  <div
+                                    key={a.id}
+                                    className="p-3 flex items-center justify-between gap-3 text-xs"
+                                  >
+                                    <div>
+                                      <div className="flex items-center gap-2">
+                                        <span className="font-semibold text-slate-900 dark:text-white">
+                                          {a.role.name}
+                                        </span>
+                                        <code className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
+                                          {a.role.code}
+                                        </code>
+                                        {!a.role.isActive && (
+                                          <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 text-[10px] font-semibold">
+                                            Role Inactive
+                                          </span>
+                                        )}
+                                        {a.expiresAt && (
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                              expired
+                                                ? 'bg-rose-500/10 text-rose-600'
+                                                : 'bg-amber-500/10 text-amber-600'
+                                            }`}
+                                          >
+                                            {expired ? 'Expired' : 'Expires'}{' '}
+                                            {new Date(a.expiresAt).toLocaleString()}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {a.reason && (
+                                        <p className="text-[11px] text-slate-500 mt-0.5">
+                                          Reason: {a.reason}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        saveUserCustomRolesMutation.mutate(
+                                          (userCustomRolesQuery.data ?? [])
+                                            .filter((x) => x.roleId !== a.roleId)
+                                            .map((x) => ({
+                                              roleId: x.roleId,
+                                              expiresAt: x.expiresAt,
+                                              reason: x.reason,
+                                            })),
+                                        )
+                                      }
+                                      className="text-rose-600 hover:underline font-semibold"
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-500">
+                              No additive custom roles assigned.
+                            </p>
+                          )}
+                        </div>
+                      </SectionCard>
+                    </div>
+                  )}
                 </div>
               )}
 

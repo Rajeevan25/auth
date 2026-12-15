@@ -11,9 +11,10 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { SalaryStructureStatus, UserRole } from '@prisma/client';
+import { SalaryStructureStatus } from '@prisma/client';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   CreateSalaryStructureDto,
@@ -22,13 +23,6 @@ import {
   upsertEmployeePayrollProfileSchema,
 } from './dto/payroll.dto';
 import { SalaryStructureService } from './salary-structure.service';
-
-const HR_PAYROLL_ROLES = [
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.HR_MANAGER,
-  UserRole.HR_EXECUTIVE,
-];
 
 @Controller('payroll/salaries')
 @UseGuards(AuthGuard, RolesGuard)
@@ -46,7 +40,7 @@ export class SalaryStructureController {
   }
 
   @Get()
-  @Roles(...HR_PAYROLL_ROLES, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('payroll.salaries.read')
   async listSalaries(
     @Query('departmentId') departmentId?: string,
     @Query('status') status?: SalaryStructureStatus,
@@ -56,7 +50,7 @@ export class SalaryStructureController {
   }
 
   @Get(':userId/history')
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.salaries.read')
   async getEmployeeHistory(@Param('userId', ParseUUIDPipe) userId: string) {
     const [history, profile] = await Promise.all([
       this.salaryService.getEmployeeSalaryHistory(userId),
@@ -66,7 +60,7 @@ export class SalaryStructureController {
   }
 
   @Put(':userId/profile')
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.salaries.manage')
   async upsertProfile(
     @Param('userId', ParseUUIDPipe) userId: string,
     @Body(new ZodValidationPipe(upsertEmployeePayrollProfileSchema))
@@ -77,7 +71,7 @@ export class SalaryStructureController {
   }
 
   @Post()
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.salaries.manage')
   async createStructure(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(createSalaryStructureSchema)) body: CreateSalaryStructureDto,
@@ -87,7 +81,7 @@ export class SalaryStructureController {
   }
 
   @Patch(':structureId/activate')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('payroll.salaries.manage')
   async activateStructure(
     @Param('structureId', ParseUUIDPipe) structureId: string,
     @Req() req: AuthenticatedRequest,

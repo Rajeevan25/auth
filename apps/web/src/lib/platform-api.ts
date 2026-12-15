@@ -64,10 +64,25 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+export interface ActiveCustomRoleBadge {
+  assignmentId: string;
+  id: string;
+  code: string;
+  name: string;
+  color: string | null;
+  level: number;
+  expiresAt: string | null;
+  reason: string | null;
+}
+
 export const getMyPermissions = () =>
-  api.get<{ success: boolean; data: { permissions: Record<string, PermissionScope> } }>(
-    '/access/my-permissions',
-  );
+  api.get<{
+    success: boolean;
+    data: {
+      permissions: Record<string, PermissionScope>;
+      customRoles?: ActiveCustomRoleBadge[];
+    };
+  }>('/access/my-permissions');
 
 export const getApprovalInbox = () =>
   api.get<{ success: boolean; data: ApprovalTaskItem[] }>('/approvals/inbox');

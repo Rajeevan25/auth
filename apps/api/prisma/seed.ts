@@ -32,6 +32,10 @@ import {
 } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { DEFAULT_TASK_WORKFLOW_TRANSITIONS } from '../src/work-access/workflow-engine.service';
+import {
+  PERMISSION_CATALOGUE,
+  SYSTEM_ROLE_SEED,
+} from '../src/platform/access/permission-catalogue';
 
 const prisma = new PrismaClient();
 
@@ -2593,141 +2597,27 @@ async function main() {
     },
   });
 
-  const seedPermissions = [
-    { key: 'admin.dashboard.read', module: 'dashboard', description: 'View Admin Console dashboard and metrics' },
-    { key: 'admin.org.read', module: 'organization', description: 'View company profile, branches, and org chart' },
-    { key: 'admin.org.write', module: 'organization', description: 'Edit company profile, branches, and org structure' },
-    { key: 'admin.users.read', module: 'users', description: 'View user accounts, groups, invites, and sessions' },
-    { key: 'admin.users.write', module: 'users', description: 'Manage user accounts, invites, groups, and lockouts' },
-    { key: 'admin.roles.read', module: 'roles', description: 'View roles and permission assignments' },
-    { key: 'admin.roles.write', module: 'roles', description: 'Create/edit custom roles and permissions' },
-    { key: 'admin.audit.read', module: 'audit', description: 'View company audit logs and activity history' },
-    { key: 'system.dashboard.read', module: 'system', description: 'View Super Admin system health dashboard' },
-    { key: 'system.settings.write', module: 'system', description: 'Manage feature flags, providers, and system settings' },
-    { key: 'system.maintenance.write', module: 'system', description: 'Toggle maintenance mode and system announcements' },
-    { key: 'system.audit.read', module: 'system', description: 'View system-level audit logs' },
-  ];
-
-  for (const perm of seedPermissions) {
+  for (const perm of PERMISSION_CATALOGUE) {
     await prisma.permission.upsert({
       where: { key: perm.key },
       update: { module: perm.module, description: perm.description },
-      create: perm,
+      create: { key: perm.key, module: perm.module, description: perm.description },
     });
   }
 
   const allPerms = await prisma.permission.findMany();
   const permByKey = new Map(allPerms.map((p) => [p.key, p.id]));
 
-  const seedRoles: Array<{
-    code: string;
-    name: string;
-    description: string;
-    level: number;
-    isSystem: boolean;
-    permissionKeys: string[];
-  }> = [
-    {
-      code: UserRole.SUPER_ADMIN,
-      name: 'Super Admin',
-      description: 'Full system owner control including infrastructure, feature flags, and maintenance',
-      level: 100,
-      isSystem: true,
-      permissionKeys: allPerms.map((p) => p.key),
-    },
-    {
-      code: UserRole.ADMIN,
-      name: 'Company Admin',
-      description: 'Company-level administration, user management, roles, and org settings',
-      level: 90,
-      isSystem: true,
-      permissionKeys: [
-        'admin.dashboard.read',
-        'admin.org.read',
-        'admin.org.write',
-        'admin.users.read',
-        'admin.users.write',
-        'admin.roles.read',
-        'admin.roles.write',
-        'admin.audit.read',
-      ],
-    },
-    {
-      code: UserRole.HR_MANAGER,
-      name: 'HR Manager',
-      description: 'Manage employees, departments, designations, and HR operations',
-      level: 80,
-      isSystem: true,
-      permissionKeys: ['admin.org.read', 'admin.users.read'],
-    },
-    {
-      code: UserRole.HR_EXECUTIVE,
-      name: 'HR Executive',
-      description: 'HR operations and employee onboarding',
-      level: 70,
-      isSystem: true,
-      permissionKeys: ['admin.org.read', 'admin.users.read'],
-    },
-    {
-      code: UserRole.RECRUITER,
-      name: 'Recruiter',
-      description: 'Talent acquisition and hiring pipeline',
-      level: 60,
-      isSystem: true,
-      permissionKeys: ['admin.org.read'],
-    },
-    {
-      code: UserRole.FINANCE_MANAGER,
-      name: 'Finance Manager',
-      description: 'Payroll and financial approvals',
-      level: 80,
-      isSystem: true,
-      permissionKeys: ['admin.org.read'],
-    },
-    {
-      code: UserRole.FINANCE_EXECUTIVE,
-      name: 'Finance Executive',
-      description: 'Payroll processing and finance operations',
-      level: 65,
-      isSystem: true,
-      permissionKeys: ['admin.org.read'],
-    },
-    {
-      code: UserRole.MANAGER,
-      name: 'Manager',
-      description: 'Department/team management and approvals',
-      level: 60,
-      isSystem: true,
-      permissionKeys: ['admin.org.read'],
-    },
-    {
-      code: UserRole.TEAM_LEAD,
-      name: 'Team Lead',
-      description: 'Lead small teams and direct reports',
-      level: 50,
-      isSystem: true,
-      permissionKeys: ['admin.org.read'],
-    },
-    {
-      code: UserRole.EMPLOYEE,
-      name: 'Employee',
-      description: 'Standard employee access',
-      level: 10,
-      isSystem: true,
-      permissionKeys: [],
-    },
-  ];
-
-  for (const r of seedRoles) {
+  for (const r of SYSTEM_ROLE_SEED) {
     const role = await prisma.role.upsert({
       where: { code: r.code },
-      update: { name: r.name, description: r.description, level: r.level, isSystem: r.isSystem },
+      update: { name: r.name, description: r.description, level: r.level, isSystem: true },
       create: {
         code: r.code,
         name: r.name,
         description: r.description,
         level: r.level,
-        isSystem: r.isSystem,
+        isSystem: true,
       },
     });
     for (const pk of r.permissionKeys) {
@@ -2735,8 +2625,8 @@ async function main() {
       if (permissionId) {
         await prisma.rolePermission.upsert({
           where: { roleId_permissionId: { roleId: role.id, permissionId } },
-          update: {},
-          create: { roleId: role.id, permissionId },
+          update: { scope: r.defaultScope ?? 'ALL' },
+          create: { roleId: role.id, permissionId, scope: r.defaultScope ?? 'ALL' },
         });
       }
     }

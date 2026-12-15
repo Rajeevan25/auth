@@ -210,10 +210,27 @@ export class ApprovalsService implements OnModuleInit {
 
       case 'PERMISSION': {
         if (!level.approverPermissionKey) return null;
+        const now = new Date();
+        // First check active custom/assigned roles
+        const assignedUser = await this.prisma.userRoleAssignment.findFirst({
+          where: {
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+            user: { isActive: true },
+            role: {
+              isActive: true,
+              permissions: {
+                some: { permission: { key: level.approverPermissionKey } },
+              },
+            },
+          },
+          select: { userId: true },
+        });
+        if (assignedUser) return assignedUser.userId;
+
         const rolePerm = await this.prisma.rolePermission.findFirst({
           where: {
             permission: { key: level.approverPermissionKey },
-            role: { isActive: true },
+            role: { isActive: true, isSystem: true },
           },
           select: { role: { select: { code: true } } },
         });

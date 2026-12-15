@@ -12,11 +12,11 @@ import {
   EmploymentType,
   OnboardingCaseStatus,
   OnboardingTaskPhase,
-  UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { OnboardingService } from './onboarding.service';
 
@@ -63,21 +63,21 @@ export class OnboardingController {
   constructor(private readonly service: OnboardingService) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('onboarding.read')
   async overview() {
     const data = await this.service.getOverview();
     return { success: true, data };
   }
 
   @Get('templates')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('onboarding.read')
   async templates() {
     const data = await this.service.listTemplates();
     return { success: true, data };
   }
 
   @Post('templates')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('onboarding.activate')
   async createTemplate(
     @Body(new ZodValidationPipe(createTemplateSchema))
     body: z.infer<typeof createTemplateSchema>,
@@ -87,14 +87,14 @@ export class OnboardingController {
   }
 
   @Get('cases')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('onboarding.read')
   async listCases(@Query('status') status?: OnboardingCaseStatus) {
     const data = await this.service.listCases(status);
     return { success: true, data };
   }
 
   @Post('cases')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('onboarding.manage')
   async createCase(
     @Body(new ZodValidationPipe(createCaseSchema)) body: z.infer<typeof createCaseSchema>,
   ) {
@@ -103,14 +103,14 @@ export class OnboardingController {
   }
 
   @Post('cases/from-handover/:handoverId')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.RECRUITER)
+  @RequireAnyPermission('onboarding.manage', 'recruitment.manage')
   async fromHandover(@Param('handoverId') handoverId: string) {
     const data = await this.service.createCaseFromHandover(handoverId);
     return { success: true, data };
   }
 
   @Get('cases/:id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('onboarding.read')
   async getCase(@Param('id') id: string) {
     const data = await this.service.getCaseById(id);
     return { success: true, data };
@@ -123,21 +123,21 @@ export class OnboardingController {
   }
 
   @Post('cases/:id/preboarding-link')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('onboarding.manage')
   async issueLink(@Param('id') id: string) {
     const data = await this.service.issuePreboardingLink(id);
     return { success: true, data };
   }
 
   @Post('cases/:id/buddy')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.MANAGER)
+  @RequirePermissions('onboarding.read')
   async assignBuddy(@Param('id') id: string, @Body() body: { buddyId: string }) {
     const data = await this.service.assignBuddy(id, body.buddyId);
     return { success: true, data };
   }
 
   @Post('cases/:id/link-employee')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('onboarding.activate')
   async linkEmployee(@Param('id') id: string, @Body() body: { userId: string }) {
     const data = await this.service.linkActivatedEmployee(id, body.userId);
     return { success: true, data };
@@ -154,7 +154,7 @@ export class OnboardingController {
   }
 
   @Post('tasks/:taskId/review')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE, UserRole.MANAGER)
+  @RequirePermissions('onboarding.read')
   async reviewTask(
     @Req() req: AuthenticatedRequest,
     @Param('taskId') taskId: string,

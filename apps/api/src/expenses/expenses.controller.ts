@@ -11,7 +11,8 @@ import {
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ExpensesService } from './expenses.service';
 
@@ -148,14 +149,14 @@ export class ExpensesController {
   }
 
   @Get('finance-queue')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.expenses.approve')
   async listFinanceQueue() {
     const claims = await this.expensesService.listFinanceQueue();
     return { success: true, claims };
   }
 
   @Post('claims/:id/mark-paid')
-  @Roles(...FINANCE_ROLES)
+  @RequirePermissions('finance.expenses.approve')
   async markPaid(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,

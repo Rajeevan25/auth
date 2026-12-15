@@ -35,8 +35,23 @@ describe('routeAccess', () => {
       expect(canRoleAccessPath('ADMIN', '/admin/dashboard')).toBe(true);
       expect(canRoleAccessPath('ADMIN', '/super-admin/dashboard')).toBe(false);
       expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/dashboard')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/super-admin/roles')).toBe(false);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/roles')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/organization/system-roles')).toBe(false);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/organization/system-roles')).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/organization/custom-roles')).toBe(false);
+      expect(canRoleAccessPath('HR_MANAGER', '/organization/custom-roles')).toBe(false);
+      expect(canRoleAccessPath('ADMIN', '/organization/custom-roles')).toBe(true);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/organization/custom-roles')).toBe(true);
       expect(canRoleAccessPath('HR_EXECUTIVE', '/hr/payroll')).toBe(true);
       expect(canRoleAccessPath('HR_EXECUTIVE', '/hr/recruitment')).toBe(false);
+    });
+
+    it('supports permission-based access checks on /admin/audit and /users/:id', () => {
+      expect(canRoleAccessPath('EMPLOYEE', '/admin/audit')).toBe(false);
+      expect(canRoleAccessPath('EMPLOYEE', '/admin/audit', { 'admin.audit.read': 'ALL' })).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/users/123')).toBe(false);
+      expect(canRoleAccessPath('EMPLOYEE', '/users/123', { 'users.directory.read': 'ALL' })).toBe(true);
     });
 
     it('returns false for unknown or public-only paths', () => {

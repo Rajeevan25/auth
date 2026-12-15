@@ -12,7 +12,8 @@ import {
 import { StatutoryRoundingMode, UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { FinanceSettingsService } from './finance-settings.service';
 
@@ -39,14 +40,14 @@ export class FinanceSettingsController {
   constructor(private readonly financeSettingsService: FinanceSettingsService) {}
 
   @Get('statutory')
-  @Roles(...FINANCE_ADMIN_ROLES, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('finance.settings.read')
   async getStatutoryConfig() {
     const config = await this.financeSettingsService.getStatutoryConfiguration();
     return { success: true, ...config };
   }
 
   @Patch('statutory/:id')
-  @Roles(...FINANCE_ADMIN_ROLES)
+  @RequirePermissions('finance.settings.manage')
   async updateStatutoryRule(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateStatutoryRuleSchema)) body: z.infer<typeof updateStatutoryRuleSchema>,
@@ -57,7 +58,7 @@ export class FinanceSettingsController {
   }
 
   @Post('statutory/:id/reset')
-  @Roles(...FINANCE_ADMIN_ROLES)
+  @RequirePermissions('finance.settings.manage')
   async resetStatutoryRule(
     @Param('id', ParseUUIDPipe) id: string,
     @Req() req: AuthenticatedRequest,

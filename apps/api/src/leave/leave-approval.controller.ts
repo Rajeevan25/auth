@@ -8,23 +8,16 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ApprovalActionDto, approvalActionSchema } from './dto/leave.dto';
 import { LeaveApprovalService } from './leave-approval.service';
 
 @Controller('leave/approvals')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles(
-  UserRole.SUPER_ADMIN,
-  UserRole.ADMIN,
-  UserRole.HR_MANAGER,
-  UserRole.HR_EXECUTIVE,
-  UserRole.MANAGER,
-  UserRole.TEAM_LEAD,
-)
+@RequirePermissions('leave.approve')
 export class LeaveApprovalController {
   constructor(private readonly approvalService: LeaveApprovalService) {}
 

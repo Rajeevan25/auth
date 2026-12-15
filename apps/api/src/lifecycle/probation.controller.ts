@@ -12,11 +12,11 @@ import {
   EmploymentType,
   ProbationRecommendation,
   ProbationStatus,
-  UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ProbationService } from './probation.service';
 
@@ -68,21 +68,21 @@ export class ProbationController {
   constructor(private readonly service: ProbationService) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('probation.read')
   async overview() {
     const data = await this.service.getOverview();
     return { success: true, data };
   }
 
   @Get('policies')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('probation.read')
   async listPolicies(@Query('legalEntityId') legalEntityId?: string) {
     const data = await this.service.listPolicies(legalEntityId);
     return { success: true, data };
   }
 
   @Post('policies')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('probation.decide')
   async createPolicy(
     @Body(new ZodValidationPipe(createPolicySchema)) body: z.infer<typeof createPolicySchema>,
   ) {
@@ -91,20 +91,14 @@ export class ProbationController {
   }
 
   @Get('records')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('probation.read')
   async listRecords(@Query('status') status?: ProbationStatus) {
     const data = await this.service.listRecords(status);
     return { success: true, data };
   }
 
   @Post('records/start')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('probation.read')
   async start(
     @Body(new ZodValidationPipe(startSchema)) body: z.infer<typeof startSchema>,
   ) {
@@ -117,26 +111,14 @@ export class ProbationController {
   }
 
   @Get('reviews/upcoming')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('probation.read')
   async upcomingReviews(@Query('days') days?: string) {
     const data = await this.service.listUpcomingReviews(Number(days) || 30);
     return { success: true, data };
   }
 
   @Post('reviews/:id/manager-assessment')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.MANAGER,
-    UserRole.TEAM_LEAD,
-  )
+  @RequirePermissions('probation.assess')
   async managerAssessment(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -148,7 +130,7 @@ export class ProbationController {
   }
 
   @Post('reviews/:id/hr-review')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('probation.read')
   async hrReview(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -159,7 +141,7 @@ export class ProbationController {
   }
 
   @Post('records/:id/decide')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('probation.decide')
   async decide(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

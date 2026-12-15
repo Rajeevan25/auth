@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Search, X, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
-import { SIDEBAR_SECTIONS } from '../layout/Sidebar';
+import { canSeeSidebarItem, SIDEBAR_SECTIONS } from '../layout/Sidebar';
 
 interface CommandItem {
   label: string;
@@ -19,20 +19,20 @@ export const CommandPalette: React.FC = () => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { hasPermission } = usePermissions();
+  const { hasAnyPermission } = usePermissions();
 
   const userRole = user?.role ?? 'EMPLOYEE';
 
   const items = useMemo<CommandItem[]>(() => {
-    const canSee = (item: { roles?: string[]; permission?: string }) => {
-      if (item.roles && !item.roles.includes(userRole)) return false;
-      if (item.permission && !hasPermission(item.permission)) return false;
-      return true;
-    };
+    const canSee = (item: {
+      roles?: string[];
+      permission?: string;
+      permissions?: string[];
+      strictRoles?: boolean;
+    }) => canSeeSidebarItem(item, userRole, hasAnyPermission);
 
     const flat: CommandItem[] = [];
     for (const section of SIDEBAR_SECTIONS) {
-      if (section.roles && !section.roles.includes(userRole)) continue;
       for (const item of section.items) {
         if (!canSee(item)) continue;
         if (item.children && item.children.length > 0) {
@@ -57,7 +57,7 @@ export const CommandPalette: React.FC = () => {
       }
     }
     return flat;
-  }, [userRole, hasPermission]);
+  }, [userRole, hasAnyPermission]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

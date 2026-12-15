@@ -3,6 +3,7 @@ import {
   ClipboardList,
   Flag,
   Gauge,
+  KeyRound,
   LayoutDashboard,
   LifeBuoy,
   Megaphone,
@@ -67,9 +68,10 @@ export const SUPER_ADMIN_GROUPS: ConsoleNavGroup[] = [
   },
   {
     id: 'security-audit',
-    title: 'System Security',
+    title: 'System Security & Access',
     icon: Shield,
     items: [
+      { label: 'Roles & Permissions', to: '/super-admin/roles', icon: KeyRound },
       { label: 'Rate Limits', to: '/super-admin/rate-limits', icon: Gauge },
       { label: 'System Audit Logs', to: '/super-admin/audit', icon: ClipboardList },
     ],

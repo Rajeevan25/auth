@@ -7,11 +7,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { LoanInterestMethod, LoanProductCategory, UserRole } from '@prisma/client';
+import { LoanInterestMethod, LoanProductCategory } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { LoansService } from './loans.service';
 
 const createProductSchema = z.object({
@@ -42,16 +44,13 @@ const disburseSchema = z.object({
 @Controller('loans')
 @UseGuards(AuthGuard, RolesGuard)
 export class LoansController {
-  constructor(private readonly service: LoansService) {}
+  constructor(
+    private readonly service: LoansService,
+    private readonly accessScope: AccessScopeService,
+  ) {}
 
   @Get('overview')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.FINANCE_MANAGER,
-    UserRole.FINANCE_EXECUTIVE,
-  )
+  @RequireAnyPermission('loans.read', 'loans.disburse')
   async overview() {
     const data = await this.service.getOverview();
     return { success: true, data };
@@ -64,7 +63,7 @@ export class LoansController {
   }
 
   @Post('products')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('loans.manage')
   async createProduct(
     @Body(new ZodValidationPipe(createProductSchema))
     body: z.infer<typeof createProductSchema>,
@@ -75,16 +74,13 @@ export class LoansController {
 
   @Get('applications')
   async applications(@Req() req: AuthenticatedRequest) {
-    const isStaff = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.HR_EXECUTIVE,
-        UserRole.FINANCE_MANAGER,
-        UserRole.FINANCE_EXECUTIVE,
-      ] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isStaff = Boolean(
+      perms['loans.read'] || perms['loans.manage'] || perms['loans.disburse'],
+    );
     const data = await this.service.listApplications(isStaff ? undefined : req.user!.userId);
     return { success: true, data };
   }
@@ -99,7 +95,7 @@ export class LoansController {
   }
 
   @Post('applications/:id/disburse')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FINANCE_MANAGER, UserRole.FINANCE_EXECUTIVE)
+  @RequirePermissions('loans.disburse')
   async disburse(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -111,21 +107,19 @@ export class LoansController {
 
   @Get('accounts')
   async accounts(@Req() req: AuthenticatedRequest) {
-    const isStaff = (
-      [
-        UserRole.SUPER_ADMIN,
-        UserRole.ADMIN,
-        UserRole.HR_MANAGER,
-        UserRole.FINANCE_MANAGER,
-        UserRole.FINANCE_EXECUTIVE,
-      ] as string[]
-    ).includes(req.user!.role);
+    const perms = await this.accessScope.getUserPermissions(
+      req.user!.userId,
+      req.user!.role,
+    );
+    const isStaff = Boolean(
+      perms['loans.read'] || perms['loans.manage'] || perms['loans.disburse'],
+    );
     const data = await this.service.listAccounts(isStaff ? undefined : req.user!.userId);
     return { success: true, data };
   }
 
   @Post('generate-payroll-deductions')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('loans.manage')
   async generateDeductions(@Body() body: { periodStart: string; periodEnd: string }) {
     const data = await this.service.generatePayrollDeductions(
       new Date(body.periodStart),
@@ -135,7 +129,7 @@ export class LoansController {
   }
 
   @Post('accounts/:id/early-settlement')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('loans.manage')
   async earlySettlement(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

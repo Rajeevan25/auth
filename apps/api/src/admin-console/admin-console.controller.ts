@@ -13,9 +13,27 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { Roles, RolesGuard, StrictRoles } from '../auth/roles.guard';
 import { AuditService } from '../audit/audit.service';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ActorContext, AdminConsoleService } from './admin-console.service';
+import {
+  CloneRoleDto,
+  cloneRoleSchema,
+  CreateCustomRoleDto,
+  createCustomRoleSchema,
+  SetRoleUsersDto,
+  setRoleUsersSchema,
+  SetUserCustomRolesDto,
+  setUserCustomRolesSchema,
+  UpdateRoleDto,
+  updateRolePermissionsSchema,
+  UpdateRolePermissionsDto,
+  updateRoleSchema,
+  UpdateRoleStatusDto,
+  updateRoleStatusSchema,
+} from './dto/roles.dto';
 
 @Controller('admin')
 @UseGuards(AuthGuard, RolesGuard)
@@ -37,12 +55,14 @@ export class AdminConsoleController {
   }
 
   @Get('dashboard')
+  @RequirePermissions('admin.dashboard.read')
   async getDashboard() {
     const data = await this.service.getDashboard();
     return { success: true, ...data };
   }
 
   @Get('company-profile')
+  @RequirePermissions('admin.org.read')
   async getCompanyProfile() {
     const profile = await this.service.getCompanyProfile();
     return { success: true, profile };
@@ -58,7 +78,7 @@ export class AdminConsoleController {
   }
 
   @Get('branches')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('admin.org.read')
   async listBranches() {
     const branches = await this.service.listBranches();
     return { success: true, branches };
@@ -115,6 +135,7 @@ export class AdminConsoleController {
   }
 
   @Post('users/invite')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async createInvite(
     @Body()
     body: {
@@ -122,11 +143,42 @@ export class AdminConsoleController {
       name?: string;
       roleCode?: UserRole;
       departmentId?: string;
+      customRoleIds?: string[];
     },
     @Req() req: AuthenticatedRequest,
   ) {
     const result = await this.service.createInvite(body, this.actor(req));
     return { success: true, ...result };
+  }
+
+  @Get('users/directory')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async listDirectoryUsersForAssignment() {
+    const users = await this.service.listDirectoryUsersForAssignment();
+    return { success: true, users };
+  }
+
+  @Get('users/:userId/custom-roles')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async getUserCustomRoles(@Param('userId') userId: string) {
+    const data = await this.service.getUserCustomRoles(userId);
+    return { success: true, ...data };
+  }
+
+  @Put('users/:userId/custom-roles')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async setUserCustomRoles(
+    @Param('userId') userId: string,
+    @Body(new ZodValidationPipe(setUserCustomRolesSchema))
+    body: SetUserCustomRolesDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const data = await this.service.setUserCustomRoles(
+      userId,
+      body,
+      this.actor(req),
+    );
+    return { success: true, ...data };
   }
 
   @Delete('users/invites/:id')
@@ -207,45 +259,112 @@ export class AdminConsoleController {
   }
 
   @Get('roles')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async listRolesAndPermissions() {
     const data = await this.service.listRolesAndPermissions();
     return { success: true, ...data };
   }
 
+  @Get('roles/:id')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async getRoleDetail(@Param('id') id: string) {
+    const role = await this.service.getRoleDetail(id);
+    return { success: true, role };
+  }
+
   @Post('roles')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async createCustomRole(
-    @Body()
-    body: { code: string; name: string; description?: string; level?: number },
+    @Body(new ZodValidationPipe(createCustomRoleSchema))
+    body: CreateCustomRoleDto,
     @Req() req: AuthenticatedRequest,
   ) {
     const role = await this.service.createCustomRole(body, this.actor(req));
     return { success: true, role };
   }
 
+  @Patch('roles/:id')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async updateRole(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateRoleSchema)) body: UpdateRoleDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const role = await this.service.updateRole(id, body, this.actor(req));
+    return { success: true, role };
+  }
+
+  @Patch('roles/:id/status')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async updateRoleStatus(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(updateRoleStatusSchema))
+    body: UpdateRoleStatusDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const role = await this.service.updateRoleStatus(
+      id,
+      body.isActive,
+      this.actor(req),
+    );
+    return { success: true, role };
+  }
+
   @Put('roles/:id/permissions')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async updateRolePermissions(
     @Param('id') id: string,
-    @Body() body: { permissionKeys: string[] },
+    @Body(new ZodValidationPipe(updateRolePermissionsSchema))
+    body: UpdateRolePermissionsDto,
     @Req() req: AuthenticatedRequest,
   ) {
     const result = await this.service.updateRolePermissions(
       id,
-      body.permissionKeys ?? [],
+      body,
       this.actor(req),
     );
     return { success: true, ...result };
   }
 
-  @Delete('roles/:id')
-  async deleteCustomRole(
+  @Post('roles/:id/clone')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async cloneRole(
     @Param('id') id: string,
+    @Body(new ZodValidationPipe(cloneRoleSchema)) body: CloneRoleDto,
     @Req() req: AuthenticatedRequest,
   ) {
-    const result = await this.service.deleteCustomRole(id, this.actor(req));
+    const role = await this.service.cloneRole(id, body, this.actor(req));
+    return { success: true, role };
+  }
+
+  @Put('roles/:id/users')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async setRoleUsers(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(setRoleUsersSchema)) body: SetRoleUsersDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const role = await this.service.setRoleUsers(id, body, this.actor(req));
+    return { success: true, role };
+  }
+
+  @Delete('roles/:id')
+  @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+  async deleteCustomRole(
+    @Param('id') id: string,
+    @Query('force') force: string | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.service.deleteCustomRole(
+      id,
+      this.actor(req),
+      force === 'true',
+    );
     return { success: true, ...result };
   }
 
   @Get('audit-logs')
+  @RequirePermissions('admin.audit.read')
   async getAuditLogs(
     @Query('action') action?: string,
     @Query('entityType') entityType?: string,

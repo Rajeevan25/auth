@@ -8,9 +8,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { SkillsCareerService } from './skills-career.service';
 
 @Controller('skills-career')
@@ -24,7 +24,7 @@ export class SkillsCareerController {
   }
 
   @Post('skills')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('skills.read')
   async createSkill(
     @Body()
     body: {
@@ -62,13 +62,7 @@ export class SkillsCareerController {
   }
 
   @Post('employees/:employeeId/skills')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.MANAGER,
-    UserRole.TEAM_LEAD,
-  )
+  @RequireAnyPermission('skills.manage', 'leave.approve')
   async assessEmployeeSkill(
     @Param('employeeId') employeeId: string,
     @Body() body: { skillId: string; managerLevel: number },
@@ -89,7 +83,7 @@ export class SkillsCareerController {
   }
 
   @Post('job-profiles')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('skills.manage')
   async createJobProfile(
     @Body()
     body: {
@@ -126,7 +120,7 @@ export class SkillsCareerController {
   }
 
   @Post('career-paths')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('skills.manage')
   async createCareerPath(
     @Body()
     body: {
@@ -145,13 +139,7 @@ export class SkillsCareerController {
   }
 
   @Post('opportunities')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.MANAGER,
-  )
+  @RequirePermissions('skills.read')
   async createOpportunity(
     @Req() req: AuthenticatedRequest,
     @Body()

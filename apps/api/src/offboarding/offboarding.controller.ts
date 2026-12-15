@@ -14,11 +14,11 @@ import {
   ExitType,
   NoticeBuyoutType,
   RehireEligibilityStatus,
-  UserRole,
 } from '@prisma/client';
 import { z } from 'zod';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { OffboardingService } from './offboarding.service';
 
@@ -80,7 +80,7 @@ export class OffboardingController {
   constructor(private readonly service: OffboardingService) {}
 
   @Get('overview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('offboarding.read')
   async overview() {
     const data = await this.service.getOverview();
     return { success: true, data };
@@ -119,28 +119,21 @@ export class OffboardingController {
   }
 
   @Get('resignations')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('offboarding.read')
   async listResignations() {
     const data = await this.service.listResignations();
     return { success: true, data };
   }
 
   @Get('exit-cases')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-    UserRole.FINANCE_EXECUTIVE,
-  )
+  @RequireAnyPermission('offboarding.read', 'settlement.verify')
   async listExitCases(@Query('status') status?: ExitCaseStatus) {
     const data = await this.service.listExitCases(status);
     return { success: true, data };
   }
 
   @Post('exit-cases')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('offboarding.clearance.waive')
   async createExitCase(
     @Req() req: AuthenticatedRequest,
     @Body(new ZodValidationPipe(createExitCaseSchema))
@@ -151,21 +144,14 @@ export class OffboardingController {
   }
 
   @Get('exit-cases/:id')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-    UserRole.FINANCE_EXECUTIVE,
-  )
+  @RequireAnyPermission('offboarding.read', 'settlement.verify')
   async getExitCase(@Param('id') id: string) {
     const data = await this.service.getExitCaseById(id);
     return { success: true, data };
   }
 
   @Patch('exit-cases/:id/notice')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('offboarding.clearance.waive')
   async updateNotice(
     @Param('id') id: string,
     @Body(new ZodValidationPipe(updateNoticeSchema)) body: z.infer<typeof updateNoticeSchema>,
@@ -186,7 +172,7 @@ export class OffboardingController {
   }
 
   @Post('clearance/:itemId/waive')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('offboarding.clearance.waive')
   async waiveClearance(
     @Req() req: AuthenticatedRequest,
     @Param('itemId') itemId: string,
@@ -213,7 +199,7 @@ export class OffboardingController {
   }
 
   @Post('exit-cases/:id/exit-interview')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('offboarding.clearance.waive')
   async submitInterview(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -228,7 +214,7 @@ export class OffboardingController {
   }
 
   @Post('exit-cases/:id/rehire-eligibility')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('offboarding.rehire.manage')
   async setRehire(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -239,7 +225,7 @@ export class OffboardingController {
   }
 
   @Post('exit-cases/:id/close')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('offboarding.clearance.waive')
   async close(@Param('id') id: string) {
     const data = await this.service.closeExitCase(id);
     return { success: true, data };

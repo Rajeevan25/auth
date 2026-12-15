@@ -1,7 +1,8 @@
 import { Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { PayrollAdjustmentStatus, UserRole } from '@prisma/client';
 import { AuthenticatedRequest, AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequireAnyPermission, RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   CreatePayrollAdjustmentDto,
@@ -24,7 +25,7 @@ export class PayrollIntegrationController {
   constructor(private readonly integrationService: PayrollIntegrationService) {}
 
   @Get('summary')
-  @Roles(...HR_PAYROLL_ROLES, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('payroll.read')
   async getIntegrationSummary(
     @Query(new ZodValidationPipe(integrationQuerySchema)) query: IntegrationQueryDto,
   ) {
@@ -43,13 +44,7 @@ export class PayrollIntegrationController {
    * No salary or bank details are exposed here.
    */
   @Get('manager/verification')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.MANAGER,
-    UserRole.TEAM_LEAD,
-  )
+  @RequireAnyPermission('payroll.read', 'leave.approve', 'timesheets.approve')
   async getManagerVerificationSummary(
     @Req() req: AuthenticatedRequest,
     @Query(new ZodValidationPipe(integrationQuerySchema)) query: IntegrationQueryDto,
@@ -70,7 +65,7 @@ export class PayrollIntegrationController {
   }
 
   @Get('adjustments')
-  @Roles(...HR_PAYROLL_ROLES, UserRole.FINANCE_MANAGER)
+  @RequirePermissions('payroll.read')
   async listAdjustments(
     @Query('userId') userId?: string,
     @Query('status') status?: PayrollAdjustmentStatus,
@@ -80,7 +75,7 @@ export class PayrollIntegrationController {
   }
 
   @Post('adjustments')
-  @Roles(...HR_PAYROLL_ROLES)
+  @RequirePermissions('payroll.manage')
   async createAdjustment(
     @Body(new ZodValidationPipe(createPayrollAdjustmentSchema)) body: CreatePayrollAdjustmentDto,
   ) {

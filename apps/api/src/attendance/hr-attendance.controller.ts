@@ -11,7 +11,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
   DecideCorrectionDto,
@@ -33,7 +34,7 @@ import { HrAttendanceService } from './hr-attendance.service';
 
 @Controller('hr/attendance')
 @UseGuards(AuthGuard, RolesGuard)
-@Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE')
+@RequirePermissions('attendance.read')
 export class HrAttendanceController {
   constructor(private readonly hrAttendanceService: HrAttendanceService) {}
 
@@ -108,7 +109,7 @@ export class HrAttendanceController {
   }
 
   @Post('shifts')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER')
+  @RequirePermissions('attendance.manage')
   async createShift(
     @Body(new ZodValidationPipe(upsertShiftSchema)) body: UpsertShiftDto,
   ) {
@@ -117,7 +118,7 @@ export class HrAttendanceController {
   }
 
   @Patch('shifts/:id')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER')
+  @RequirePermissions('attendance.manage')
   async updateShift(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(upsertShiftSchema.partial())) body: Partial<UpsertShiftDto>,
@@ -127,7 +128,7 @@ export class HrAttendanceController {
   }
 
   @Patch('users/:userId/config')
-  @Roles('SUPER_ADMIN', 'ADMIN', 'HR_MANAGER')
+  @RequirePermissions('attendance.manage')
   async updateUserConfig(
     @Param('userId', ParseUUIDPipe) userId: string,
     @Body(new ZodValidationPipe(updateUserAttendanceConfigSchema))

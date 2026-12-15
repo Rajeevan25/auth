@@ -4,10 +4,10 @@ import {
   LoanAccountStatus,
   OnboardingCaseStatus,
   ProbationStatus,
-  UserRole,
 } from '@prisma/client';
 import { AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Controller('lifecycle/reports')
@@ -16,13 +16,7 @@ export class LifecycleReportsController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get('summary')
-  @Roles(
-    UserRole.SUPER_ADMIN,
-    UserRole.ADMIN,
-    UserRole.HR_MANAGER,
-    UserRole.HR_EXECUTIVE,
-    UserRole.FINANCE_MANAGER,
-  )
+  @RequirePermissions('lifecycle.reports.read')
   async summary() {
     const [
       onboardingTotal,

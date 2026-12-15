@@ -1,7 +1,7 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
 import { AuthGuard } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { HrOverviewService } from './hr-overview.service';
 
 @Controller('hr/overview')
@@ -10,7 +10,7 @@ export class HrOverviewController {
   constructor(private readonly hrOverviewService: HrOverviewService) {}
 
   @Get()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER, UserRole.HR_EXECUTIVE)
+  @RequirePermissions('hr.overview.read')
   async getOverview(
     @Query('departmentId') departmentId?: string,
     @Query('branch') branch?: string,

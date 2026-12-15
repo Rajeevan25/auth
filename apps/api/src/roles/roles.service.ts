@@ -3,10 +3,13 @@ import { UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface RoleMetadata {
-  code: UserRole;
+  id?: string;
+  code: UserRole | string;
   label: string;
   level: number;
   description: string;
+  isSystem?: boolean;
+  isActive?: boolean;
 }
 
 export const ROLE_DEFINITIONS: RoleMetadata[] = [
@@ -27,14 +30,37 @@ export class RolesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll() {
-    const counts = await this.prisma.user.groupBy({
-      by: ['role'],
-      _count: { _all: true },
-    });
-    const countMap = new Map(counts.map((c) => [c.role, c._count._all]));
+    const [counts, dbRoles] = await Promise.all([
+      this.prisma.user.groupBy({
+        by: ['role'],
+        _count: { _all: true },
+      }),
+      this.prisma.role?.findMany
+        ? this.prisma.role.findMany({
+            include: { _count: { select: { users: true } } },
+            orderBy: [{ isSystem: 'desc' }, { level: 'desc' }, { name: 'asc' }],
+          })
+        : Promise.resolve(null),
+    ]);
+    const countMap = new Map(counts.map((c) => [c.role as string, c._count._all]));
+
+    if (dbRoles && dbRoles.length > 0) {
+      return dbRoles.map((r) => ({
+        id: r.id,
+        code: r.code,
+        label: r.name,
+        level: r.level,
+        description: r.description ?? '',
+        isSystem: r.isSystem,
+        isActive: r.isActive,
+        userCount: (countMap.get(r.code) ?? 0) + r._count.users,
+      }));
+    }
 
     return ROLE_DEFINITIONS.map((role) => ({
       ...role,
+      isSystem: true,
+      isActive: true,
       userCount: countMap.get(role.code) ?? 0,
     }));
   }

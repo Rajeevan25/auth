@@ -13,7 +13,8 @@ import {
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { AuthGuard, AuthenticatedRequest } from '../auth/auth.guard';
-import { Roles, RolesGuard } from '../auth/roles.guard';
+import { RequirePermissions } from '../auth/permissions.guard';
+import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { DesignationsService } from './designations.service';
 import {
@@ -55,7 +56,7 @@ export class DesignationsController {
   }
 
   @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.designations.manage')
   async create(@Body(new ZodValidationPipe(createDesignationSchema)) body: CreateDesignationDto) {
     const designation = await this.designationsService.create(body);
     return {
@@ -66,7 +67,7 @@ export class DesignationsController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.designations.manage')
   async update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body(new ZodValidationPipe(updateDesignationSchema)) body: UpdateDesignationDto,
@@ -80,7 +81,7 @@ export class DesignationsController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.HR_MANAGER)
+  @RequirePermissions('org.designations.manage')
   async deactivate(@Param('id', ParseUUIDPipe) id: string) {
     const designation = await this.designationsService.deactivate(id);
     return {
