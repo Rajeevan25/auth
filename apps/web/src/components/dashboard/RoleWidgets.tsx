@@ -1,4 +1,6 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   Briefcase,
@@ -17,6 +19,8 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import { getDashboardSummary } from '../../lib/dashboard-api';
+import { getSuperAdminDashboard } from '../../lib/super-admin-api';
 
 interface WidgetItem {
   title: string;
@@ -25,6 +29,7 @@ interface WidgetItem {
   description: string;
   icon: React.ComponentType<{ className?: string }>;
   accentClass: string;
+  to?: string;
 }
 
 const ROLE_WIDGETS: Record<string, WidgetItem[]> = {
@@ -355,10 +360,76 @@ interface RoleWidgetsProps {
 
 export const RoleWidgets: React.FC<RoleWidgetsProps> = ({ role, designation }) => {
   const effectiveRole = role ?? 'EMPLOYEE';
+  const isSuperAdmin = effectiveRole === 'SUPER_ADMIN';
+  const isAdmin = effectiveRole === 'ADMIN';
+
+  const summaryQuery = useQuery({
+    queryKey: ['dashboard-summary'],
+    queryFn: () => getDashboardSummary().then((r) => r.data),
+    enabled: isSuperAdmin || isAdmin,
+    staleTime: 60_000,
+  });
+
+  const superAdminQuery = useQuery({
+    queryKey: ['super-admin-dashboard'],
+    queryFn: () => getSuperAdminDashboard().then((r) => r.data),
+    enabled: isSuperAdmin,
+    staleTime: 60_000,
+  });
+
+  const liveSuperAdminWidgets: WidgetItem[] | null = isSuperAdmin
+    ? [
+        {
+          title: 'System Health & Sessions',
+          metric: superAdminQuery.data
+            ? `${superAdminQuery.data.health.status} · ${superAdminQuery.data.health.dbLatencyMs}ms`
+            : 'Checking...',
+          subtitle: `${superAdminQuery.data?.kpis.activeSessions ?? 0} Active Sessions`,
+          description:
+            'Live API & database health, active refresh tokens, and runtime memory telemetry.',
+          icon: Activity,
+          accentClass: 'bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400',
+          to: '/super-admin/ops?tab=infrastructure',
+        },
+        {
+          title: 'Organization Overview',
+          metric: summaryQuery.data
+            ? `${summaryQuery.data.metrics.activeUsers ?? 0} / ${summaryQuery.data.metrics.totalUsers ?? 0} Active`
+            : 'Loading...',
+          subtitle: `${summaryQuery.data?.metrics.roleBreakdown?.length ?? 0} Roles • ${summaryQuery.data?.metrics.departmentBreakdown?.length ?? 0} Departments`,
+          description: 'Live headcount, active departments, and company-wide role distribution.',
+          icon: Layers,
+          accentClass: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400',
+          to: '/users',
+        },
+        {
+          title: 'User & Role Governance',
+          metric: superAdminQuery.data
+            ? `${superAdminQuery.data.kpis.enabledFeatureFlags}/${superAdminQuery.data.kpis.totalFeatureFlags} Flags`
+            : 'RBAC Enforced',
+          subtitle: 'System Roles & Feature Controls',
+          description: 'Manage system roles, permission matrices, and module feature flags.',
+          icon: Users,
+          accentClass: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
+          to: '/super-admin/roles',
+        },
+        {
+          title: 'Security & Audit Logs',
+          metric: `${summaryQuery.data?.metrics.lockedAccounts ?? superAdminQuery.data?.health.lockedUsers ?? 0} Locked`,
+          subtitle: `${superAdminQuery.data?.recentSystemLogs.length ?? 0} Recent System Events`,
+          description: 'Review locked accounts, active sessions, and high-privilege system changes.',
+          icon: ShieldAlert,
+          accentClass: 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400',
+          to: '/super-admin/audit',
+        },
+      ]
+    : null;
+
   const widgets =
-    effectiveRole === 'EMPLOYEE'
+    liveSuperAdminWidgets ??
+    (effectiveRole === 'EMPLOYEE'
       ? getEmployeeWidgets(designation)
-      : ROLE_WIDGETS[effectiveRole] ?? getEmployeeWidgets(designation);
+      : ROLE_WIDGETS[effectiveRole] ?? getEmployeeWidgets(designation));
 
   const formattedRole = effectiveRole
     .toLowerCase()
@@ -384,11 +455,8 @@ export const RoleWidgets: React.FC<RoleWidgetsProps> = ({ role, designation }) =
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {widgets.map((widget) => {
           const Icon = widget.icon;
-          return (
-            <div
-              key={widget.title}
-              className="p-5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-3 hover:border-brand-300 dark:hover:border-brand-700 transition-colors"
-            >
+          const cardContent = (
+            <>
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className={`p-2.5 rounded-xl ${widget.accentClass}`}>
@@ -410,6 +478,27 @@ export const RoleWidgets: React.FC<RoleWidgetsProps> = ({ role, designation }) =
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {widget.description}
               </p>
+            </>
+          );
+
+          if (widget.to) {
+            return (
+              <Link
+                key={widget.title}
+                to={widget.to}
+                className="block p-5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-3 hover:border-brand-400 dark:hover:border-brand-600 transition-colors"
+              >
+                {cardContent}
+              </Link>
+            );
+          }
+
+          return (
+            <div
+              key={widget.title}
+              className="p-5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-3 hover:border-brand-300 dark:hover:border-brand-700 transition-colors"
+            >
+              {cardContent}
             </div>
           );
         })}

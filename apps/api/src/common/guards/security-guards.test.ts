@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import {
   ForbiddenException,
+  HttpException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -8,6 +9,8 @@ import { Reflector } from '@nestjs/core';
 import { ipMatchesCidr } from '../utils/ip-matcher';
 import { IpRuleGuard } from './ip-rule.guard';
 import { MaintenanceGuard } from './maintenance.guard';
+import { DynamicRateLimitGuard } from './dynamic-rate-limit.guard';
+import { FeatureFlagGuard } from './feature-flag.guard';
 import { PermissionsGuard } from '../../auth/permissions.guard';
 import { RolesGuard } from '../../auth/roles.guard';
 import { signAccessToken } from '../../utils/token.utils';
@@ -89,6 +92,95 @@ describe('Security Guards & IP Matcher', () => {
 
       await expect(
         guard.canActivate(makeContext({ url: '/api/auth/login', headers: {} })),
+      ).resolves.toBe(true);
+    });
+
+    it('immediately reflects state changes after static invalidateCache()', async () => {
+      MaintenanceGuard.invalidateCache();
+      const findUnique = jest
+        .fn<any>()
+        .mockResolvedValueOnce({ value: { enabled: true, message: 'Down' } })
+        .mockResolvedValueOnce({ value: { enabled: false } });
+      const guard = new MaintenanceGuard({ systemSetting: { findUnique } } as any);
+      const empToken = signAccessToken({ userId: 'u1', email: 'e@x.com', name: 'Emp', role: 'EMPLOYEE' });
+
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/tasks', headers: { authorization: `Bearer ${empToken}` } }),
+        ),
+      ).rejects.toThrow(ServiceUnavailableException);
+
+      MaintenanceGuard.invalidateCache();
+
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/tasks', headers: { authorization: `Bearer ${empToken}` } }),
+        ),
+      ).resolves.toBe(true);
+      expect(findUnique).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('DynamicRateLimitGuard', () => {
+    it('enforces authLoginRpm and exempts /api/health', async () => {
+      DynamicRateLimitGuard.invalidateCache();
+      DynamicRateLimitGuard.resetBuckets();
+      const guard = new DynamicRateLimitGuard({
+        systemSetting: {
+          findUnique: jest.fn<any>().mockResolvedValue({
+            value: { globalRpm: 120, authLoginRpm: 3, apiBurstLimit: 30, enforceStrictIpThrottling: false },
+          }),
+        },
+      } as any);
+
+      for (let i = 0; i < 3; i++) {
+        await expect(
+          guard.canActivate(makeContext({ url: '/api/auth/login', ip: '198.51.100.10' })),
+        ).resolves.toBe(true);
+      }
+
+      const headers: Record<string, string> = {};
+      await expect(
+        guard.canActivate(makeContext({ url: '/api/auth/login', ip: '198.51.100.10' }, headers)),
+      ).rejects.toThrow(HttpException);
+      expect(headers['Retry-After']).toBe('60');
+
+      await expect(
+        guard.canActivate(makeContext({ url: '/api/health/system-status', ip: '198.51.100.10' })),
+      ).resolves.toBe(true);
+    });
+  });
+
+  describe('FeatureFlagGuard', () => {
+    it('blocks disabled modules for employees while allowing SUPER_ADMIN', async () => {
+      FeatureFlagGuard.invalidateCache();
+      const guard = new FeatureFlagGuard({
+        systemSetting: {
+          findUnique: jest.fn<any>().mockResolvedValue({
+            value: { recruitment: false, payroll: true },
+          }),
+        },
+      } as any);
+
+      const empToken = signAccessToken({ userId: 'u1', email: 'e@x.com', name: 'Emp', role: 'EMPLOYEE' });
+      const superToken = signAccessToken({ userId: 'sa1', email: 'sa@x.com', name: 'SA', role: 'SUPER_ADMIN' });
+
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/recruitment/jobs', headers: { authorization: `Bearer ${empToken}` } }),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/recruitment/jobs', headers: { authorization: `Bearer ${superToken}` } }),
+        ),
+      ).resolves.toBe(true);
+
+      await expect(
+        guard.canActivate(
+          makeContext({ url: '/api/payroll/runs', headers: { authorization: `Bearer ${empToken}` } }),
+        ),
       ).resolves.toBe(true);
     });
   });

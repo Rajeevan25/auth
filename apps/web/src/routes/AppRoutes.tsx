@@ -62,18 +62,11 @@ const CandidatePortalPage = lazyPage(
 const NotFoundPage = lazyPage(() => import('../pages/NotFoundPage'), 'NotFoundPage');
 const ForbiddenPage = lazyPage(() => import('../pages/ForbiddenPage'), 'ForbiddenPage');
 const AdminDashboardPage = lazyPage(() => import('../pages/admin/AdminDashboardPage'), 'AdminDashboardPage');
-const AdminOrgSettingsPage = lazyPage(() => import('../pages/admin/AdminOrgSettingsPage'), 'AdminOrgSettingsPage');
-const AdminUsersAccessPage = lazyPage(() => import('../pages/admin/AdminUsersAccessPage'), 'AdminUsersAccessPage');
 const AdminAuditLogsPage = lazyPage(() => import('../pages/admin/AdminAuditLogsPage'), 'AdminAuditLogsPage');
-const AdminConfigPage = lazyPage(() => import('../pages/admin/AdminConfigPage'), 'AdminConfigPage');
-const AdminSecurityPage = lazyPage(() => import('../pages/admin/AdminSecurityPage'), 'AdminSecurityPage');
-const AdminWorkflowsPage = lazyPage(() => import('../pages/admin/AdminWorkflowsPage'), 'AdminWorkflowsPage');
-const AdminIntegrationsPage = lazyPage(() => import('../pages/admin/AdminIntegrationsPage'), 'AdminIntegrationsPage');
-const AdminDataManagementPage = lazyPage(
-  () => import('../pages/admin/AdminDataManagementPage'),
-  'AdminDataManagementPage',
+const AdminTabbedSectionPage = lazyPage(
+  () => import('../pages/admin/AdminTabbedSectionPage'),
+  'AdminTabbedSectionPage',
 );
-const AdminMonitoringPage = lazyPage(() => import('../pages/admin/AdminMonitoringPage'), 'AdminMonitoringPage');
 const SuperAdminDashboardPage = lazyPage(
   () => import('../pages/super-admin/SuperAdminDashboardPage'),
   'SuperAdminDashboardPage',
@@ -84,6 +77,10 @@ const SuperAdminSettingsPage = lazyPage(
 );
 const SuperAdminOpsPage = lazyPage(() => import('../pages/super-admin/SuperAdminOpsPage'), 'SuperAdminOpsPage');
 const SuperAdminRolesPage = lazyPage(() => import('../pages/super-admin/SuperAdminRolesPage'), 'SuperAdminRolesPage');
+const SuperAdminUsersPulsePage = lazyPage(
+  () => import('../pages/super-admin/SuperAdminUsersPulsePage'),
+  'SuperAdminUsersPulsePage',
+);
 const OrganizationRolesPage = lazyPage(() => import('../pages/OrganizationRolesPage'), 'OrganizationRolesPage');
 const MyApprovalsPage = lazyPage(() => import('../pages/MyApprovalsPage'), 'MyApprovalsPage');
 const SignDocumentPage = lazyPage(() => import('../pages/SignDocumentPage'), 'SignDocumentPage');
@@ -209,45 +206,55 @@ export const AppRoutes: React.FC = () => {
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.superAdmin} strictRoleOnly />}>
         <Route path="/organization/system-roles" element={<OrganizationRolesPage mode="super-admin" />} />
         <Route path="/super-admin/dashboard" element={<SuperAdminDashboardPage />} />
+        <Route path="/super-admin/users-pulse" element={<SuperAdminUsersPulsePage />} />
+        <Route path="/super-admin/settings" element={<SuperAdminSettingsPage section="settings" />} />
+        <Route path="/super-admin/ops" element={<SuperAdminOpsPage />} />
         <Route path="/super-admin/roles" element={<SuperAdminRolesPage />} />
-        <Route path="/super-admin/feature-flags" element={<SuperAdminSettingsPage section="feature-flags" />} />
-        <Route path="/super-admin/providers" element={<SuperAdminSettingsPage section="providers" />} />
-        <Route path="/super-admin/maintenance" element={<SuperAdminSettingsPage section="maintenance" />} />
-        <Route path="/super-admin/rate-limits" element={<SuperAdminSettingsPage section="rate-limits" />} />
-        <Route path="/super-admin/infrastructure" element={<SuperAdminOpsPage section="infrastructure" />} />
-        <Route path="/super-admin/deployment" element={<SuperAdminOpsPage section="deployment" />} />
-        <Route path="/super-admin/tickets" element={<SuperAdminOpsPage section="tickets" />} />
-        <Route path="/super-admin/audit" element={<SuperAdminSettingsPage section="audit" />} />
+        <Route path="/super-admin/audit" element={<Navigate to="/admin/audit?tab=system" replace />} />
+        {/* Backwards-compatible redirects to tabbed pages */}
+        <Route path="/super-admin/feature-flags" element={<Navigate to="/super-admin/settings?tab=feature-flags" replace />} />
+        <Route path="/super-admin/maintenance" element={<Navigate to="/super-admin/settings?tab=maintenance" replace />} />
+        <Route path="/super-admin/providers" element={<Navigate to="/super-admin/settings?tab=providers" replace />} />
+        <Route path="/super-admin/rate-limits" element={<Navigate to="/super-admin/settings?tab=rate-limits" replace />} />
+        <Route path="/super-admin/infrastructure" element={<Navigate to="/super-admin/ops?tab=infrastructure" replace />} />
+        <Route path="/super-admin/deployment" element={<Navigate to="/super-admin/ops?tab=deployment" replace />} />
+        <Route path="/super-admin/tickets" element={<Navigate to="/super-admin/ops?tab=tickets" replace />} />
       </Route>
 
       {/* ── Admin (Strict ADMIN & SUPER_ADMIN; Audit also supports admin.audit.read) ── */}
       <Route element={<ProtectedRoute allowedRoles={ROUTE_ROLES.admin} strictRoleOnly />}>
         <Route path="/organization/custom-roles" element={<OrganizationRolesPage mode="admin" />} />
         <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
-        <Route path="/admin/org/profile" element={<AdminOrgSettingsPage section="profile" />} />
-        <Route path="/admin/org/branches" element={<AdminOrgSettingsPage section="branches" />} />
-        <Route path="/admin/org/chart" element={<AdminOrgSettingsPage section="chart" />} />
-        <Route path="/admin/access/invites" element={<AdminUsersAccessPage section="invites" />} />
-        <Route path="/admin/access/groups" element={<AdminUsersAccessPage section="groups" />} />
-        <Route path="/admin/access/roles" element={<AdminUsersAccessPage section="roles" />} />
-        <Route path="/admin/access/sessions" element={<AdminUsersAccessPage section="sessions" />} />
-        <Route path="/admin/access/lockouts" element={<AdminUsersAccessPage section="lockouts" />} />
-        <Route path="/admin/config/general" element={<AdminConfigPage section="general" />} />
-        <Route path="/admin/config/working-days" element={<AdminConfigPage section="working-days" />} />
-        <Route path="/admin/config/notifications" element={<AdminConfigPage section="notifications" />} />
-        <Route path="/admin/config/sequences" element={<AdminConfigPage section="sequences" />} />
-        <Route path="/admin/config/custom-fields" element={<AdminConfigPage section="custom-fields" />} />
-        <Route path="/admin/security/policies" element={<AdminSecurityPage section="policies" />} />
-        <Route path="/admin/security/ip-rules" element={<AdminSecurityPage section="ip-rules" />} />
-        <Route path="/admin/security/events" element={<AdminSecurityPage section="events" />} />
-        <Route path="/admin/workflows" element={<AdminWorkflowsPage section="workflows" />} />
-        <Route path="/admin/workflows/delegation" element={<AdminWorkflowsPage section="delegation" />} />
-        <Route path="/admin/integrations/api-keys" element={<AdminIntegrationsPage section="api-keys" />} />
-        <Route path="/admin/integrations/webhooks" element={<AdminIntegrationsPage section="webhooks" />} />
-        <Route path="/admin/data/import-export" element={<AdminDataManagementPage section="import-export" />} />
-        <Route path="/admin/data/retention" element={<AdminDataManagementPage section="retention" />} />
-        <Route path="/admin/monitoring/logs" element={<AdminMonitoringPage section="logs" />} />
-        <Route path="/admin/monitoring/jobs" element={<AdminMonitoringPage section="jobs" />} />
+        <Route path="/admin/org" element={<AdminTabbedSectionPage group="org" />} />
+        <Route path="/admin/access" element={<AdminTabbedSectionPage group="access" />} />
+        <Route path="/admin/security" element={<AdminTabbedSectionPage group="security" />} />
+        <Route path="/admin/config" element={<AdminTabbedSectionPage group="config" />} />
+        <Route path="/admin/workflows" element={<AdminTabbedSectionPage group="workflows" />} />
+        <Route path="/admin/data" element={<AdminTabbedSectionPage group="data" />} />
+        {/* Backwards-compatible redirects to tabbed pages */}
+        <Route path="/admin/org/profile" element={<Navigate to="/admin/org?tab=profile" replace />} />
+        <Route path="/admin/org/branches" element={<Navigate to="/admin/org?tab=branches" replace />} />
+        <Route path="/admin/org/chart" element={<Navigate to="/admin/org?tab=chart" replace />} />
+        <Route path="/admin/access/invites" element={<Navigate to="/admin/access?tab=invites" replace />} />
+        <Route path="/admin/access/groups" element={<Navigate to="/admin/access?tab=groups" replace />} />
+        <Route path="/admin/access/roles" element={<Navigate to="/admin/access?tab=roles" replace />} />
+        <Route path="/admin/access/sessions" element={<Navigate to="/admin/access?tab=sessions" replace />} />
+        <Route path="/admin/access/lockouts" element={<Navigate to="/admin/access?tab=lockouts" replace />} />
+        <Route path="/admin/config/general" element={<Navigate to="/admin/config?tab=general" replace />} />
+        <Route path="/admin/config/working-days" element={<Navigate to="/admin/config?tab=working-days" replace />} />
+        <Route path="/admin/config/notifications" element={<Navigate to="/admin/config?tab=notifications" replace />} />
+        <Route path="/admin/config/sequences" element={<Navigate to="/admin/config?tab=sequences" replace />} />
+        <Route path="/admin/config/custom-fields" element={<Navigate to="/admin/config?tab=custom-fields" replace />} />
+        <Route path="/admin/security/policies" element={<Navigate to="/admin/security?tab=policies" replace />} />
+        <Route path="/admin/security/ip-rules" element={<Navigate to="/admin/security?tab=ip-rules" replace />} />
+        <Route path="/admin/security/events" element={<Navigate to="/admin/security?tab=events" replace />} />
+        <Route path="/admin/workflows/delegation" element={<Navigate to="/admin/workflows?tab=delegation" replace />} />
+        <Route path="/admin/integrations/api-keys" element={<Navigate to="/admin/workflows?tab=api-keys" replace />} />
+        <Route path="/admin/integrations/webhooks" element={<Navigate to="/admin/workflows?tab=webhooks" replace />} />
+        <Route path="/admin/data/import-export" element={<Navigate to="/admin/data?tab=import-export" replace />} />
+        <Route path="/admin/data/retention" element={<Navigate to="/admin/data?tab=retention" replace />} />
+        <Route path="/admin/monitoring/logs" element={<Navigate to="/admin/data?tab=logs" replace />} />
+        <Route path="/admin/monitoring/jobs" element={<Navigate to="/admin/data?tab=jobs" replace />} />
       </Route>
       <Route
         element={

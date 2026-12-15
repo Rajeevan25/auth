@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ShieldCheck, LogOut, User, Menu } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { DarkModeToggle } from '../common/DarkModeToggle';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 import { NotificationBell } from '../common/NotificationBell';
 import { CommandPalette } from '../common/CommandPalette';
+import { SystemAnnouncementBanner } from '../common/SystemAnnouncementBanner';
 
 interface DashboardNavbarProps {
   onToggleSidebar?: () => void;
@@ -53,6 +55,7 @@ export const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ onToggleSideba
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md">
+      <SystemAnnouncementBanner />
       <div className="w-full px-4 sm:px-6 h-16 flex items-center justify-between">
         {/* Brand & Mobile Sidebar Toggle */}
         <div className="flex items-center gap-3">
@@ -93,7 +96,11 @@ export const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ onToggleSideba
           <div className="h-6 w-px bg-slate-200 dark:bg-slate-800" />
 
           {/* User badge */}
-          <div className="flex items-center gap-2.5">
+          <Link
+            to="/profile"
+            title="View my profile & account security"
+            className="flex items-center gap-2.5 rounded-lg px-1.5 py-1 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors"
+          >
             <div className="w-8 h-8 rounded-full bg-brand-100 dark:bg-brand-950 border border-brand-200 dark:border-brand-800 flex items-center justify-center text-brand-700 dark:text-brand-300">
               <User className="w-4 h-4" />
             </div>
@@ -105,7 +112,7 @@ export const DashboardNavbar: React.FC<DashboardNavbarProps> = ({ onToggleSideba
                 {user?.email}
               </div>
             </div>
-          </div>
+          </Link>
 
           {/* Logout button */}
           <button

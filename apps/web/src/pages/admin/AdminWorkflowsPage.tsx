@@ -16,8 +16,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type WorkflowSection = 'workflows' | 'delegation';
 
-export const AdminWorkflowsPage: React.FC<{ section: WorkflowSection }> = ({
+export const AdminWorkflowsPage: React.FC<{ section: WorkflowSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
 
@@ -118,7 +119,7 @@ export const AdminWorkflowsPage: React.FC<{ section: WorkflowSection }> = ({
     usersQuery.data?.find((u) => u.id === id)?.name ?? id;
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {section === 'workflows' && (
           <>

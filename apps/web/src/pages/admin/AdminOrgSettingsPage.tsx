@@ -16,8 +16,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type OrgSection = 'profile' | 'branches' | 'chart';
 
-export const AdminOrgSettingsPage: React.FC<{ section: OrgSection }> = ({
+export const AdminOrgSettingsPage: React.FC<{ section: OrgSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
   const [savedMsg, setSavedMsg] = useState('');
@@ -105,7 +106,7 @@ export const AdminOrgSettingsPage: React.FC<{ section: OrgSection }> = ({
   };
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {section === 'profile' && (
           <>

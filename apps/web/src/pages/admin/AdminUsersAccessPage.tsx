@@ -29,8 +29,9 @@ import { useAuth } from '../../hooks/useAuth';
 
 type AccessSection = 'invites' | 'groups' | 'roles' | 'sessions' | 'lockouts';
 
-export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
+export const AdminUsersAccessPage: React.FC<{ section: AccessSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
   const { user: currentUser } = useAuth();
@@ -119,7 +120,7 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {section === 'invites' && (
           <>

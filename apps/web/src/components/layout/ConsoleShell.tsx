@@ -28,6 +28,7 @@ interface ConsoleShellProps {
   subtitle: string;
   accentColor?: 'indigo' | 'amber';
   groups: ConsoleNavGroup[];
+  defaultExpandAll?: boolean;
   children: React.ReactNode;
 }
 
@@ -36,6 +37,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   subtitle,
   accentColor = 'indigo',
   groups,
+  defaultExpandAll = false,
   children,
 }) => {
   const location = useLocation();
@@ -51,8 +53,11 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
     return match?.id ?? groups[0]?.id ?? '';
   }, [groups, location.pathname]);
 
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
-    [activeGroupId]: true,
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(() => {
+    if (defaultExpandAll) {
+      return Object.fromEntries(groups.map((g) => [g.id, true]));
+    }
+    return { [activeGroupId]: true };
   });
 
   useEffect(() => {
@@ -62,17 +67,15 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
   }, [activeGroupId]);
 
   useEffect(() => {
+    if (!searchOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         setSearchOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [searchOpen]);
 
   const flatItems = useMemo(
     () =>
@@ -133,11 +136,8 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({
         >
           <span className="flex items-center gap-2">
             <Search className="w-3.5 h-3.5" />
-            Quick jump...
+            Filter console pages...
           </span>
-          <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-white dark:bg-slate-900 rounded border border-slate-200 dark:border-slate-700">
-            Ctrl+K
-          </kbd>
         </button>
       </div>
 

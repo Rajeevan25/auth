@@ -5,6 +5,8 @@ import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { PermissionsGuard } from './auth/permissions.guard';
 import { IpRuleGuard } from './common/guards/ip-rule.guard';
 import { MaintenanceGuard } from './common/guards/maintenance.guard';
+import { DynamicRateLimitGuard } from './common/guards/dynamic-rate-limit.guard';
+import { FeatureFlagGuard } from './common/guards/feature-flag.guard';
 import { GlobalZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { PrismaModule } from './prisma/prisma.module';
 import { MailModule } from './mail/mail.module';
@@ -129,6 +131,14 @@ import { TravelModule } from './travel/travel.module';
     {
       provide: APP_GUARD,
       useClass: MaintenanceGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: DynamicRateLimitGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: FeatureFlagGuard,
     },
     {
       provide: APP_GUARD,

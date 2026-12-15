@@ -33,8 +33,20 @@ describe('routeAccess', () => {
     it('enforces role restrictions on role-specific routes', () => {
       expect(canRoleAccessPath('EMPLOYEE', '/admin/dashboard')).toBe(false);
       expect(canRoleAccessPath('ADMIN', '/admin/dashboard')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/admin/org')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/admin/access')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/admin/security')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/admin/config')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/admin/data')).toBe(true);
+      expect(canRoleAccessPath('EMPLOYEE', '/admin/org')).toBe(false);
       expect(canRoleAccessPath('ADMIN', '/super-admin/dashboard')).toBe(false);
       expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/dashboard')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/super-admin/users-pulse')).toBe(false);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/users-pulse')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/super-admin/settings')).toBe(false);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/settings')).toBe(true);
+      expect(canRoleAccessPath('ADMIN', '/super-admin/ops')).toBe(false);
+      expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/ops')).toBe(true);
       expect(canRoleAccessPath('ADMIN', '/super-admin/roles')).toBe(false);
       expect(canRoleAccessPath('SUPER_ADMIN', '/super-admin/roles')).toBe(true);
       expect(canRoleAccessPath('ADMIN', '/organization/system-roles')).toBe(false);

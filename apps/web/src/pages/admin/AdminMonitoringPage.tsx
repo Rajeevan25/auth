@@ -11,8 +11,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type MonitoringSection = 'logs' | 'jobs';
 
-export const AdminMonitoringPage: React.FC<{ section: MonitoringSection }> = ({
+export const AdminMonitoringPage: React.FC<{ section: MonitoringSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
   const [levelFilter, setLevelFilter] = useState('');
@@ -40,7 +41,7 @@ export const AdminMonitoringPage: React.FC<{ section: MonitoringSection }> = ({
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {section === 'logs' && (
           <>

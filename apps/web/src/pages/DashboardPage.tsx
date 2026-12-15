@@ -14,11 +14,14 @@ import {
   AlertTriangle,
   Briefcase,
   ArrowRight,
+  Settings,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { useAttendancePunch } from '../hooks/useAttendancePunch';
 import { BreakType } from '../lib/attendance-api';
 import { getWorkspaceDashboard } from '../lib/workspace-api';
+import { getDashboardSummary } from '../lib/dashboard-api';
 import { DashboardNavbar } from '../components/layout/DashboardNavbar';
 import { Sidebar } from '../components/layout/Sidebar';
 import { RoleWidgets, getLeaveQuota } from '../components/dashboard/RoleWidgets';
@@ -26,6 +29,7 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner';
 
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const {
     todayQuery,
@@ -53,6 +57,14 @@ export const DashboardPage: React.FC = () => {
   const workspaceQuery = useQuery({
     queryKey: ['workspace-dashboard'],
     queryFn: () => getWorkspaceDashboard().then((r) => r.data),
+    enabled: !isSuperAdmin,
+    staleTime: 60_000,
+  });
+
+  const summaryQuery = useQuery({
+    queryKey: ['dashboard-summary'],
+    queryFn: () => getDashboardSummary().then((r) => r.data),
+    enabled: isSuperAdmin,
     staleTime: 60_000,
   });
 
@@ -77,17 +89,36 @@ export const DashboardPage: React.FC = () => {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 backdrop-blur-md border border-white/20">
               <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              HR Workspace Active
+              {isSuperAdmin ? 'System Owner & IT Ops' : 'HR Workspace Active'}
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
               Welcome back, {user?.name || 'Team Member'}!
             </h1>
             <p className="text-brand-100 text-sm max-w-xl">
-              Manage your team, track attendance, and handle leave requests from your central HR workspace.
+              {isSuperAdmin
+                ? 'Oversee platform health, user access, and organization operations across the company.'
+                : 'Manage your team, track attendance, and handle leave requests from your central HR workspace.'}
             </p>
           </div>
 
-          {todayQuery.isLoading ? (
+          {isSuperAdmin ? (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Link
+                to="/super-admin/dashboard"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-bold shadow-sm transition-all"
+              >
+                <Settings className="w-4 h-4 text-emerald-700" />
+                <span>Super Admin Console</span>
+              </Link>
+              <Link
+                to="/users"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-semibold backdrop-blur-md transition-all"
+              >
+                <Users className="w-4 h-4" />
+                <span>Manage Users</span>
+              </Link>
+            </div>
+          ) : todayQuery.isLoading ? (
             <div className="shrink-0 px-3 py-2">
               <LoadingSpinner size="sm" />
             </div>
@@ -203,6 +234,108 @@ export const DashboardPage: React.FC = () => {
         )}
 
         {/* Profile & Security Details Cards */}
+        {isSuperAdmin ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                  System Owner Account
+                </h2>
+              </div>
+              <dl className="space-y-3 text-xs">
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Name</dt>
+                  <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">{user?.name}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Email Address</dt>
+                  <dd className="font-semibold text-slate-900 dark:text-white mt-0.5">{user?.email}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Privilege Scope</dt>
+                  <dd className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400 mt-0.5">
+                    <CheckCircle className="w-3.5 h-3.5" /> Full System & Tenant Control
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+                  <Users className="w-5 h-5" />
+                </div>
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                  Live Workforce Snapshot
+                </h2>
+              </div>
+              <dl className="space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Active / Total Users</dt>
+                  <dd className="font-bold text-slate-900 dark:text-white">
+                    {summaryQuery.data?.metrics.activeUsers ?? '—'} /{' '}
+                    {summaryQuery.data?.metrics.totalUsers ?? '—'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Locked Accounts</dt>
+                  <dd className="font-bold text-rose-600 dark:text-rose-400">
+                    {summaryQuery.data?.metrics.lockedAccounts ?? 0}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Active Departments</dt>
+                  <dd className="font-bold text-slate-900 dark:text-white">
+                    {summaryQuery.data?.metrics.departmentBreakdown?.length ?? 0}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500 dark:text-slate-400">Active Roles in Use</dt>
+                  <dd className="font-bold text-slate-900 dark:text-white">
+                    {summaryQuery.data?.metrics.roleBreakdown?.length ?? 0}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
+                  <Settings className="w-5 h-5" />
+                </div>
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
+                  Quick Governance Jumps
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 gap-2 text-xs">
+                <Link
+                  to="/super-admin/roles"
+                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition"
+                >
+                  <span>Roles & Permissions</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                </Link>
+                <Link
+                  to="/admin/dashboard"
+                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition"
+                >
+                  <span>Admin Console</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                </Link>
+                <Link
+                  to="/super-admin/audit"
+                  className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition"
+                >
+                  <span>System Audit Logs</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Card 1: User Identity */}
           <div className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
@@ -303,9 +436,10 @@ export const DashboardPage: React.FC = () => {
             </dl>
           </div>
         </div>
+        )}
 
         {/* My Work Snapshot */}
-        {workspaceQuery.data && (
+        {!isSuperAdmin && workspaceQuery.data && (
           <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400">

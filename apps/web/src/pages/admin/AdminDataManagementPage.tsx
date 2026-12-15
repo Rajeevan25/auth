@@ -13,8 +13,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type DataSection = 'import-export' | 'retention';
 
-export const AdminDataManagementPage: React.FC<{ section: DataSection }> = ({
+export const AdminDataManagementPage: React.FC<{ section: DataSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
   const [statusMsg, setStatusMsg] = useState('');
@@ -89,7 +90,7 @@ export const AdminDataManagementPage: React.FC<{ section: DataSection }> = ({
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {statusMsg && (
           <div className="px-4 py-2 rounded-lg bg-emerald-500/10 text-emerald-600 text-xs font-semibold">

@@ -14,8 +14,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type SecuritySection = 'policies' | 'ip-rules' | 'events';
 
-export const AdminSecurityPage: React.FC<{ section: SecuritySection }> = ({
+export const AdminSecurityPage: React.FC<{ section: SecuritySection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
   const [savedMsg, setSavedMsg] = useState('');
@@ -93,7 +94,7 @@ export const AdminSecurityPage: React.FC<{ section: SecuritySection }> = ({
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {savedMsg && (
           <div className="px-4 py-2 rounded-lg bg-emerald-500/10 text-emerald-600 text-xs font-semibold">

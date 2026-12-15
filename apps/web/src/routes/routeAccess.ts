@@ -126,6 +126,9 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/organization/system-roles': ROUTE_ROLES.superAdmin,
 
   '/super-admin/dashboard': ROUTE_ROLES.superAdmin,
+  '/super-admin/users-pulse': ROUTE_ROLES.superAdmin,
+  '/super-admin/settings': ROUTE_ROLES.superAdmin,
+  '/super-admin/ops': ROUTE_ROLES.superAdmin,
   '/super-admin/roles': ROUTE_ROLES.superAdmin,
   '/super-admin/feature-flags': ROUTE_ROLES.superAdmin,
   '/super-admin/providers': ROUTE_ROLES.superAdmin,
@@ -137,6 +140,11 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/super-admin/audit': ROUTE_ROLES.superAdmin,
 
   '/admin/dashboard': ROUTE_ROLES.admin,
+  '/admin/org': ROUTE_ROLES.admin,
+  '/admin/access': ROUTE_ROLES.admin,
+  '/admin/security': ROUTE_ROLES.admin,
+  '/admin/config': ROUTE_ROLES.admin,
+  '/admin/data': ROUTE_ROLES.admin,
   '/admin/org/profile': ROUTE_ROLES.admin,
   '/admin/org/branches': ROUTE_ROLES.admin,
   '/admin/org/chart': ROUTE_ROLES.admin,
