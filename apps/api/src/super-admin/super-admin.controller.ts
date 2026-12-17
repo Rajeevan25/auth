@@ -128,4 +128,42 @@ export class SuperAdminController {
     );
     return { success: true, ticket };
   }
+
+  // ── Phase 2: Workforce & User Pulse + Quick-Inspect ──────────────────────
+  @Get('users-pulse')
+  async getUsersPulse(
+    @Query('search') search?: string,
+    @Query('departmentId') departmentId?: string,
+    @Query('role') role?: string,
+    @Query('status') status?: string,
+    @Query('workFilter') workFilter?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const data = await this.service.getUsersPulse({
+      search,
+      departmentId,
+      role,
+      status,
+      workFilter,
+      page: page ? Number(page) : 1,
+      limit: limit ? Number(limit) : 25,
+    });
+    return { success: true, ...data };
+  }
+
+  @Get('users/:id/quick-inspect')
+  async getUserQuickInspect(@Param('id') id: string) {
+    const data = await this.service.getUserQuickInspect(id);
+    return { success: true, ...data };
+  }
+
+  @Post('users/:id/revoke-sessions')
+  async revokeUserSessions(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.service.revokeUserSessions(id, this.actor(req));
+    return { success: true, ...result };
+  }
 }

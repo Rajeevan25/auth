@@ -7,7 +7,7 @@ export interface AccessTokenPayload {
   email: string;
   name: string;
   role: string;
-  designation?: string; // only set when role = EMPLOYEE
+  designation?: string; // optional job title / grade code for any user role
 }
 
 export interface RefreshTokenPayload {

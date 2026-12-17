@@ -15,6 +15,8 @@ import { RequirePermissions } from '../auth/permissions.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import {
+  ApproveMissedClockOutDto,
+  approveMissedClockOutSchema,
   DecideCorrectionDto,
   decideCorrectionSchema,
   DecideOvertimeDto,
@@ -98,6 +100,21 @@ export class HrAttendanceController {
       id,
       body.decision,
       body.approvedMinutes,
+    );
+    return { success: true, ...data };
+  }
+
+  @Post('missed-clock-out/:id/approve')
+  @RequirePermissions('attendance.manage')
+  async approveMissedClockOut(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(approveMissedClockOutSchema)) body: ApproveMissedClockOutDto,
+  ) {
+    const data = await this.hrAttendanceService.approveMissedClockOut(
+      req.user!.userId,
+      id,
+      body,
     );
     return { success: true, ...data };
   }

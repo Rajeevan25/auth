@@ -22,11 +22,14 @@ import {
   ChevronRight,
   History,
   KeyRound,
+  Server,
+  Sliders,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useWorkAccess } from '../../hooks/useWorkAccess';
+import { useSystemStatus } from '../../hooks/useSystemStatus';
 import { getPendingApprovalCount } from '../../lib/leave-api';
 import { getApprovalInbox } from '../../lib/platform-api';
 
@@ -44,6 +47,7 @@ export interface SidebarItem {
   to: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: string[];
+  excludeRoles?: string[];
   permission?: string;
   permissions?: string[];
   strictRoles?: boolean;
@@ -53,15 +57,19 @@ export interface SidebarItem {
 export interface SidebarSection {
   title: string;
   roles?: string[];
+  excludeRoles?: string[];
   strictRoles?: boolean;
   items: SidebarItem[];
 }
 
 export function canSeeSidebarItem(
-  item: Pick<SidebarItem, 'roles' | 'permission' | 'permissions' | 'strictRoles'>,
+  item: Pick<SidebarItem, 'roles' | 'excludeRoles' | 'permission' | 'permissions' | 'strictRoles'>,
   userRole: string,
   hasAnyPermission: (keys?: readonly string[]) => boolean,
 ): boolean {
+  if (item.excludeRoles && item.excludeRoles.includes(userRole)) {
+    return false;
+  }
   if (item.strictRoles) {
     return !item.roles || item.roles.includes(userRole);
   }
@@ -83,7 +91,50 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     ],
   },
   {
+    title: 'Super Admin',
+    roles: ['SUPER_ADMIN'],
+    strictRoles: true,
+    items: [
+      {
+        label: 'System Overview',
+        to: '/super-admin/dashboard',
+        icon: LayoutDashboard,
+        roles: ['SUPER_ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'Workforce & User Pulse',
+        to: '/super-admin/users-pulse',
+        icon: Users,
+        roles: ['SUPER_ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'Platform Settings',
+        to: '/super-admin/settings',
+        icon: Sliders,
+        roles: ['SUPER_ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'Infrastructure & Ops',
+        to: '/super-admin/ops',
+        icon: Server,
+        roles: ['SUPER_ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'Roles & Permissions',
+        to: '/super-admin/roles',
+        icon: KeyRound,
+        roles: ['SUPER_ADMIN'],
+        strictRoles: true,
+      },
+    ],
+  },
+  {
     title: 'My Space',
+    excludeRoles: ['SUPER_ADMIN'],
     items: [
       { label: 'My Workspace', to: '/workspace', icon: Briefcase },
       { label: 'My Profile', to: '/profile', icon: User },
@@ -142,6 +193,13 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     title: 'Organization',
     items: [
       {
+        label: 'Directory',
+        to: '/directory',
+        icon: Users,
+        excludeRoles: ['SUPER_ADMIN'],
+        permissions: ['org.directory.basic.read'],
+      },
+      {
         label: 'Employees',
         to: '/users',
         icon: Users,
@@ -165,14 +223,7 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         label: 'Custom Roles',
         to: '/organization/custom-roles',
         icon: KeyRound,
-        roles: ['SUPER_ADMIN', 'ADMIN'],
-        strictRoles: true,
-      },
-      {
-        label: 'System Roles',
-        to: '/organization/system-roles',
-        icon: Shield,
-        roles: ['SUPER_ADMIN'],
+        roles: ['ADMIN'],
         strictRoles: true,
       },
     ],
@@ -187,14 +238,16 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
   },
   {
     title: 'Team Lead',
-    roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'TEAM_LEAD'],
+    roles: ['ADMIN', 'MANAGER', 'TEAM_LEAD'],
+    excludeRoles: ['SUPER_ADMIN'],
     items: [
       { label: 'Task Board', to: '/team-lead/tasks', icon: CheckSquare },
     ],
   },
   {
     title: 'Manager',
-    roles: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'],
+    roles: ['ADMIN', 'MANAGER'],
+    excludeRoles: ['SUPER_ADMIN'],
     items: [
       { label: 'My Team', to: '/manager/team', icon: Users },
       { label: 'Payroll Verification', to: '/manager/payroll-verification', icon: CheckSquare },
@@ -359,7 +412,8 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
             label: 'Leave Management',
             to: '/leave/manage',
             icon: CheckSquare,
-            roles: ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+            roles: ['ADMIN', 'HR_MANAGER', 'HR_EXECUTIVE', 'MANAGER'],
+            excludeRoles: ['SUPER_ADMIN'],
             permissions: ['leave.approve', 'leave.manage'],
           },
           {
@@ -412,11 +466,62 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
     strictRoles: true,
     items: [
       {
-        label: 'Admin Console',
+        label: 'Admin Overview',
         to: '/admin/dashboard',
+        icon: LayoutDashboard,
+        roles: ['ADMIN'],
+        strictRoles: true,
+      },
+      {
+        label: 'Company Administration',
+        to: '/admin',
         icon: Shield,
         roles: ['SUPER_ADMIN', 'ADMIN'],
         strictRoles: true,
+        children: [
+          {
+            label: 'Company Setup',
+            to: '/admin/org',
+            icon: Building2,
+            roles: ['SUPER_ADMIN', 'ADMIN'],
+            strictRoles: true,
+          },
+          {
+            label: 'Access & Sessions',
+            to: '/admin/access',
+            icon: Users,
+            roles: ['SUPER_ADMIN', 'ADMIN'],
+            strictRoles: true,
+          },
+          {
+            label: 'Security Policies',
+            to: '/admin/security',
+            icon: Shield,
+            roles: ['SUPER_ADMIN', 'ADMIN'],
+            strictRoles: true,
+          },
+          {
+            label: 'Company Config',
+            to: '/admin/config',
+            icon: Settings,
+            roles: ['SUPER_ADMIN', 'ADMIN'],
+            strictRoles: true,
+          },
+          {
+            label: 'Workflows & Integrations',
+            to: '/admin/workflows',
+            icon: Sliders,
+            roles: ['SUPER_ADMIN', 'ADMIN'],
+            strictRoles: true,
+          },
+          {
+            label: 'Data Management',
+            to: '/admin/data',
+            icon: Server,
+            roles: ['SUPER_ADMIN', 'ADMIN'],
+            strictRoles: true,
+          },
+        ],
       },
       {
         label: 'Audit Logs',
@@ -424,13 +529,6 @@ export const SIDEBAR_SECTIONS: SidebarSection[] = [
         icon: FileText,
         roles: ['SUPER_ADMIN', 'ADMIN'],
         permissions: ['admin.audit.read'],
-      },
-      {
-        label: 'Platform Settings',
-        to: '/super-admin/dashboard',
-        icon: Settings,
-        roles: ['SUPER_ADMIN'],
-        strictRoles: true,
       },
     ],
   },
@@ -441,16 +539,42 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
+const ROUTE_FEATURE_FLAG: Array<{ prefix: string; flag: string }> = [
+  { prefix: '/recruitment', flag: 'recruitment' },
+  { prefix: '/hr/payroll', flag: 'payroll' },
+  { prefix: '/finance/payroll', flag: 'payroll' },
+  { prefix: '/employee/payslip', flag: 'payroll' },
+  { prefix: '/performance', flag: 'performance' },
+  { prefix: '/me/learning', flag: 'lms' },
+  { prefix: '/hr/learning', flag: 'lms' },
+  { prefix: '/employee/expenses', flag: 'expenses' },
+  { prefix: '/finance/expenses', flag: 'expenses' },
+  { prefix: '/me/travel', flag: 'travel' },
+  { prefix: '/intranet', flag: 'intranet' },
+  { prefix: '/me/assets', flag: 'assets' },
+  { prefix: '/hr/services/assets', flag: 'assets' },
+  { prefix: '/me/benefits', flag: 'benefits' },
+  { prefix: '/hr/services/benefits', flag: 'benefits' },
+  { prefix: '/me/loans', flag: 'loans' },
+  { prefix: '/hr/services/loans', flag: 'loans' },
+  { prefix: '/me/engagement', flag: 'engagement' },
+  { prefix: '/hr/engagement', flag: 'engagement' },
+  { prefix: '/me/grievances', flag: 'grievances' },
+  { prefix: '/hr/grievances', flag: 'grievances' },
+];
+
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { user } = useAuth();
   const { hasAnyPermission } = usePermissions();
   const workAccess = useWorkAccess();
+  const { data: systemStatus } = useSystemStatus();
+  const featureFlags = systemStatus?.featureFlags;
   const location = useLocation();
   const desktopAsideRef = useRef<HTMLElement | null>(null);
   const userRole = user?.role ?? 'EMPLOYEE';
-  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({
-    '/hr/lifecycle': true,
-  });
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>(() => ({
+    '/hr/lifecycle': ['HR_MANAGER', 'HR_EXECUTIVE'].includes(userRole),
+  }));
 
   useLayoutEffect(() => {
     const el = desktopAsideRef.current;
@@ -489,6 +613,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
   const pendingWorkflowApprovals = approvalInboxData?.length ?? 0;
 
   const isItemVisible = (item: SidebarItem) => {
+    if (userRole !== 'SUPER_ADMIN' && featureFlags) {
+      const matchedFlag = ROUTE_FEATURE_FLAG.find((entry) => item.to.startsWith(entry.prefix));
+      if (matchedFlag && featureFlags[matchedFlag.flag] === false) {
+        return false;
+      }
+    }
     if (item.to === '/tasks') {
       const canViewOrgTasks =
         workAccess.isAdmin ||
@@ -502,7 +632,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     return canSeeSidebarItem(item, userRole, hasAnyPermission);
   };
 
-  const visibleSections = SIDEBAR_SECTIONS.map((section) => {
+  const visibleSections = SIDEBAR_SECTIONS.filter(
+    (section) => !section.excludeRoles || !section.excludeRoles.includes(userRole),
+  )
+    .map((section) => {
     const baseItems: SidebarItem[] =
       section.title === 'My Space' && workAccess.departmentId
         ? [
@@ -645,7 +778,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         onScroll={(e) => {
           sessionStorage.setItem('sidebar_scroll_top', String(e.currentTarget.scrollTop));
         }}
-        className="hidden lg:block w-64 shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+        className="hidden lg:block w-64 shrink-0 sticky top-16 h-[calc(100vh-4rem)] overflow-y-auto sidebar-scroll border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
       >
         {navContent}
       </aside>
@@ -658,7 +791,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
             onClick={onClose}
             aria-hidden="true"
           />
-          <aside className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-full overflow-y-auto shadow-xl z-10">
+          <aside className="relative w-64 max-w-[80vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-full overflow-y-auto sidebar-scroll shadow-xl z-10">
             <div className="flex items-center justify-between px-4 h-16 border-b border-slate-200 dark:border-slate-800">
               <span className="font-bold text-sm text-slate-900 dark:text-white">
                 Navigation

@@ -19,7 +19,16 @@ export const USER_LIST_SELECT = {
     select: { id: true, name: true, code: true },
   },
   designation: {
-    select: { id: true, name: true, code: true, level: true, leaveQuota: true },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      level: true,
+      leaveQuota: true,
+      category: true,
+      track: true,
+      wfhEligible: true,
+    },
   },
   manager: {
     select: { id: true, name: true, email: true, role: true },
@@ -56,7 +65,16 @@ export const USER_SAFE_SELECT = {
     select: { id: true, name: true, code: true },
   },
   designation: {
-    select: { id: true, name: true, code: true, level: true, leaveQuota: true },
+    select: {
+      id: true,
+      name: true,
+      code: true,
+      level: true,
+      leaveQuota: true,
+      category: true,
+      track: true,
+      wfhEligible: true,
+    },
   },
   manager: {
     select: { id: true, name: true, email: true, role: true },
@@ -71,9 +89,28 @@ export const USER_SAFE_SELECT = {
 export class UsersRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(query: ListUsersQueryDto) {
+  async getReportingSubtreeIds(rootUserId: string, maxDepth = 10): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
+      WITH RECURSIVE subtree AS (
+        SELECT id, 0 AS depth, ARRAY[id] AS path
+        FROM "users"
+        WHERE id = ${rootUserId}
+        UNION ALL
+        SELECT u.id, s.depth + 1, s.path || u.id
+        FROM "users" u
+        INNER JOIN subtree s ON u."managerId" = s.id
+        WHERE s.depth < ${maxDepth}
+          AND NOT (u.id = ANY(s.path))
+      )
+      SELECT id FROM subtree
+    `;
+    return rows.map((r) => r.id);
+  }
+
+  async findAll(query: ListUsersQueryDto & { userIds?: string[] }) {
     const where: Prisma.UserWhereInput = {};
 
+    if (query.userIds) where.id = { in: query.userIds };
     if (query.role) where.role = query.role;
     if (query.departmentId) where.departmentId = query.departmentId;
     if (query.designationId) where.designationId = query.designationId;

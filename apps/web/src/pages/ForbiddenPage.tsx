@@ -6,7 +6,9 @@ import { getRoleRedirect } from '../routes/routeAccess';
 
 export const ForbiddenPage: React.FC = () => {
   const { user } = useAuth();
-  const homePath = user?.role ? getRoleRedirect(user.role) : '/dashboard';
+  const homePath = user?.role
+    ? getRoleRedirect(user.role, user.defaultRoute)
+    : '/dashboard';
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4">

@@ -44,27 +44,52 @@ export class AccessScopeService {
     const permByKey = new Map(allPerms.map((p) => [p.key, p.id]));
 
     for (const r of SYSTEM_ROLE_SEED) {
-      const role = await this.prisma.role.upsert({
-        where: { code: r.code },
-        update: { name: r.name, description: r.description, level: r.level, isSystem: true },
-        create: {
-          code: r.code,
-          name: r.name,
-          description: r.description,
-          level: r.level,
-          isSystem: true,
-        },
-      });
-      // Ensure baseline permissions exist on system roles without overwriting custom removals
-      for (const pk of r.permissionKeys) {
-        const permissionId = permByKey.get(pk);
-        if (permissionId) {
-          await this.prisma.rolePermission.upsert({
-            where: { roleId_permissionId: { roleId: role.id, permissionId } },
-            update: {},
-            create: { roleId: role.id, permissionId, scope: r.defaultScope ?? PermissionScope.ALL },
+      const existing = await this.prisma.role.findUnique({ where: { code: r.code } });
+      if (!existing) {
+        const created = await this.prisma.role.create({
+          data: {
+            code: r.code,
+            name: r.name,
+            description: r.description,
+            color: r.color,
+            level: r.level,
+            isSystem: true,
+            isCore: r.isCore,
+            isPreset: true,
+            isProtected: r.isProtected,
+            category: r.category,
+            defaultRoute: r.defaultRoute,
+            isActive: r.defaultActive,
+          },
+        });
+        const permRows = r.permissionKeys
+          .map((pk) => permByKey.get(pk))
+          .filter((permissionId): permissionId is string => Boolean(permissionId))
+          .map((permissionId) => ({
+            roleId: created.id,
+            permissionId,
+            scope: r.defaultScope ?? PermissionScope.ALL,
+          }));
+        if (permRows.length > 0) {
+          await this.prisma.rolePermission.createMany({
+            data: permRows,
+            skipDuplicates: true,
           });
         }
+      } else {
+        // Strictly idempotent: preserve SUPER_ADMIN changes to isActive, name, description,
+        // level, isProtected, defaultRoute, and customized RolePermission rows.
+        await this.prisma.role.update({
+          where: { id: existing.id },
+          data: {
+            isSystem: true,
+            isCore: r.isCore,
+            isPreset: true,
+            ...(existing.color == null ? { color: r.color } : {}),
+            ...(existing.defaultRoute == null ? { defaultRoute: r.defaultRoute } : {}),
+            ...(existing.category === 'CUSTOM' ? { category: r.category } : {}),
+          },
+        });
       }
     }
   }
@@ -125,12 +150,58 @@ export class AccessScopeService {
     return result;
   }
 
+  async resolveDefaultRoute(
+    userId: string,
+    primaryRoleCode: string,
+  ): Promise<string | null> {
+    const now = new Date();
+    const [primaryRole, assignedRoles] = await Promise.all([
+      this.prisma.role.findFirst({
+        where: { code: primaryRoleCode, isActive: true },
+        select: { level: true, defaultRoute: true },
+      }),
+      this.prisma.userRoleAssignment.findMany({
+        where: {
+          userId,
+          role: { isActive: true, defaultRoute: { not: null } },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+        select: {
+          role: { select: { level: true, defaultRoute: true } },
+        },
+        orderBy: { role: { level: 'desc' } },
+      }),
+    ]);
+
+    const candidates: Array<{ level: number; defaultRoute: string }> = [];
+    if (
+      primaryRole?.defaultRoute &&
+      primaryRole.defaultRoute.startsWith('/') &&
+      !primaryRole.defaultRoute.startsWith('//')
+    ) {
+      candidates.push({
+        level: primaryRole.level,
+        defaultRoute: primaryRole.defaultRoute,
+      });
+    }
+    for (const a of assignedRoles) {
+      const route = a.role.defaultRoute;
+      if (route && route.startsWith('/') && !route.startsWith('//')) {
+        candidates.push({ level: a.role.level, defaultRoute: route });
+      }
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.level - a.level);
+    return candidates[0].defaultRoute;
+  }
+
   async getUserActiveCustomRoles(userId: string) {
     const now = new Date();
     const assignments = await this.prisma.userRoleAssignment.findMany({
       where: {
         userId,
-        role: { isActive: true, isSystem: false },
+        role: { isActive: true, isCore: false },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       select: {

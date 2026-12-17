@@ -1,14 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   AttendanceCorrectionStatus,
   AttendanceStatus,
   OvertimeStatus,
   UserRole,
 } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TimesheetCalculatorService } from '../timesheet/timesheet-calculator.service';
 import { BadRequestError, NotFoundError } from '../utils/errors';
 import {
+  ApproveMissedClockOutDto,
   UpdateUserAttendanceConfigDto,
   UpsertShiftDto,
 } from './dto/attendance.dto';
@@ -18,6 +20,7 @@ export class HrAttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly calculator: TimesheetCalculatorService,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   private async getWorkSchedule() {
@@ -68,7 +71,10 @@ export class HrAttendanceService {
       }),
       this.prisma.attendanceRecord.findMany({
         where: { workDate },
-        include: { breaks: true },
+        include: {
+          breaks: true,
+          sessions: { orderBy: { clockInAt: 'asc' } },
+        },
       }),
       this.prisma.leaveRequest.findMany({
         where: {
@@ -307,7 +313,7 @@ export class HrAttendanceService {
   }
 
   async getExceptions() {
-    const [corrections, overtimeRecords] = await Promise.all([
+    const [corrections, overtimeRecords, missedClockOutRecords] = await Promise.all([
       this.prisma.attendanceCorrection.findMany({
         where: { status: AttendanceCorrectionStatus.PENDING },
         include: {
@@ -339,9 +345,140 @@ export class HrAttendanceService {
         orderBy: [{ overtimeStatus: 'asc' }, { workDate: 'desc' }],
         take: 50,
       }),
+      this.prisma.attendanceRecord.findMany({
+        where: { pendingHrApproval: true },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              department: { select: { name: true } },
+              shiftConfig: { select: { name: true, startTime: true, endTime: true } },
+            },
+          },
+          sessions: { orderBy: { clockInAt: 'asc' } },
+        },
+        orderBy: { workDate: 'desc' },
+        take: 50,
+      }),
     ]);
 
-    return { corrections, overtimeRecords };
+    return { corrections, overtimeRecords, missedClockOutRecords };
+  }
+
+  async approveMissedClockOut(
+    reviewerId: string,
+    attendanceId: string,
+    dto: ApproveMissedClockOutDto,
+  ) {
+    const record = await this.prisma.attendanceRecord.findUnique({
+      where: { id: attendanceId },
+      include: {
+        breaks: { orderBy: { startAt: 'asc' } },
+        sessions: { orderBy: { clockInAt: 'asc' } },
+        user: {
+          select: {
+            id: true,
+            shiftConfigId: true,
+            branch: { select: { timezone: true } },
+          },
+        },
+      },
+    });
+    if (!record) {
+      throw new NotFoundError('Attendance record not found');
+    }
+    if (!record.clockInAt) {
+      throw new BadRequestError('Attendance record has no clock-in timestamp');
+    }
+
+    const shift =
+      (record.user.shiftConfigId
+        ? await this.prisma.shiftConfig.findUnique({ where: { id: record.user.shiftConfigId } })
+        : null) ?? (await this.prisma.shiftConfig.findFirst({ where: { isDefault: true } }));
+
+    if (!shift) {
+      throw new BadRequestError('No ShiftConfig available to recalculate attendance');
+    }
+
+    const effectiveTimezone = record.user.branch?.timezone ?? shift.timezone;
+    const workDateStr = this.calculator.formatUtcDate(record.workDate);
+    const finalClockOut = dto.clockOutAt ? new Date(dto.clockOutAt) : record.clockOutAt;
+    if (!finalClockOut || finalClockOut.getTime() < record.clockInAt.getTime()) {
+      throw new BadRequestError('Valid clock-out timestamp after clock-in is required');
+    }
+
+    const previousClockOut = record.clockOutAt;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const lastSession = record.sessions[record.sessions.length - 1];
+      if (lastSession) {
+        const sessDuration = Math.max(
+          0,
+          Math.round((finalClockOut.getTime() - lastSession.clockInAt.getTime()) / 60_000),
+        );
+        await tx.attendanceSession.update({
+          where: { id: lastSession.id },
+          data: {
+            clockOutAt: finalClockOut,
+            durationMinutes: sessDuration,
+            autoClosedReason: null,
+          },
+        });
+      }
+
+      const finalSessions = await tx.attendanceSession.findMany({
+        where: { attendanceId: record.id },
+        orderBy: { clockInAt: 'asc' },
+      });
+
+      const metrics = this.calculator.calculateAttendanceMetrics({
+        workDate: workDateStr,
+        clockInAt: record.clockInAt!,
+        clockOutAt: finalClockOut,
+        breaks: record.breaks.map((b) => ({ startAt: b.startAt, endAt: b.endAt })),
+        sessions:
+          finalSessions.length > 0
+            ? finalSessions.map((s) => ({ clockInAt: s.clockInAt, clockOutAt: s.clockOutAt }))
+            : undefined,
+        shift,
+        timezone: effectiveTimezone,
+      });
+
+      return tx.attendanceRecord.update({
+        where: { id: record.id },
+        data: {
+          clockOutAt: finalClockOut,
+          totalBreakMinutes: metrics.totalBreakMinutes,
+          totalWorkingMinutes: metrics.totalWorkingMinutes,
+          overtimeMinutes: metrics.overtimeMinutes,
+          lateMinutes: metrics.lateMinutes,
+          earlyDepartureMinutes: metrics.earlyDepartureMinutes,
+          overtimeStatus:
+            metrics.overtimeMinutes > 0 ? OvertimeStatus.PENDING : OvertimeStatus.NONE,
+          status: metrics.status,
+          pendingHrApproval: false,
+          autoClosedReason: null,
+          notes: dto.comment ? `${record.notes ? `${record.notes} | ` : ''}HR: ${dto.comment}` : record.notes,
+        },
+        include: {
+          breaks: { orderBy: { startAt: 'asc' } },
+          sessions: { orderBy: { clockInAt: 'asc' } },
+        },
+      });
+    });
+
+    await this.audit?.log({
+      actorId: reviewerId,
+      action: 'ATTENDANCE_HR_APPROVED_MISSED_OUT',
+      entityType: 'AttendanceRecord',
+      entityId: record.id,
+      before: { clockOutAt: previousClockOut, pendingHrApproval: record.pendingHrApproval },
+      after: { clockOutAt: finalClockOut, pendingHrApproval: false, comment: dto.comment ?? null },
+    });
+
+    return { record: updated };
   }
 
   async decideCorrection(
@@ -353,8 +490,14 @@ export class HrAttendanceService {
     const correction = await this.prisma.attendanceCorrection.findUnique({
       where: { id: correctionId },
       include: {
-        user: { select: { id: true, shiftConfigId: true } },
-        attendance: { include: { breaks: true } },
+        user: {
+          select: {
+            id: true,
+            shiftConfigId: true,
+            branch: { select: { timezone: true } },
+          },
+        },
+        attendance: { include: { breaks: true, sessions: true } },
       },
     });
 
@@ -388,6 +531,7 @@ export class HrAttendanceService {
           throw new BadRequestError('Cannot approve correction without a valid Clock In time');
         }
 
+        const effectiveTimezone = correction.user.branch?.timezone ?? shift.timezone;
         const metrics = this.calculator.calculateAttendanceMetrics({
           workDate: workDateStr,
           clockInAt: finalClockIn,
@@ -397,6 +541,7 @@ export class HrAttendanceService {
             endAt: b.endAt,
           })),
           shift,
+          timezone: effectiveTimezone,
         });
 
         await tx.attendanceRecord.upsert({
@@ -414,6 +559,8 @@ export class HrAttendanceService {
             overtimeStatus:
               metrics.overtimeMinutes > 0 ? OvertimeStatus.PENDING : OvertimeStatus.NONE,
             status: metrics.status,
+            pendingHrApproval: false,
+            autoClosedReason: null,
           },
           create: {
             userId: correction.userId,
@@ -428,6 +575,7 @@ export class HrAttendanceService {
             overtimeStatus:
               metrics.overtimeMinutes > 0 ? OvertimeStatus.PENDING : OvertimeStatus.NONE,
             status: metrics.status,
+            pendingHrApproval: false,
           },
         });
       }
@@ -443,6 +591,15 @@ export class HrAttendanceService {
           reviewComment: comment ?? null,
           reviewedAt: new Date(),
         },
+      });
+
+      await this.audit?.log({
+        actorId: reviewerId,
+        action: 'ATTENDANCE_HR_CORRECTION',
+        entityType: 'AttendanceCorrection',
+        entityId: correctionId,
+        before: { status: correction.status },
+        after: { decision, comment: comment ?? null, workDate: workDateStr },
       });
 
       return { correction: updated };
@@ -505,11 +662,19 @@ export class HrAttendanceService {
   }
 
   async createShift(dto: UpsertShiftDto) {
+    const allowMultipleSessions =
+      dto.allowMultipleSessions ??
+      (dto.shiftType === 'SPLIT' || dto.shiftType === 'FLEXIBLE');
     return this.prisma.$transaction(async (tx) => {
       if (dto.isDefault) {
         await tx.shiftConfig.updateMany({ data: { isDefault: false } });
       }
-      const shift = await tx.shiftConfig.create({ data: dto });
+      const shift = await tx.shiftConfig.create({
+        data: {
+          ...dto,
+          allowMultipleSessions,
+        },
+      });
       return { shift };
     });
   }

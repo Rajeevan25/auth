@@ -11,7 +11,17 @@ export const ROLE_REDIRECT: Record<string, string> = {
   EMPLOYEE: '/employee/dashboard',
 };
 
-export function getRoleRedirect(role: string): string {
+export function getRoleRedirect(role: string, defaultRoute?: string | null): string {
+  if (
+    defaultRoute &&
+    defaultRoute.startsWith('/') &&
+    !defaultRoute.startsWith('//')
+  ) {
+    const pathname = defaultRoute.split('?')[0].split('#')[0];
+    if (!NON_REDIRECTABLE_PATHS.has(pathname)) {
+      return defaultRoute;
+    }
+  }
   return ROLE_REDIRECT[role] ?? '/dashboard';
 }
 
@@ -81,6 +91,7 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/change-password': null,
   '/profile': null,
   '/departments': null,
+  '/directory': null,
   '/designations': null,
   '/projects': null,
   '/teams': null,
@@ -115,6 +126,9 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/organization/system-roles': ROUTE_ROLES.superAdmin,
 
   '/super-admin/dashboard': ROUTE_ROLES.superAdmin,
+  '/super-admin/users-pulse': ROUTE_ROLES.superAdmin,
+  '/super-admin/settings': ROUTE_ROLES.superAdmin,
+  '/super-admin/ops': ROUTE_ROLES.superAdmin,
   '/super-admin/roles': ROUTE_ROLES.superAdmin,
   '/super-admin/feature-flags': ROUTE_ROLES.superAdmin,
   '/super-admin/providers': ROUTE_ROLES.superAdmin,
@@ -126,6 +140,11 @@ const PROTECTED_ROUTE_ROLES: Record<string, readonly string[] | null> = {
   '/super-admin/audit': ROUTE_ROLES.superAdmin,
 
   '/admin/dashboard': ROUTE_ROLES.admin,
+  '/admin/org': ROUTE_ROLES.admin,
+  '/admin/access': ROUTE_ROLES.admin,
+  '/admin/security': ROUTE_ROLES.admin,
+  '/admin/config': ROUTE_ROLES.admin,
+  '/admin/data': ROUTE_ROLES.admin,
   '/admin/org/profile': ROUTE_ROLES.admin,
   '/admin/org/branches': ROUTE_ROLES.admin,
   '/admin/org/chart': ROUTE_ROLES.admin,
@@ -262,8 +281,9 @@ export function canRoleAccessPath(
 export function resolvePostLoginRedirect(
   from: string | null | undefined,
   role: string,
+  defaultRoute?: string | null,
 ): string {
-  const fallback = getRoleRedirect(role);
+  const fallback = getRoleRedirect(role, defaultRoute);
   if (!from || !from.startsWith('/') || from.startsWith('//')) {
     return fallback;
   }

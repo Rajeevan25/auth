@@ -11,6 +11,16 @@ export type AttendanceStatus =
 
 export type BreakType = 'LUNCH' | 'SHORT' | 'OTHER';
 
+export type ShiftType =
+  | 'FIXED'
+  | 'NIGHT'
+  | 'ROTATING'
+  | 'FLEXIBLE'
+  | 'SPLIT'
+  | 'ON_CALL'
+  | 'WEEKEND'
+  | 'HOLIDAY';
+
 export interface ShiftPolicyDto {
   id: string;
   name: string;
@@ -21,6 +31,23 @@ export interface ShiftPolicyDto {
   overtimeThresholdMinutes: number;
   trackLateArrival: boolean;
   trackOvertime: boolean;
+  shiftType?: ShiftType;
+  clockOutUndoMinutes?: number;
+  allowMultipleSessions?: boolean;
+  maxSessionGapMinutes?: number;
+  maxOpenShiftHours?: number | null;
+  scheduledHours?: number;
+}
+
+export interface AttendanceSessionDto {
+  id: string;
+  attendanceId: string;
+  userId: string;
+  clockInAt: string;
+  clockOutAt: string | null;
+  durationMinutes: number;
+  autoClosedReason: string | null;
+  notes: string | null;
 }
 
 export interface AttendanceBreakDto {
@@ -44,8 +71,12 @@ export interface AttendanceRecordDto {
   overtimeMinutes: number;
   lateMinutes: number;
   earlyDepartureMinutes: number;
+  autoClosedReason?: string | null;
+  pendingHrApproval?: boolean;
+  lastUndoAt?: string | null;
   notes: string | null;
   breaks: AttendanceBreakDto[];
+  sessions?: AttendanceSessionDto[];
 }
 
 export interface ApprovedLeaveTodayDto {
@@ -61,6 +92,12 @@ export interface TodayAttendanceResponse {
   success: boolean;
   eligible: boolean;
   workDate: string;
+  isOvernightActive?: boolean;
+  canUndoClockOut?: boolean;
+  undoDeadlineAt?: string | null;
+  canResumeSession?: boolean;
+  resumeBlockedReason?: string | null;
+  pendingHrApproval?: boolean;
   shift: ShiftPolicyDto;
   record: AttendanceRecordDto | null;
   approvedLeave: ApprovedLeaveTodayDto | null;
@@ -102,6 +139,9 @@ export const clockOutToday = (notes?: string) =>
   apiClient.post<{ success: boolean; record: AttendanceRecordDto }>('/attendance/me/clock-out', {
     notes,
   });
+
+export const undoClockOutToday = () =>
+  apiClient.post<{ success: boolean; record: AttendanceRecordDto }>('/attendance/me/undo-clock-out');
 
 export const startAttendanceBreak = (breakType: BreakType = 'SHORT') =>
   apiClient.post<{ success: boolean; break: AttendanceBreakDto }>('/attendance/me/break/start', {
@@ -231,7 +271,23 @@ export const getHrAttendanceExceptions = () =>
         user: { id: string; name: string; department?: { name: string } | null };
       }
     >;
+    missedClockOutRecords?: Array<
+      AttendanceRecordDto & {
+        user: {
+          id: string;
+          name: string;
+          email: string;
+          department?: { name: string } | null;
+          shiftConfig?: { name: string; startTime: string; endTime: string } | null;
+        };
+      }
+    >;
   }>('/hr/attendance/exceptions');
+
+export const approveMissedClockOut = (
+  id: string,
+  payload?: { clockOutAt?: string; comment?: string },
+) => apiClient.post(`/hr/attendance/missed-clock-out/${id}/approve`, payload ?? {});
 
 export const decideAttendanceCorrection = (
   id: string,
@@ -272,6 +328,11 @@ export const createHrShift = (payload: {
   overtimeThresholdMinutes: number;
   trackLateArrival: boolean;
   trackOvertime: boolean;
+  shiftType?: ShiftType;
+  clockOutUndoMinutes?: number;
+  allowMultipleSessions?: boolean;
+  maxSessionGapMinutes?: number;
+  maxOpenShiftHours?: number | null;
   isDefault: boolean;
 }) => apiClient.post('/hr/attendance/shifts', payload);
 

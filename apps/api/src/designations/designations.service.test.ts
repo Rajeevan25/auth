@@ -1,5 +1,8 @@
 import { jest } from '@jest/globals';
-import { BadRequestError, ConflictError, NotFoundError } from '../utils/errors';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { ConflictError, NotFoundError } from '../utils/errors';
 import { DesignationsRepository } from './designations.repository';
 import { DesignationsService } from './designations.service';
 
@@ -8,18 +11,33 @@ describe('DesignationsService', () => {
 
   const fn = () => jest.fn<(...args: any[]) => any>();
 
+  const mockAudit = {
+    log: jest.fn<(...args: any[]) => Promise<void>>().mockResolvedValue(undefined),
+  };
+
   const mockRepository = {
     findAll: fn(),
     findById: fn(),
+    findByCodes: fn(),
+    findByIds: fn(),
     findConflict: fn(),
+    findActiveDepartment: fn(),
     create: fn(),
     update: fn(),
+    bulkUpdateStatus: fn(),
     countActiveUsers: fn(),
+    countReferences: fn(),
+    findUsersWithoutDesignation: fn(),
   };
 
+  const superAdminActor = { userId: 'sa-1', email: 'sa@co.com', role: UserRole.SUPER_ADMIN };
+  const hrActor = { userId: 'hr-1', email: 'hr@co.com', role: UserRole.HR_MANAGER };
+
   beforeEach(() => {
+    jest.clearAllMocks();
     service = new DesignationsService(
       mockRepository as unknown as DesignationsRepository,
+      mockAudit as unknown as AuditService,
     );
   });
 
@@ -157,46 +175,153 @@ describe('DesignationsService', () => {
   });
 
   describe('create', () => {
-    it('creates designation when name and code are unique', async () => {
+    it('creates designation when name and code are unique and logs audit entry', async () => {
       mockRepository.findConflict.mockResolvedValue(null);
       const created = { id: 'desig-1', name: 'Senior', code: 'SENIOR', level: 4, leaveQuota: 24 };
       mockRepository.create.mockResolvedValue(created);
 
-      const result = await service.create({
-        name: 'Senior',
-        code: 'SENIOR',
-        level: 4,
-        leaveQuota: 24,
-      });
+      const result = await service.create(
+        {
+          name: 'Senior',
+          code: 'SENIOR',
+          level: 4,
+          leaveQuota: 24,
+          category: 'GENERAL',
+          track: 'INDIVIDUAL_CONTRIBUTOR',
+          wfhEligible: true,
+        },
+        hrActor,
+      );
 
       expect(result).toEqual(created);
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'DESIGNATION_CREATED',
+          actorId: 'hr-1',
+          entityId: 'desig-1',
+        }),
+      );
     });
 
     it('throws ConflictError on duplicate name or code', async () => {
       mockRepository.findConflict.mockResolvedValue({ id: 'desig-1', name: 'Senior', code: 'SENIOR' });
 
       await expect(
-        service.create({ name: 'Senior', code: 'SENIOR', level: 4, leaveQuota: 24 }),
+        service.create({
+          name: 'Senior',
+          code: 'SENIOR',
+          level: 4,
+          leaveQuota: 24,
+          category: 'GENERAL',
+          track: 'INDIVIDUAL_CONTRIBUTOR',
+          wfhEligible: true,
+        }),
       ).rejects.toThrow(ConflictError);
     });
   });
 
-  describe('deactivate', () => {
-    it('blocks deactivation when active users hold the designation', async () => {
-      mockRepository.findById.mockResolvedValue({ id: 'desig-1', name: 'Senior', code: 'SENIOR' });
-      mockRepository.countActiveUsers.mockResolvedValue(2);
+  describe('deactivate & reference guardrails', () => {
+    it('blocks deactivation with 409 Conflict when active users, leave policies, or salary grades reference it', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        isActive: true,
+      });
+      mockRepository.countReferences.mockResolvedValueOnce({
+        activeUsers: 2,
+        leavePolicies: 0,
+        salaryGrades: 0,
+      });
 
-      await expect(service.deactivate('desig-1')).rejects.toThrow(BadRequestError);
+      await expect(service.deactivate('desig-1', hrActor)).rejects.toThrow(ConflictException);
+      expect(mockRepository.update).not.toHaveBeenCalled();
+
+      // Also blocks when 0 users but a leave policy or salary grade references it
+      mockRepository.countReferences.mockResolvedValueOnce({
+        activeUsers: 0,
+        leavePolicies: 1,
+        salaryGrades: 1,
+      });
+      await expect(service.deactivate('desig-1', hrActor)).rejects.toThrow(ConflictException);
       expect(mockRepository.update).not.toHaveBeenCalled();
     });
 
-    it('deactivates designation when zero active users hold it', async () => {
-      mockRepository.findById.mockResolvedValue({ id: 'desig-1', name: 'Senior', code: 'SENIOR' });
-      mockRepository.countActiveUsers.mockResolvedValue(0);
-      mockRepository.update.mockResolvedValue({ id: 'desig-1', isActive: false });
+    it('deactivates designation when zero references exist and logs audit entry', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        level: 4,
+        leaveQuota: 24,
+        isActive: true,
+      });
+      mockRepository.countReferences.mockResolvedValue({
+        activeUsers: 0,
+        leavePolicies: 0,
+        salaryGrades: 0,
+      });
+      mockRepository.update.mockResolvedValue({
+        id: 'desig-1',
+        name: 'Senior',
+        code: 'SENIOR',
+        level: 4,
+        leaveQuota: 24,
+        isActive: false,
+      });
 
-      const result = await service.deactivate('desig-1');
-      expect(result).toEqual({ id: 'desig-1', isActive: false });
+      const result = await service.deactivate('desig-1', hrActor);
+      expect(result.isActive).toBe(false);
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'DESIGNATION_DEACTIVATED',
+          actorId: 'hr-1',
+        }),
+      );
+    });
+  });
+
+  describe('Option B governance (presets & industry packs)', () => {
+    it('blocks non-SUPER_ADMIN from activating an inactive preset or industry pack', async () => {
+      mockRepository.findById.mockResolvedValue({
+        id: 'preset-nurse',
+        name: 'Charge Nurse',
+        code: 'CHARGE_NURSE',
+        isPreset: true,
+        isActive: false,
+      });
+
+      await expect(service.reactivate('preset-nurse', hrActor)).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      await expect(
+        service.updatePackStatus({ packId: 'HEALTHCARE', isActive: true }, hrActor),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('allows SUPER_ADMIN to activate an industry designation pack and logs audit entry', async () => {
+      mockRepository.findByCodes.mockResolvedValue([
+        { id: 'd-1', code: 'CHARGE_NURSE', name: 'Charge Nurse', isActive: false },
+        { id: 'd-2', code: 'REG_NURSE', name: 'Registered Nurse', isActive: false },
+      ]);
+      mockRepository.bulkUpdateStatus.mockResolvedValue([
+        { id: 'd-1', code: 'CHARGE_NURSE', isActive: true },
+        { id: 'd-2', code: 'REG_NURSE', isActive: true },
+      ]);
+
+      const res = await service.updatePackStatus(
+        { packId: 'HEALTHCARE', isActive: true },
+        superAdminActor,
+      );
+
+      expect(res.updatedCount).toBe(2);
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'DESIGNATION_PACK_UPDATED',
+          actorId: 'sa-1',
+        }),
+      );
     });
   });
 });

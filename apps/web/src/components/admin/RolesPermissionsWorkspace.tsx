@@ -8,27 +8,34 @@ import {
   Copy,
   Edit3,
   KeyRound,
+  Layers,
   Lock,
   Plus,
   Power,
   PowerOff,
+  RotateCcw,
   Save,
   Search,
   Shield,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
 import {
+  bulkUpdatePresetStatus,
   cloneRole,
   createCustomRole,
   deleteCustomRole,
   getRoleDetail,
+  IndustryRolePack,
   listAdminDirectoryUsers,
   listRolesAndPermissions,
   PermissionItem,
   PermissionScope,
+  resetPresetRole,
+  RoleCategory,
   RolePermissionAssignment,
   RoleWithPermissions,
   setRoleUsers,
@@ -39,10 +46,38 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { LoadingSpinner } from '../common/LoadingSpinner';
 
-type RoleFilterTab = 'all' | 'custom' | 'system' | 'inactive';
+type RoleFilterTab = 'library' | 'all' | 'custom' | 'system' | 'inactive';
 type InspectorTab = 'permissions' | 'members';
 
 const SCOPE_OPTIONS: PermissionScope[] = ['ALL', 'ENTITY', 'DEPARTMENT', 'TEAM', 'OWN'];
+const CATEGORY_OPTIONS: Array<{ label: string; value: RoleCategory }> = [
+  { label: 'Custom', value: 'CUSTOM' },
+  { label: 'HR & People', value: 'HR' },
+  { label: 'Finance & Payroll', value: 'FINANCE' },
+  { label: 'Operations', value: 'OPERATIONS' },
+  { label: 'Governance & Audit', value: 'GOVERNANCE' },
+];
+const LANDING_ROUTE_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: 'Default (Role Fallback)', value: '' },
+  { label: 'General Dashboard (/dashboard)', value: '/dashboard' },
+  { label: 'Employee Dashboard (/employee/dashboard)', value: '/employee/dashboard' },
+  { label: 'HR Dashboard (/hr/dashboard)', value: '/hr/dashboard' },
+  { label: 'Employee Directory (/users)', value: '/users' },
+  { label: 'Finance Dashboard (/finance/dashboard)', value: '/finance/dashboard' },
+  { label: 'Payroll (/finance/payroll)', value: '/finance/payroll' },
+  { label: 'Expense Claims (/finance/expenses)', value: '/finance/expenses' },
+  { label: 'Manager Team (/manager/team)', value: '/manager/team' },
+  { label: 'Team Lead Tasks (/team-lead/tasks)', value: '/team-lead/tasks' },
+  { label: 'Shift Rostering (/hr/workforce/rostering)', value: '/hr/workforce/rostering' },
+  { label: 'Onboarding (/hr/lifecycle/onboarding)', value: '/hr/lifecycle/onboarding' },
+  { label: 'Recruitment (/recruitment)', value: '/recruitment' },
+  { label: 'Asset Management (/hr/assets)', value: '/hr/assets' },
+  { label: 'Benefits Admin (/hr/benefits)', value: '/hr/benefits' },
+  { label: 'HR Helpdesk (/hr/helpdesk)', value: '/hr/helpdesk' },
+  { label: 'LMS & Training (/hr/lms)', value: '/hr/lms' },
+  { label: 'Company Policies (/hr/policies)', value: '/hr/policies' },
+  { label: 'Audit Logs (/admin/audit)', value: '/admin/audit' },
+];
 const COLOR_OPTIONS = [
   { label: 'Indigo', value: '#6366f1' },
   { label: 'Emerald', value: '#10b981' },
@@ -73,8 +108,10 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
   const maxAllowedLevel = isSuperAdmin ? 99 : 89;
 
   const [filterTab, setFilterTab] = useState<RoleFilterTab>(
-    isSuperAdminMode ? 'system' : 'custom',
+    isSuperAdminMode ? 'library' : 'custom',
   );
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [showIndustryPacks, setShowIndustryPacks] = useState<boolean>(isSuperAdminMode);
   const [roleSearch, setRoleSearch] = useState('');
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('permissions');
@@ -98,6 +135,10 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
     description: '',
     color: '#6366f1',
     level: 25,
+    isSystem: false,
+    isProtected: false,
+    category: 'CUSTOM' as RoleCategory,
+    defaultRoute: '',
   });
 
   // Member assignment form
@@ -112,13 +153,18 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
 
   const roles = rolesQuery.data?.roles ?? [];
   const allPermissions = rolesQuery.data?.permissions ?? [];
+  const industryPacks: IndustryRolePack[] = rolesQuery.data?.industryPacks ?? [];
 
   const filteredRoles = useMemo(() => {
     const q = roleSearch.trim().toLowerCase();
     return roles.filter((r) => {
+      if (filterTab === 'library' && !r.isPreset) return false;
       if (filterTab === 'custom' && r.isSystem) return false;
       if (filterTab === 'system' && !r.isSystem) return false;
       if (filterTab === 'inactive' && r.isActive) return false;
+      if (categoryFilter !== 'all' && (r.category ?? 'CUSTOM') !== categoryFilter) {
+        return false;
+      }
       if (q) {
         return (
           r.name.toLowerCase().includes(q) ||
@@ -128,7 +174,7 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
       }
       return true;
     });
-  }, [roles, filterTab, roleSearch]);
+  }, [roles, filterTab, categoryFilter, roleSearch]);
 
   useEffect(() => {
     if (!selectedRoleId && roles.length > 0) {
@@ -155,10 +201,14 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
   const directoryQuery = useQuery({
     queryKey: ['admin-directory-users'],
     queryFn: () => listAdminDirectoryUsers().then((r) => r.data.users),
-    enabled: inspectorTab === 'members' && Boolean(selectedRoleSummary && !selectedRoleSummary.isSystem),
+    enabled: inspectorTab === 'members' && Boolean(selectedRoleSummary && !selectedRoleSummary.isCore && !CORE_NON_DEACTIVATABLE.has(selectedRoleSummary.code)),
   });
 
   const activeRole = roleDetailQuery.data ?? selectedRoleSummary;
+
+  const isSelectedCore = Boolean(
+    activeRole && (activeRole.isCore || CORE_NON_DEACTIVATABLE.has(activeRole.code)),
+  );
 
   useEffect(() => {
     if (!activeRole) return;
@@ -180,6 +230,22 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
     canModifySelectedRole && activeRole?.code !== 'SUPER_ADMIN',
   );
 
+  const canCloneSelectedRole = Boolean(
+    activeRole && (!activeRole.isSystem || isSuperAdmin),
+  );
+  const canDeleteSelectedRole = Boolean(
+    activeRole &&
+      !isSelectedCore &&
+      !activeRole.isPreset &&
+      (!activeRole.isSystem || isSuperAdmin),
+  );
+  const canAssignUsersToSelectedRole = Boolean(
+    activeRole &&
+      !isSelectedCore &&
+      activeRole.isActive &&
+      (isSuperAdmin || (!activeRole.isProtected && activeRole.level < 90)),
+  );
+
   const invalidateAllRoleQueries = (roleId?: string) => {
     qc.invalidateQueries({ queryKey: ['admin-roles'] });
     qc.invalidateQueries({ queryKey: ['my-permissions'] });
@@ -196,11 +262,18 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
         description: formState.description || undefined,
         color: formState.color,
         level: formState.level,
+        isSystem: isSuperAdmin ? formState.isSystem : false,
+        isProtected: isSuperAdmin ? formState.isProtected : false,
+        category: formState.category,
+        defaultRoute: formState.defaultRoute || null,
       }),
     onSuccess: (res) => {
       setRoleModal(null);
       setSelectedRoleId(res.data.role.id);
-      setFeedback({ type: 'ok', text: `Custom role "${res.data.role.name}" created.` });
+      setFeedback({
+        type: 'ok',
+        text: `${res.data.role.isSystem ? 'System' : 'Custom'} role "${res.data.role.name}" created.`,
+      });
       invalidateAllRoleQueries(res.data.role.id);
     },
     onError: (err) => setFeedback({ type: 'err', text: extractErrorMessage(err, 'Failed to create role') }),
@@ -213,6 +286,9 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
         description: formState.description || null,
         color: formState.color,
         level: roleModal!.role!.isSystem ? undefined : formState.level,
+        isProtected: isSuperAdmin ? formState.isProtected : undefined,
+        category: roleModal!.role!.isCore ? undefined : formState.category,
+        defaultRoute: formState.defaultRoute || null,
       }),
     onSuccess: (res) => {
       setRoleModal(null);
@@ -241,16 +317,57 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
   });
 
   const statusMutation = useMutation({
-    mutationFn: ({ roleId, isActive }: { roleId: string; isActive: boolean }) =>
-      updateRoleStatus(roleId, isActive),
+    mutationFn: ({ roleId, isActive, force }: { roleId: string; isActive: boolean; force?: boolean }) =>
+      updateRoleStatus(roleId, isActive, Boolean(force)),
     onSuccess: (res) => {
       setFeedback({
         type: 'ok',
-        text: `Role "${res.data.role.name}" ${res.data.role.isActive ? 'reactivated' : 'deactivated'}.`,
+        text: `Role "${res.data.role.name}" ${res.data.role.isActive ? 'activated' : 'deactivated'}.`,
       });
       invalidateAllRoleQueries(res.data.role.id);
     },
-    onError: (err) => setFeedback({ type: 'err', text: extractErrorMessage(err, 'Failed to update status') }),
+    onError: (err, vars) => {
+      const status = (err as { response?: { status?: number; data?: { activeUserCount?: number; message?: string } } })?.response;
+      if (status?.status === 409 && !vars.force && !vars.isActive) {
+        const count = status.data?.activeUserCount ?? 1;
+        if (
+          window.confirm(
+            `${status.data?.message || `This role has ${count} active user assignment(s).`}\n\nConfirm forced deactivation?`,
+          )
+        ) {
+          statusMutation.mutate({ roleId: vars.roleId, isActive: false, force: true });
+          return;
+        }
+      }
+      setFeedback({ type: 'err', text: extractErrorMessage(err, 'Failed to update status') });
+    },
+  });
+
+  const bulkPresetMutation = useMutation({
+    mutationFn: (payload: { roleIds: string[]; isActive: boolean; force?: boolean }) =>
+      bulkUpdatePresetStatus(payload),
+    onSuccess: (res) => {
+      setFeedback({
+        type: 'ok',
+        text: `${res.data.updatedCount} preset role(s) ${res.data.isActive ? 'activated' : 'deactivated'}.`,
+      });
+      invalidateAllRoleQueries(selectedRoleId ?? undefined);
+    },
+    onError: (err) =>
+      setFeedback({ type: 'err', text: extractErrorMessage(err, 'Failed to update preset pack') }),
+  });
+
+  const resetPresetMutation = useMutation({
+    mutationFn: (roleId: string) => resetPresetRole(roleId),
+    onSuccess: (res) => {
+      setFeedback({
+        type: 'ok',
+        text: `Preset "${res.data.role.name}" restored to factory defaults.`,
+      });
+      invalidateAllRoleQueries(res.data.role.id);
+    },
+    onError: (err) =>
+      setFeedback({ type: 'err', text: extractErrorMessage(err, 'Failed to reset preset') }),
   });
 
   const savePermsMutation = useMutation({
@@ -363,7 +480,17 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
   };
 
   const openCreateModal = () => {
-    setFormState({ code: '', name: '', description: '', color: '#6366f1', level: 25 });
+    setFormState({
+      code: '',
+      name: '',
+      description: '',
+      color: '#6366f1',
+      level: isSuperAdminMode ? 60 : 25,
+      isSystem: isSuperAdminMode && isSuperAdmin,
+      isProtected: false,
+      category: isSuperAdminMode ? 'OPERATIONS' : 'CUSTOM',
+      defaultRoute: '',
+    });
     setRoleModal({ mode: 'create' });
   };
 
@@ -374,6 +501,10 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
       description: role.description ?? '',
       color: role.color || '#6366f1',
       level: role.level,
+      isSystem: role.isSystem,
+      isProtected: Boolean(role.isProtected),
+      category: (role.category ?? (role.isSystem ? 'OPERATIONS' : 'CUSTOM')) as RoleCategory,
+      defaultRoute: role.defaultRoute ?? '',
     });
     setRoleModal({ mode: 'edit', role });
   };
@@ -385,17 +516,21 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
       description: role.description ?? '',
       color: role.color || '#6366f1',
       level: Math.min(role.level, maxAllowedLevel),
+      isSystem: false,
+      isProtected: false,
+      category: 'CUSTOM',
+      defaultRoute: role.defaultRoute ?? '',
     });
     setRoleModal({ mode: 'clone', role });
   };
 
   const handleDeleteRole = () => {
-    if (!activeRole || activeRole.isSystem) return;
+    if (!activeRole || !canDeleteSelectedRole) return;
     const assigned = activeRole.assignedUserCount ?? 0;
     if (assigned > 0) {
       if (
         !window.confirm(
-          `"${activeRole.name}" is currently assigned to ${assigned} user(s). Unassign all users and permanently delete this custom role?`,
+          `"${activeRole.name}" is currently assigned to ${assigned} user(s). Unassign all users and permanently delete this role?`,
         )
       ) {
         return;
@@ -403,7 +538,7 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
       deleteMutation.mutate({ roleId: activeRole.id, force: true });
       return;
     }
-    if (!window.confirm(`Permanently delete custom role "${activeRole.name}"?`)) {
+    if (!window.confirm(`Permanently delete role "${activeRole.name}"?`)) {
       return;
     }
     deleteMutation.mutate({ roleId: activeRole.id, force: false });
@@ -411,16 +546,53 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
 
   const handleToggleStatus = () => {
     if (!activeRole) return;
-    if (activeRole.isActive && (activeRole.assignedUserCount ?? 0) > 0) {
+    if (!activeRole.isActive) {
+      statusMutation.mutate({ roleId: activeRole.id, isActive: true, force: false });
+      return;
+    }
+    const activeUsers = activeRole.userCount ?? 0;
+    if (activeUsers > 0) {
       if (
         !window.confirm(
-          `Deactivating "${activeRole.name}" will immediately suspend its permissions for ${activeRole.assignedUserCount} assigned user(s). Continue?`,
+          `Deactivating "${activeRole.name}" will immediately suspend its permissions for ${activeUsers} active user(s). Confirm forced deactivation?`,
         )
       ) {
         return;
       }
+      statusMutation.mutate({ roleId: activeRole.id, isActive: false, force: true });
+      return;
     }
-    statusMutation.mutate({ roleId: activeRole.id, isActive: !activeRole.isActive });
+    statusMutation.mutate({ roleId: activeRole.id, isActive: false, force: false });
+  };
+
+  const handleResetPreset = () => {
+    if (!activeRole || !activeRole.isPreset || !isSuperAdmin) return;
+    if (
+      !window.confirm(
+        `Restore "${activeRole.name}" back to its factory preset name, description, default route, and permissions? (Its Active/Inactive status will not change.)`,
+      )
+    ) {
+      return;
+    }
+    resetPresetMutation.mutate(activeRole.id);
+  };
+
+  const handleActivateIndustryPack = (pack: IndustryRolePack) => {
+    const inactiveIds = roles
+      .filter((r) => pack.recommendedRoleCodes.includes(r.code) && !r.isActive)
+      .map((r) => r.id);
+    if (inactiveIds.length === 0) {
+      setFeedback({ type: 'ok', text: `All roles in "${pack.name}" pack are already active.` });
+      return;
+    }
+    if (
+      !window.confirm(
+        `Activate ${inactiveIds.length} inactive preset role(s) recommended for "${pack.name}"? You can inspect or deactivate any role individually afterward.`,
+      )
+    ) {
+      return;
+    }
+    bulkPresetMutation.mutate({ roleIds: inactiveIds, isActive: true });
   };
 
   const handleAddMember = (e: React.FormEvent) => {
@@ -479,7 +651,7 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
           }`}
         >
           <Plus className="w-4 h-4" />
-          Create Custom Role
+          {isSuperAdminMode ? 'Create Role' : 'Create Custom Role'}
         </button>
       </div>
 
@@ -488,23 +660,91 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
         <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
           <Shield className="w-4 h-4 mt-0.5 shrink-0 text-amber-500" />
           <span>
-            <strong>Super Admin Governance:</strong> You have exclusive access to modify built-in{' '}
-            <strong>System Roles</strong> and grant <code className="font-mono">system.*</code>{' '}
-            permissions. Core roles (<code className="font-mono">SUPER_ADMIN</code>,{' '}
-            <code className="font-mono">ADMIN</code>, <code className="font-mono">EMPLOYEE</code>)
-            cannot be deleted or deactivated.
+            <strong>Super Admin Governance:</strong> Activate industry presets from the{' '}
+            <strong>Role Library</strong>, create protected <strong>System Roles</strong>, or grant{' '}
+            <code className="font-mono">system.*</code> permissions. Review any inactive preset&apos;s
+            permissions in the matrix before activating. Core roles (
+            <code className="font-mono">SUPER_ADMIN</code>, <code className="font-mono">ADMIN</code>,{' '}
+            <code className="font-mono">EMPLOYEE</code>) cannot be deleted or deactivated.
           </span>
         </div>
       ) : !isSuperAdmin ? (
         <div className="p-3.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-start gap-2.5 text-xs text-indigo-800 dark:text-indigo-200">
           <Shield className="w-4 h-4 mt-0.5 shrink-0 text-indigo-500" />
           <span>
-            <strong>Company Admin Governance:</strong> You can create, edit, clone, deactivate, and delete{' '}
-            <strong>Custom Roles</strong> (levels 1–89) and assign them to users. Built-in{' '}
-            <strong>System Roles</strong> and <code className="font-mono">system.*</code> permissions are view-only and reserved exclusively for Super Admin.
+            <strong>Company Admin Governance:</strong> You can manage <strong>Custom Roles</strong>{' '}
+            (levels 1–89) and assign active, non-protected presets within your own permission scope.
+            Editing, cloning, activating, or deactivating System/Preset roles is reserved for Super Admin.
           </span>
         </div>
       ) : null}
+
+      {/* Industry Pack Quick-Select (Super Admin Mode) */}
+      {isSuperAdminMode && industryPacks.length > 0 && (
+        <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowIndustryPacks((v) => !v)}
+            className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition"
+          >
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <span className="text-sm font-bold">Industry Role Packs</span>
+              <span className="text-xs text-slate-500">
+                Quickly activate recommended preset roles for your company&apos;s industry
+              </span>
+            </div>
+            {showIndustryPacks ? (
+              <ChevronDown className="w-4 h-4 text-slate-400" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            )}
+          </button>
+          {showIndustryPacks && (
+            <div className="px-4 pb-4 pt-1 grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3 border-t border-slate-100 dark:border-slate-800">
+              {industryPacks.map((pack) => {
+                const inactiveCount = roles.filter(
+                  (r) => pack.recommendedRoleCodes.includes(r.code) && !r.isActive,
+                ).length;
+                return (
+                  <div
+                    key={pack.id}
+                    className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 flex flex-col justify-between gap-2.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-slate-900 dark:text-white">
+                          {pack.name}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                          {pack.recommendedRoleCodes.length} roles
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 leading-snug">
+                        {pack.description}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={inactiveCount === 0 || bulkPresetMutation.isPending}
+                      onClick={() => handleActivateIndustryPack(pack)}
+                      className={`w-full py-1.5 px-2.5 text-[11px] font-semibold rounded-lg transition ${
+                        inactiveCount === 0
+                          ? 'bg-emerald-500/10 text-emerald-600 cursor-default'
+                          : 'bg-amber-600 hover:bg-amber-700 text-white'
+                      }`}
+                    >
+                      {inactiveCount === 0
+                        ? 'All Activated'
+                        : `Activate ${inactiveCount} Role${inactiveCount > 1 ? 's' : ''}`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {feedback && (
         <div
@@ -542,7 +782,11 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
               </div>
 
               <div className="grid grid-cols-4 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-[11px] font-semibold">
-                {(['all', 'custom', 'system', 'inactive'] as RoleFilterTab[]).map((tab) => (
+                {(
+                  isSuperAdminMode
+                    ? (['library', 'system', 'custom', 'inactive'] as RoleFilterTab[])
+                    : (['custom', 'system', 'all', 'inactive'] as RoleFilterTab[])
+                ).map((tab) => (
                   <button
                     key={tab}
                     type="button"
@@ -553,22 +797,37 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                         : 'text-slate-500 hover:text-slate-700'
                     }`}
                   >
-                    {tab}
+                    {tab === 'library' ? 'Library' : tab}
                   </button>
                 ))}
               </div>
+
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+              >
+                <option value="all">All Categories</option>
+                <option value="CORE">Core Tiers</option>
+                <option value="HR">HR &amp; People</option>
+                <option value="FINANCE">Finance &amp; Payroll</option>
+                <option value="OPERATIONS">Operations</option>
+                <option value="GOVERNANCE">Governance &amp; Audit</option>
+                <option value="CUSTOM">Custom</option>
+              </select>
             </div>
 
-            <div className="space-y-2 lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto lg:pr-1">
+            <div className="space-y-2 lg:max-h-[calc(100vh-16rem)] lg:overflow-y-auto lg:pr-1">
               {filteredRoles.map((role) => {
                 const selected = role.id === activeRole?.id;
+                const isCoreRole = Boolean(role.isCore || CORE_NON_DEACTIVATABLE.has(role.code));
                 return (
                   <button
                     key={role.id}
                     type="button"
                     onClick={() => {
                       setSelectedRoleId(role.id);
-                      if (role.isSystem) setInspectorTab('permissions');
+                      if (isCoreRole) setInspectorTab('permissions');
                     }}
                     className={`w-full text-left p-3.5 rounded-xl border transition ${
                       selected
@@ -591,13 +850,22 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                           </span>
                           <span
                             className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                              role.isSystem
+                              isCoreRole
+                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-300'
+                                : role.isPreset
+                                ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                : role.isSystem
                                 ? 'bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
                                 : 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300'
                             }`}
                           >
-                            {role.isSystem ? 'System' : 'Custom'}
+                            {isCoreRole ? 'Core' : role.isPreset ? 'Preset' : role.isSystem ? 'System' : 'Custom'}
                           </span>
+                          {role.isProtected && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-600">
+                              Protected
+                            </span>
+                          )}
                           {!role.isActive && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600">
                               Inactive
@@ -647,29 +915,43 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                             : 'bg-rose-500/10 text-rose-600'
                         }`}
                       >
-                        {activeRole.isActive ? 'Active' : 'Deactivated'}
+                        {activeRole.isActive ? 'Active' : 'Inactive'}
                       </span>
-                      {activeRole.isSystem && !isSuperAdmin && (
+                      {activeRole.category && (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {activeRole.category}
+                        </span>
+                      )}
+                      {activeRole.isProtected && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-600">
+                          <Lock className="w-3 h-3" /> Super Admin Assignable Only
+                        </span>
+                      )}
+                      {activeRole.isSystem && !isSuperAdmin && !activeRole.isProtected && (
                         <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600">
-                          <Lock className="w-3 h-3" /> Super Admin Only
+                          <Lock className="w-3 h-3" /> View-Only Preset
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-500">
                       {activeRole.description || 'No description provided'} • Hierarchy Level{' '}
-                      {activeRole.level} • {activeRole.primaryUserCount ?? 0} primary /{' '}
-                      {activeRole.assignedUserCount ?? 0} custom-assigned users
+                      {activeRole.level}
+                      {activeRole.defaultRoute ? ` • Landing: ${activeRole.defaultRoute}` : ''} •{' '}
+                      {activeRole.primaryUserCount ?? 0} primary /{' '}
+                      {activeRole.assignedUserCount ?? 0} assigned users
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openCloneModal(activeRole)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
-                    >
-                      <Copy className="w-3.5 h-3.5" /> Clone
-                    </button>
+                    {canCloneSelectedRole && (
+                      <button
+                        type="button"
+                        onClick={() => openCloneModal(activeRole)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      >
+                        <Copy className="w-3.5 h-3.5" /> Clone
+                      </button>
+                    )}
 
                     {canModifySelectedRole && (
                       <>
@@ -681,7 +963,19 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                           <Edit3 className="w-3.5 h-3.5" /> Edit
                         </button>
 
-                        {!CORE_NON_DEACTIVATABLE.has(activeRole.code) && (
+                        {activeRole.isPreset && isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={handleResetPreset}
+                            disabled={resetPresetMutation.isPending}
+                            title="Restore factory preset name, landing route, and permissions"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Reset Defaults
+                          </button>
+                        )}
+
+                        {!isSelectedCore && (
                           <button
                             type="button"
                             onClick={handleToggleStatus}
@@ -689,7 +983,7 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border ${
                               activeRole.isActive
                                 ? 'border-amber-500/30 text-amber-600 hover:bg-amber-500/10'
-                                : 'border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10'
+                                : 'border-emerald-500/30 bg-emerald-600 text-white hover:bg-emerald-700'
                             }`}
                           >
                             {activeRole.isActive ? (
@@ -698,13 +992,13 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                               </>
                             ) : (
                               <>
-                                <Power className="w-3.5 h-3.5" /> Reactivate
+                                <Power className="w-3.5 h-3.5" /> Activate Role
                               </>
                             )}
                           </button>
                         )}
 
-                        {!activeRole.isSystem && (
+                        {canDeleteSelectedRole && (
                           <button
                             type="button"
                             onClick={handleDeleteRole}
@@ -719,6 +1013,27 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                   </div>
                 </div>
 
+                {/* Inactive Preset Preview Banner */}
+                {!activeRole.isActive && activeRole.isPreset && (
+                  <div className="px-5 py-3 bg-amber-500/10 border-b border-amber-500/20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+                    <span className="flex items-center gap-2">
+                      <Layers className="w-4 h-4 shrink-0 text-amber-600" />
+                      <strong>Inactive Preset Preview:</strong> Review the {draftPerms.size}{' '}
+                      permissions and scopes below before activating this role for your organization.
+                    </span>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={handleToggleStatus}
+                        disabled={statusMutation.isPending}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0"
+                      >
+                        <Power className="w-3.5 h-3.5" /> Activate Now
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Sub-tabs */}
                 <div className="px-5 pt-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-4 text-sm font-semibold">
                   <button
@@ -732,7 +1047,7 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                   >
                     Permissions Matrix ({draftPerms.size})
                   </button>
-                  {!activeRole.isSystem && (
+                  {!isSelectedCore && (
                     <button
                       type="button"
                       onClick={() => setInspectorTab('members')}
@@ -993,18 +1308,22 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                       />
                       <button
                         type="submit"
-                        disabled={!activeRole.isActive || setMembersMutation.isPending}
+                        disabled={!canAssignUsersToSelectedRole || setMembersMutation.isPending}
                         className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white"
                       >
                         <UserPlus className="w-3.5 h-3.5" /> Assign User
                       </button>
                     </form>
 
-                    {!activeRole.isActive && (
+                    {!activeRole.isActive ? (
                       <p className="text-xs text-amber-600">
-                        This role is currently deactivated. Reactivate it before assigning new users.
+                        This role is currently inactive. {isSuperAdmin ? 'Activate it before assigning users.' : 'It must be activated by a Super Admin before assignment.'}
                       </p>
-                    )}
+                    ) : activeRole.isProtected && !isSuperAdmin ? (
+                      <p className="text-xs text-purple-600">
+                        This is a protected governance role. Only Super Admin can assign or remove users.
+                      </p>
+                    ) : null}
 
                     <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800">
                       {(activeRole.assignedUsers ?? []).map((m) => {
@@ -1081,7 +1400,9 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold capitalize">
                 {roleModal.mode === 'create'
-                  ? 'Create Custom Role'
+                  ? isSuperAdmin && formState.isSystem
+                    ? 'Create Protected System Role'
+                    : 'Create Custom Role'
                   : roleModal.mode === 'edit'
                   ? `Edit Role: ${roleModal.role?.name}`
                   : `Clone Role: ${roleModal.role?.name}`}
@@ -1090,6 +1411,46 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                 <X className="w-5 h-5 text-slate-400" />
               </button>
             </div>
+
+            {roleModal.mode === 'create' && isSuperAdmin && (
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormState((p) => ({
+                      ...p,
+                      isSystem: true,
+                      category: p.category === 'CUSTOM' ? 'OPERATIONS' : p.category,
+                    }))
+                  }
+                  className={`py-2 rounded-lg transition ${
+                    formState.isSystem
+                      ? 'bg-white dark:bg-slate-900 text-amber-600 shadow-sm'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  System Role (Super Admin)
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFormState((p) => ({
+                      ...p,
+                      isSystem: false,
+                      isProtected: false,
+                      category: 'CUSTOM',
+                    }))
+                  }
+                  className={`py-2 rounded-lg transition ${
+                    !formState.isSystem
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-sm'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  Custom Role (Company)
+                </button>
+              </div>
+            )}
 
             {roleModal.mode !== 'edit' && (
               <div>
@@ -1151,6 +1512,71 @@ export const RolesPermissionsWorkspace: React.FC<RolesPermissionsWorkspaceProps>
                 />
               </div>
             )}
+
+            {roleModal.mode !== 'clone' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {!(roleModal.mode === 'edit' && roleModal.role?.isCore) && (
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">Category</label>
+                    <select
+                      value={formState.category}
+                      onChange={(e) =>
+                        setFormState((p) => ({
+                          ...p,
+                          category: e.target.value as RoleCategory,
+                        }))
+                      }
+                      className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                    >
+                      {CATEGORY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className={roleModal.mode === 'edit' && roleModal.role?.isCore ? 'sm:col-span-2' : ''}>
+                  <label className="block text-xs font-semibold mb-1">Default Landing Page</label>
+                  <select
+                    value={formState.defaultRoute}
+                    onChange={(e) =>
+                      setFormState((p) => ({ ...p, defaultRoute: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  >
+                    {LANDING_ROUTE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {isSuperAdmin &&
+              roleModal.mode !== 'clone' &&
+              !(roleModal.mode === 'edit' && (roleModal.role?.code === 'SUPER_ADMIN' || roleModal.role?.code === 'ADMIN')) && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formState.isProtected}
+                    onChange={(e) =>
+                      setFormState((p) => ({ ...p, isProtected: e.target.checked }))
+                    }
+                    className="mt-0.5 rounded border-slate-300 text-amber-600"
+                  />
+                  <span className="text-xs">
+                    <strong className="block text-slate-800 dark:text-slate-200">
+                      Protected (Super Admin Assignable Only)
+                    </strong>
+                    <span className="text-slate-500">
+                      Prevents Company Admins from assigning this role to users.
+                    </span>
+                  </span>
+                </label>
+              )}
 
             <div>
               <label className="block text-xs font-semibold mb-1.5">Badge Color</label>

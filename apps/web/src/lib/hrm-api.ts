@@ -160,30 +160,129 @@ export const deactivateDepartment = (id: string) =>
   apiClient.delete<{ success: boolean; message: string }>(`/departments/${id}`);
 
 // ─── Designations ─────────────────────────────────────────────────────────────
-export const getDesignations = (params?: { search?: string; isActive?: boolean; page?: number; limit?: number }) =>
-  apiClient.get<{ success: boolean; designations: Designation[]; meta: PaginatedResponse<Designation>['meta'] }>(
-    '/designations',
-    { params },
-  );
+export const getDesignations = (params?: {
+  search?: string;
+  isActive?: boolean;
+  category?: string;
+  track?: string;
+  departmentId?: string;
+  isPreset?: boolean;
+  page?: number;
+  limit?: number;
+}) =>
+  apiClient.get<{
+    success: boolean;
+    designations: Designation[];
+    meta?: PaginatedResponse<Designation>['meta'];
+  }>('/designations', { params });
 
 export const getDesignationById = (id: string) =>
   apiClient.get<{ success: boolean; designation: Designation }>(`/designations/${id}`);
+
+export const getDesignationPacks = () =>
+  apiClient.get<{
+    success: boolean;
+    packs: Array<{
+      id: string;
+      name: string;
+      description: string;
+      designationCodes: string[];
+      designationIds: string[];
+      totalCount: number;
+      activeCount: number;
+      inactiveCount: number;
+    }>;
+  }>('/designations/packs');
+
+export const updateDesignationPackStatus = (data: {
+  packId?: string;
+  designationIds?: string[];
+  isActive: boolean;
+}) =>
+  apiClient.post<{
+    success: boolean;
+    packId: string | null;
+    isActive: boolean;
+    updatedCount: number;
+  }>('/designations/packs/status', data);
+
+export const getUnassignedDesignationUsers = () =>
+  apiClient.get<{
+    success: boolean;
+    count: number;
+    users: Array<{
+      id: string;
+      name: string;
+      email: string;
+      role: string;
+      department: { id: string; name: string; code: string } | null;
+    }>;
+  }>('/designations/unassigned-users');
 
 export const createDesignation = (data: {
   name: string;
   code: string;
   level: number;
   leaveQuota: number;
-  description?: string;
+  description?: string | null;
+  category?: string;
+  track?: string;
+  departmentId?: string | null;
+  wfhEligible?: boolean;
+  defaultRoleCode?: string | null;
 }) => apiClient.post<{ success: boolean; designation: Designation }>('/designations', data);
 
 export const updateDesignation = (
   id: string,
-  data: { name?: string; code?: string; level?: number; leaveQuota?: number; description?: string; isActive?: boolean },
+  data: {
+    name?: string;
+    code?: string;
+    level?: number;
+    leaveQuota?: number;
+    description?: string | null;
+    category?: string;
+    track?: string;
+    departmentId?: string | null;
+    wfhEligible?: boolean;
+    defaultRoleCode?: string | null;
+    isActive?: boolean;
+  },
 ) => apiClient.patch<{ success: boolean; designation: Designation }>(`/designations/${id}`, data);
+
+export const reactivateDesignation = (id: string) =>
+  apiClient.patch<{ success: boolean; designation: Designation }>(`/designations/${id}/reactivate`);
 
 export const deactivateDesignation = (id: string) =>
   apiClient.delete<{ success: boolean; message: string }>(`/designations/${id}`);
+
+export interface OrgDirectoryEntry {
+  id: string;
+  name: string;
+  email: string;
+  managerId: string | null;
+  department: { id: string; name: string; code: string } | null;
+  designation: { id: string; name: string; code: string; level: number } | null;
+  manager: { id: string; name: string } | null;
+}
+
+export const getOrgDirectory = (params?: {
+  page?: number;
+  limit?: number;
+  search?: string;
+  departmentId?: string;
+  designationId?: string;
+}) =>
+  apiClient.get<{
+    success: boolean;
+    enabled: boolean;
+    entries: OrgDirectoryEntry[];
+    meta: { total: number; page: number; limit: number; totalPages: number };
+  }>('/org/directory', { params });
+
+export const updateOrgDirectoryVisibility = (enabled: boolean) =>
+  apiClient.patch<{ success: boolean; enabled: boolean }>('/org/directory/visibility', {
+    enabled,
+  });
 
 // ─── Roles ────────────────────────────────────────────────────────────────────
 export const getRoles = () =>

@@ -110,11 +110,16 @@ export class DashboardService {
     // Default: EMPLOYEE (tailored by designation from DB)
     const dbUser = await this.prisma.user.findUnique({
       where: { id: user.userId },
-      select: { designation: { select: { code: true, leaveQuota: true } } },
+      select: {
+        designation: {
+          select: { code: true, leaveQuota: true, wfhEligible: true },
+        },
+      },
     });
 
-    const designation = dbUser?.designation?.code ?? user.designation ?? 'JUNIOR';
+    const designation = dbUser?.designation?.code ?? user.designation ?? null;
     const leaveQuotaDays = dbUser?.designation?.leaveQuota ?? 18;
+    const wfhAllowed = dbUser?.designation?.wfhEligible ?? true;
 
     return {
       role: user.role,
@@ -122,7 +127,7 @@ export class DashboardService {
       metrics: {
         leaveQuotaDays,
         isProbation: designation === 'TRAINEE',
-        wfhAllowed: designation !== 'TRAINEE',
+        wfhAllowed,
       },
     };
   }

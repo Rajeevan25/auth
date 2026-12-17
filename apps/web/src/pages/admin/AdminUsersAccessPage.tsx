@@ -25,13 +25,17 @@ import {
 } from '../../lib/admin-console-api';
 import { RolesPermissionsWorkspace } from '../../components/admin/RolesPermissionsWorkspace';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
+import { useAuth } from '../../hooks/useAuth';
 
 type AccessSection = 'invites' | 'groups' | 'roles' | 'sessions' | 'lockouts';
 
-export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
+export const AdminUsersAccessPage: React.FC<{ section: AccessSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
 
   // Invites
   const invitesQuery = useQuery({
@@ -44,15 +48,22 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
     queryFn: () => listRolesAndPermissions().then((r) => r.data),
     enabled: section === 'invites',
   });
-  const activeCustomRoles = (inviteRolesQuery.data?.roles ?? []).filter(
-    (r) => !r.isSystem && r.isActive,
-  );
   const [inviteForm, setInviteForm] = useState<{
     email: string;
     name: string;
     roleCode: string;
     customRoleIds: string[];
   }>({ email: '', name: '', roleCode: 'EMPLOYEE', customRoleIds: [] });
+  const activeAssignableRoles = (inviteRolesQuery.data?.roles ?? []).filter(
+    (r) =>
+      r.isActive &&
+      !r.isCore &&
+      r.code !== 'SUPER_ADMIN' &&
+      r.code !== 'ADMIN' &&
+      r.code !== 'EMPLOYEE' &&
+      r.code !== inviteForm.roleCode &&
+      (isSuperAdmin || (!r.isProtected && r.level < 90)),
+  );
   const [lastToken, setLastToken] = useState('');
   const inviteMutation = useMutation({
     mutationFn: () => createInvite(inviteForm),
@@ -109,7 +120,7 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {section === 'invites' && (
           <>
@@ -168,12 +179,12 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
               >
                 Send Invite
               </button>
-              {activeCustomRoles.length > 0 && (
+              {activeAssignableRoles.length > 0 && (
                 <div className="sm:col-span-4 pt-1 flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-slate-500">
-                    Optional Custom Roles:
+                    Optional Additional Roles:
                   </span>
-                  {activeCustomRoles.map((cr) => {
+                  {activeAssignableRoles.map((cr) => {
                     const selected = inviteForm.customRoleIds.includes(cr.id);
                     return (
                       <label
@@ -197,6 +208,9 @@ export const AdminUsersAccessPage: React.FC<{ section: AccessSection }> = ({
                           }
                         />
                         {cr.name}
+                        {cr.isSystem && (
+                          <span className="text-[10px] text-amber-600 font-semibold">Preset</span>
+                        )}
                       </label>
                     );
                   })}

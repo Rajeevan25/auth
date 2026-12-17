@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { AccessScopeService } from '../platform/access/access-scope.service';
 import { UserRepository } from './user.repository';
 import { TokenRepository } from './token.repository';
 import { TokenService } from './token.service';
@@ -28,6 +29,7 @@ export class AuthService {
     private readonly tokenService: TokenService,
     private readonly userRepository: UserRepository,
     private readonly tokenRepository: TokenRepository,
+    @Optional() private readonly accessScope?: AccessScopeService,
   ) {}
 
   async login(data: { email: string; password: string; rememberMe?: boolean }) {
@@ -90,12 +92,16 @@ export class AuthService {
       Boolean(data.rememberMe),
     );
 
+    const defaultRoute =
+      (await this.accessScope?.resolveDefaultRoute(user.id, user.role)) ?? null;
+
     return {
       user: {
         id: user.id,
         email: user.email,
         name: user.name,
         role: user.role,
+        defaultRoute,
         designation: user.designation?.code ?? null,
         department: user.department?.name ?? null,
         workLocation: user.branch?.name ?? user.profile?.workLocation ?? null,
@@ -136,11 +142,15 @@ export class AuthService {
       throw new NotFoundError('User not found');
     }
 
+    const defaultRoute =
+      (await this.accessScope?.resolveDefaultRoute(user.id, user.role)) ?? null;
+
     return {
       id: user.id,
       email: user.email,
       name: user.name,
       role: user.role,
+      defaultRoute,
       designation: user.designation?.code ?? null,
       department: user.department?.name ?? null,
       workLocation: user.branch?.name ?? user.profile?.workLocation ?? null,

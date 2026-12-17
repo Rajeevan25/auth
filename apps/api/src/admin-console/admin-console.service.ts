@@ -10,10 +10,15 @@ import { PermissionScope, Prisma, UserRole } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PermissionCacheService } from '../auth/permission-cache.service';
 import { AccessScopeService } from '../platform/access/access-scope.service';
-import { SUPER_ADMIN_ONLY_PERMISSION_KEYS } from '../platform/access/permission-catalogue';
+import {
+  INDUSTRY_ROLE_PACKS,
+  ROLE_PRESET_BY_CODE,
+  SUPER_ADMIN_ONLY_PERMISSION_KEYS,
+} from '../platform/access/permission-catalogue';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type {
+  BulkPresetStatusDto,
   CloneRoleDto,
   CreateCustomRoleDto,
   SetRoleUsersDto,
@@ -21,6 +26,20 @@ import type {
   UpdateRoleDto,
   UpdateRolePermissionsDto,
 } from './dto/roles.dto';
+
+const SCOPE_RANK: Record<PermissionScope, number> = {
+  OWN: 1,
+  TEAM: 2,
+  DEPARTMENT: 3,
+  ENTITY: 4,
+  ALL: 5,
+};
+
+const CORE_ROLE_CODES: readonly string[] = [
+  UserRole.SUPER_ADMIN,
+  UserRole.ADMIN,
+  UserRole.EMPLOYEE,
+];
 
 export interface ActorContext {
   userId: string;
@@ -342,15 +361,23 @@ export class AdminConsoleService {
     }
 
     const customRoleIds = Array.from(new Set(data.customRoleIds ?? []));
+    const targetPrimaryRole = data.roleCode ?? UserRole.EMPLOYEE;
     if (customRoleIds.length > 0) {
-      const customRoles = await this.prisma.role.findMany({
-        where: { id: { in: customRoleIds }, isSystem: false, isActive: true },
-        select: { id: true },
+      const assignedRoles = await this.prisma.role.findMany({
+        where: { id: { in: customRoleIds } },
+        include: { permissions: { include: { permission: { select: { key: true } } } } },
       });
-      if (customRoles.length !== customRoleIds.length) {
+      if (assignedRoles.length !== customRoleIds.length) {
         throw new BadRequestException(
-          'One or more selected custom roles are invalid or inactive',
+          'One or more selected roles were not found',
         );
+      }
+      const actorPerms =
+        actor.role !== UserRole.SUPER_ADMIN
+          ? await this.getActorEffectivePermissions(actor)
+          : undefined;
+      for (const role of assignedRoles) {
+        this.assertActorCanAssignRole(actor, role, targetPrimaryRole, actorPerms);
       }
     }
 
@@ -629,6 +656,129 @@ export class AdminConsoleService {
     return Array.from(map.entries()).map(([key, scope]) => ({ key, scope }));
   }
 
+  private async getActorEffectivePermissions(
+    actor: ActorContext,
+  ): Promise<Record<string, PermissionScope>> {
+    if (this.accessScope) {
+      return this.accessScope.getUserPermissions(actor.userId, actor.role);
+    }
+    const primaryPerms = await this.prisma.rolePermission.findMany({
+      where: { role: { code: actor.role, isActive: true } },
+      select: { scope: true, permission: { select: { key: true } } },
+    });
+    const result: Record<string, PermissionScope> = {};
+    for (const rp of primaryPerms) {
+      const prev = result[rp.permission.key];
+      if (!prev || SCOPE_RANK[rp.scope] > SCOPE_RANK[prev]) {
+        result[rp.permission.key] = rp.scope;
+      }
+    }
+    return result;
+  }
+
+  private assertActorCanAssignRole(
+    actor: ActorContext,
+    role: {
+      id: string;
+      code: string;
+      name?: string;
+      level: number;
+      isActive: boolean;
+      isSystem: boolean;
+      isCore?: boolean;
+      isProtected?: boolean;
+      permissions?: Array<{
+        scope: PermissionScope;
+        permission: { key: string };
+      }>;
+    },
+    targetPrimaryRole?: string,
+    actorPermissions?: Record<string, PermissionScope>,
+  ): void {
+    // 1. Active-only guardrail (applies to everyone, including SUPER_ADMIN)
+    if (!role.isActive) {
+      throw new BadRequestException(
+        `Role "${role.code}" is inactive and cannot be assigned. Activate it first.`,
+      );
+    }
+
+    // 2. Core roles cannot be assigned as additive roles
+    if (role.isCore || CORE_ROLE_CODES.includes(role.code)) {
+      throw new BadRequestException(
+        `Core role "${role.code}" is assigned as a primary role, not an additive assignment`,
+      );
+    }
+
+    // 3. No self-duplicate with user's primary role
+    if (targetPrimaryRole && role.code === targetPrimaryRole) {
+      throw new BadRequestException(
+        `User already holds "${role.code}" as their primary role`,
+      );
+    }
+
+    if (actor.role === UserRole.SUPER_ADMIN) {
+      return;
+    }
+
+    // 4. Protected roles are SUPER_ADMIN-only
+    if (role.isProtected) {
+      throw new ForbiddenException(
+        `Role "${role.code}" is protected and can only be assigned by a Super Admin`,
+      );
+    }
+
+    // 5. Rank check: ADMIN (level 90) can only assign roles ranked below their own
+    if (role.level >= 90) {
+      throw new ForbiddenException(
+        `Admin cannot assign role "${role.code}" with rank ${role.level} (must be below 90)`,
+      );
+    }
+
+    // 6. No system.* permissions & strict permission + scope subset check (no privilege escalation)
+    const rolePerms = role.permissions ?? [];
+    for (const rp of rolePerms) {
+      const key = rp.permission.key;
+      if (SUPER_ADMIN_ONLY_PERMISSION_KEYS.has(key)) {
+        throw new ForbiddenException(
+          `Role "${role.code}" contains Super Admin-only permission "${key}" and cannot be assigned by Admin`,
+        );
+      }
+      if (actorPermissions) {
+        const actorScope = actorPermissions[key];
+        if (!actorScope || SCOPE_RANK[rp.scope] > SCOPE_RANK[actorScope]) {
+          throw new ForbiddenException(
+            `Privilege escalation blocked: you do not hold permission "${key}" at scope "${rp.scope}"`,
+          );
+        }
+      }
+    }
+  }
+
+  private async countActiveRoleUsers(
+    roleId: string,
+    roleCode: string,
+  ): Promise<{ primaryUserCount: number; assignedUserCount: number; total: number }> {
+    const now = new Date();
+    const [assignedUsers, primaryUserCount] = await Promise.all([
+      this.prisma.userRoleAssignment.findMany({
+        where: {
+          roleId,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+        select: { userId: true },
+      }),
+      (Object.values(UserRole) as string[]).includes(roleCode)
+        ? this.prisma.user.count({ where: { role: roleCode as UserRole, isActive: true } })
+        : Promise.resolve(0),
+    ]);
+    const assignedUserCount = assignedUsers.length;
+    return {
+      primaryUserCount,
+      assignedUserCount,
+      total: primaryUserCount + assignedUserCount,
+    };
+  }
+
   private async invalidateUsersForRole(roleId: string, roleCode?: string): Promise<void> {
     if (!this.permissionCache) return;
     const [assignments, primaryUsers] = await Promise.all([
@@ -697,6 +847,7 @@ export class AdminConsoleService {
         ...p,
         superAdminOnly: SUPER_ADMIN_ONLY_PERMISSION_KEYS.has(p.key),
       })),
+      industryPacks: INDUSTRY_ROLE_PACKS,
     };
   }
 
@@ -749,6 +900,19 @@ export class AdminConsoleService {
 
   async createCustomRole(data: CreateCustomRoleDto, actor: ActorContext) {
     this.assertCanManageCustomRoles(actor);
+
+    const isSuperAdmin = actor.role === UserRole.SUPER_ADMIN;
+    if ((data.isSystem || data.isProtected) && !isSuperAdmin) {
+      throw new ForbiddenException(
+        'Only Super Admin can create system or protected roles',
+      );
+    }
+    if (data.category === 'CORE' && !isSuperAdmin) {
+      throw new ForbiddenException(
+        'Only Super Admin can assign the CORE role category',
+      );
+    }
+
     const normalizedCode = this.normalizeRoleCode(data.code);
     const level = data.level ?? 20;
     this.assertLevelAllowed(actor, level);
@@ -769,6 +933,11 @@ export class AdminConsoleService {
         : [];
     const scopeByKey = new Map(permAssignments.map((p) => [p.key, p.scope]));
 
+    const isSystem = isSuperAdmin ? Boolean(data.isSystem) : false;
+    const isProtected = isSuperAdmin ? Boolean(data.isProtected) : false;
+    const category = data.category ?? (isSystem ? 'OPERATIONS' : 'CUSTOM');
+    const defaultRoute = data.defaultRoute ?? null;
+
     const role = await this.prisma.$transaction(async (tx) => {
       const created = await tx.role.create({
         data: {
@@ -778,7 +947,12 @@ export class AdminConsoleService {
           color: data.color ?? null,
           level,
           isActive: data.isActive ?? true,
-          isSystem: false,
+          isSystem,
+          isCore: false,
+          isPreset: false,
+          isProtected,
+          category,
+          defaultRoute,
           updatedById: actor.userId,
         },
       });
@@ -807,6 +981,29 @@ export class AdminConsoleService {
     this.assertCanModifyRole(actor, role);
     this.assertLevelAllowed(actor, data.level);
 
+    const isSuperAdmin = actor.role === UserRole.SUPER_ADMIN;
+    if (data.isProtected !== undefined && !isSuperAdmin) {
+      throw new ForbiddenException(
+        'Only Super Admin can change role protection status',
+      );
+    }
+    if (
+      data.isProtected === false &&
+      (role.code === UserRole.SUPER_ADMIN || role.code === UserRole.ADMIN)
+    ) {
+      throw new BadRequestException(
+        `Core administrative role "${role.code}" must remain protected`,
+      );
+    }
+    if (data.category === 'CORE' && !isSuperAdmin) {
+      throw new ForbiddenException(
+        'Only Super Admin can assign the CORE role category',
+      );
+    }
+    if (role.isCore && data.category !== undefined && data.category !== 'CORE') {
+      throw new BadRequestException('Core role category cannot be changed');
+    }
+
     if (role.isSystem && data.level !== undefined && data.level !== role.level) {
       throw new BadRequestException('System role hierarchy level cannot be altered');
     }
@@ -818,6 +1015,9 @@ export class AdminConsoleService {
         description: data.description !== undefined ? data.description : undefined,
         color: data.color !== undefined ? data.color : undefined,
         level: !role.isSystem && data.level !== undefined ? data.level : undefined,
+        isProtected: isSuperAdmin && data.isProtected !== undefined ? data.isProtected : undefined,
+        category: data.category !== undefined ? data.category : undefined,
+        defaultRoute: data.defaultRoute !== undefined ? data.defaultRoute : undefined,
         updatedById: actor.userId,
       },
     });
@@ -830,18 +1030,26 @@ export class AdminConsoleService {
     roleId: string,
     isActive: boolean,
     actor: ActorContext,
+    force = false,
   ) {
     const role = await this.prisma.role.findUnique({ where: { id: roleId } });
     if (!role) throw new NotFoundException('Role not found');
     this.assertCanModifyRole(actor, role);
 
-    const protectedCoreCodes: string[] = [
-      UserRole.SUPER_ADMIN,
-      UserRole.ADMIN,
-      UserRole.EMPLOYEE,
-    ];
-    if (!isActive && protectedCoreCodes.includes(role.code)) {
+    if (!isActive && (role.isCore || CORE_ROLE_CODES.includes(role.code))) {
       throw new BadRequestException(`Core role "${role.code}" cannot be deactivated`);
+    }
+
+    let affectedUserCount = 0;
+    if (!isActive) {
+      const counts = await this.countActiveRoleUsers(roleId, role.code);
+      affectedUserCount = counts.total;
+      if (affectedUserCount > 0 && !force) {
+        throw new ConflictException({
+          message: `Role "${role.name}" has ${affectedUserCount} active user assignment(s). Reassign users first or confirm forced deactivation.`,
+          activeUserCount: affectedUserCount,
+        });
+      }
     }
 
     const updated = await this.prisma.role.update({
@@ -856,7 +1064,138 @@ export class AdminConsoleService {
       'Role',
       roleId,
       { isActive: role.isActive },
-      { isActive: updated.isActive },
+      { isActive: updated.isActive, forced: !isActive && force, affectedUserCount },
+    );
+
+    return this.getRoleDetail(roleId);
+  }
+
+  async bulkUpdatePresetStatus(dto: BulkPresetStatusDto, actor: ActorContext) {
+    if (actor.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'Only Super Admin can bulk activate or deactivate preset roles',
+      );
+    }
+
+    const uniqueIds = Array.from(new Set(dto.roleIds));
+    const roles = await this.prisma.role.findMany({
+      where: { id: { in: uniqueIds } },
+    });
+    if (roles.length !== uniqueIds.length) {
+      throw new BadRequestException('One or more selected roles were not found');
+    }
+
+    if (!dto.isActive) {
+      const coreHit = roles.find(
+        (r) => r.isCore || CORE_ROLE_CODES.includes(r.code),
+      );
+      if (coreHit) {
+        throw new BadRequestException(
+          `Core role "${coreHit.code}" cannot be deactivated`,
+        );
+      }
+
+      if (!dto.force) {
+        for (const r of roles) {
+          const counts = await this.countActiveRoleUsers(r.id, r.code);
+          if (counts.total > 0) {
+            throw new ConflictException({
+              message: `Role "${r.name}" has ${counts.total} active user assignment(s). Reassign users first or confirm forced deactivation.`,
+              roleId: r.id,
+              roleCode: r.code,
+              activeUserCount: counts.total,
+            });
+          }
+        }
+      }
+    }
+
+    await this.prisma.$transaction(
+      roles.map((r) =>
+        this.prisma.role.update({
+          where: { id: r.id },
+          data: { isActive: dto.isActive, updatedById: actor.userId },
+        }),
+      ),
+    );
+
+    for (const r of roles) {
+      await this.invalidateUsersForRole(r.id, r.code);
+    }
+
+    await this.auditMutation(
+      actor,
+      'ROLE_PRESETS_BULK_UPDATED',
+      'Role',
+      undefined,
+      { roleCodes: roles.map((r) => r.code) },
+      { isActive: dto.isActive, forced: Boolean(dto.force), count: roles.length },
+    );
+
+    return {
+      updatedCount: roles.length,
+      roleIds: roles.map((r) => r.id),
+      isActive: dto.isActive,
+    };
+  }
+
+  async resetPresetRole(roleId: string, actor: ActorContext) {
+    if (actor.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException('Only Super Admin can reset preset roles');
+    }
+
+    const role = await this.prisma.role.findUnique({
+      where: { id: roleId },
+      include: { permissions: { include: { permission: true } } },
+    });
+    if (!role) throw new NotFoundException('Role not found');
+
+    const preset = ROLE_PRESET_BY_CODE.get(role.code);
+    if (!role.isPreset || !preset) {
+      throw new BadRequestException(
+        `Role "${role.code}" is not a built-in preset and cannot be reset`,
+      );
+    }
+
+    const perms = await this.prisma.permission.findMany({
+      where: { key: { in: preset.permissionKeys } },
+    });
+    const defaultScope = preset.defaultScope ?? PermissionScope.ALL;
+
+    await this.prisma.$transaction([
+      this.prisma.role.update({
+        where: { id: roleId },
+        data: {
+          name: preset.name,
+          description: preset.description,
+          color: preset.color,
+          level: preset.level,
+          category: preset.category,
+          defaultRoute: preset.defaultRoute,
+          isProtected: preset.isProtected,
+          updatedById: actor.userId,
+        },
+      }),
+      this.prisma.rolePermission.deleteMany({ where: { roleId } }),
+      ...perms.map((p) =>
+        this.prisma.rolePermission.create({
+          data: {
+            roleId,
+            permissionId: p.id,
+            scope: defaultScope,
+          },
+        }),
+      ),
+    ]);
+
+    await this.invalidateUsersForRole(roleId, role.code);
+    await this.auditMutation(
+      actor,
+      'ROLE_PRESET_RESET',
+      'Role',
+      roleId,
+      { name: role.name, permissionCount: role.permissions.length },
+      { name: preset.name, permissionCount: perms.length },
     );
 
     return this.getRoleDetail(roleId);
@@ -941,6 +1280,11 @@ export class AdminConsoleService {
       include: { permissions: { include: { permission: true } } },
     });
     if (!source) throw new NotFoundException('Source role not found');
+    if (source.isSystem && actor.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'Only Super Admin can clone system or preset roles',
+      );
+    }
 
     const normalizedCode = this.normalizeRoleCode(data.code);
     const existing = await this.prisma.role.findUnique({
@@ -978,6 +1322,11 @@ export class AdminConsoleService {
           level,
           isActive: true,
           isSystem: false,
+          isCore: false,
+          isPreset: false,
+          isProtected: false,
+          category: 'CUSTOM',
+          defaultRoute: source.defaultRoute ?? null,
           updatedById: actor.userId,
         },
       });
@@ -1011,8 +1360,23 @@ export class AdminConsoleService {
       include: { users: { select: { userId: true } } },
     });
     if (!role) throw new NotFoundException('Role not found');
-    if (role.isSystem) {
-      throw new BadRequestException('System roles cannot be deleted');
+    if (
+      role.isCore ||
+      (Object.values(UserRole) as string[]).includes(role.code)
+    ) {
+      throw new BadRequestException(
+        'Core and built-in enum roles cannot be deleted',
+      );
+    }
+    if (role.isPreset) {
+      throw new BadRequestException(
+        'Built-in preset roles cannot be deleted; deactivate them instead',
+      );
+    }
+    if (role.isSystem && actor.role !== UserRole.SUPER_ADMIN) {
+      throw new ForbiddenException(
+        'Only Super Admin can delete system roles',
+      );
     }
 
     if (role.users.length > 0 && !force) {
@@ -1033,19 +1397,12 @@ export class AdminConsoleService {
     this.assertCanManageCustomRoles(actor);
     const role = await this.prisma.role.findUnique({
       where: { id: roleId },
-      include: { users: { select: { userId: true } } },
+      include: {
+        users: { select: { userId: true } },
+        permissions: { include: { permission: { select: { key: true } } } },
+      },
     });
     if (!role) throw new NotFoundException('Role not found');
-    if (role.isSystem) {
-      throw new BadRequestException(
-        'System roles are assigned as primary roles, not additive custom role assignments',
-      );
-    }
-    if (!role.isActive && dto.assignments.length > 0) {
-      throw new BadRequestException(
-        'Cannot assign users to an inactive custom role. Reactivate it first.',
-      );
-    }
 
     const deduped = new Map<string, (typeof dto.assignments)[number]>();
     for (const a of dto.assignments) {
@@ -1053,17 +1410,39 @@ export class AdminConsoleService {
     }
     const items = Array.from(deduped.values());
 
+    const previousUserIds = role.users.map((u) => u.userId);
+    const previousSet = new Set(previousUserIds);
+    const addedItems = items.filter((i) => !previousSet.has(i.userId));
+
+    // Validate assignment guardrails whenever adding or keeping assignments on this role
     if (items.length > 0) {
       const existingUsers = await this.prisma.user.findMany({
         where: { id: { in: items.map((i) => i.userId) } },
-        select: { id: true },
+        select: { id: true, role: true },
       });
       if (existingUsers.length !== items.length) {
         throw new BadRequestException('One or more target users were not found');
       }
+      const userRoleById = new Map(existingUsers.map((u) => [u.id, u.role]));
+      const actorPerms =
+        actor.role !== UserRole.SUPER_ADMIN
+          ? await this.getActorEffectivePermissions(actor)
+          : undefined;
+
+      for (const item of items) {
+        this.assertActorCanAssignRole(
+          actor,
+          role,
+          userRoleById.get(item.userId),
+          actorPerms,
+        );
+      }
+    } else if (role.isCore || CORE_ROLE_CODES.includes(role.code)) {
+      throw new BadRequestException(
+        `Core role "${role.code}" is assigned as a primary role, not an additive assignment`,
+      );
     }
 
-    const previousUserIds = role.users.map((u) => u.userId);
     await this.prisma.$transaction(async (tx) => {
       await tx.userRoleAssignment.deleteMany({ where: { roleId } });
       if (items.length > 0) {
@@ -1079,6 +1458,9 @@ export class AdminConsoleService {
       }
     });
 
+    const nextSet = new Set(items.map((i) => i.userId));
+    const removedUserIds = previousUserIds.filter((uid) => !nextSet.has(uid));
+
     const allAffected = Array.from(
       new Set([...previousUserIds, ...items.map((i) => i.userId)]),
     );
@@ -1089,8 +1471,13 @@ export class AdminConsoleService {
       'ROLE_USERS_UPDATED',
       'Role',
       roleId,
-      { userIds: previousUserIds },
-      { assignments: items },
+      { roleCode: role.code, userIds: previousUserIds },
+      {
+        roleCode: role.code,
+        added: addedItems,
+        removedUserIds,
+        assignments: items,
+      },
     );
 
     return this.getRoleDetail(roleId);
@@ -1116,6 +1503,11 @@ export class AdminConsoleService {
             level: true,
             isActive: true,
             isSystem: true,
+            isCore: true,
+            isPreset: true,
+            isProtected: true,
+            category: true,
+            defaultRoute: true,
           },
         },
       },
@@ -1144,7 +1536,7 @@ export class AdminConsoleService {
     this.assertCanManageCustomRoles(actor);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     if (!user) throw new NotFoundException('User not found');
 
@@ -1154,21 +1546,22 @@ export class AdminConsoleService {
     }
     const items = Array.from(deduped.values());
 
+    let roleCodeById = new Map<string, string>();
     if (items.length > 0) {
       const roles = await this.prisma.role.findMany({
         where: { id: { in: items.map((i) => i.roleId) } },
-        select: { id: true, isSystem: true, isActive: true, code: true },
+        include: { permissions: { include: { permission: { select: { key: true } } } } },
       });
       if (roles.length !== items.length) {
-        throw new BadRequestException('One or more custom roles were not found');
+        throw new BadRequestException('One or more selected roles were not found');
       }
-      const invalid = roles.find((r) => r.isSystem || !r.isActive);
-      if (invalid) {
-        throw new BadRequestException(
-          invalid.isSystem
-            ? `Role "${invalid.code}" is a system role and cannot be assigned as a custom role`
-            : `Role "${invalid.code}" is inactive and cannot be assigned`,
-        );
+      roleCodeById = new Map(roles.map((r) => [r.id, r.code]));
+      const actorPerms =
+        actor.role !== UserRole.SUPER_ADMIN
+          ? await this.getActorEffectivePermissions(actor)
+          : undefined;
+      for (const role of roles) {
+        this.assertActorCanAssignRole(actor, role, user.role, actorPerms);
       }
     }
 
@@ -1199,7 +1592,12 @@ export class AdminConsoleService {
       'User',
       userId,
       { assignments: before },
-      { assignments: items },
+      {
+        assignments: items.map((i) => ({
+          ...i,
+          roleCode: roleCodeById.get(i.roleId),
+        })),
+      },
     );
 
     return this.getUserCustomRoles(userId);

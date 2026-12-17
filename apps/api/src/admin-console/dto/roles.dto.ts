@@ -1,6 +1,27 @@
 import { PermissionScope } from '@prisma/client';
 import { z } from 'zod';
 
+export const ROLE_CATEGORY_VALUES = [
+  'CORE',
+  'HR',
+  'FINANCE',
+  'OPERATIONS',
+  'GOVERNANCE',
+  'CUSTOM',
+] as const;
+
+const internalRouteSchema = z
+  .string()
+  .trim()
+  .max(120)
+  .refine(
+    (v) => v === '' || (v.startsWith('/') && !v.startsWith('//')),
+    'Default route must be a relative path starting with /',
+  )
+  .transform((v) => (v === '' ? null : v))
+  .optional()
+  .nullable();
+
 export const permissionAssignmentSchema = z.object({
   key: z.string().trim().min(1),
   scope: z.nativeEnum(PermissionScope).default(PermissionScope.ALL),
@@ -21,6 +42,10 @@ export const createCustomRoleSchema = z.object({
   color: z.string().trim().max(40).optional().nullable(),
   level: z.coerce.number().int().min(1).max(99).optional(),
   isActive: z.boolean().optional(),
+  isSystem: z.boolean().optional(),
+  isProtected: z.boolean().optional(),
+  category: z.enum(ROLE_CATEGORY_VALUES).optional(),
+  defaultRoute: internalRouteSchema,
   permissions: z.array(permissionAssignmentSchema).optional(),
   permissionKeys: z.array(z.string()).optional(),
 });
@@ -30,10 +55,20 @@ export const updateRoleSchema = z.object({
   description: z.string().trim().max(300).optional().nullable(),
   color: z.string().trim().max(40).optional().nullable(),
   level: z.coerce.number().int().min(1).max(99).optional(),
+  isProtected: z.boolean().optional(),
+  category: z.enum(ROLE_CATEGORY_VALUES).optional(),
+  defaultRoute: internalRouteSchema,
 });
 
 export const updateRoleStatusSchema = z.object({
   isActive: z.boolean(),
+  force: z.boolean().optional(),
+});
+
+export const bulkPresetStatusSchema = z.object({
+  roleIds: z.array(z.string().uuid()).min(1, 'Select at least one role'),
+  isActive: z.boolean(),
+  force: z.boolean().optional(),
 });
 
 export const updateRolePermissionsSchema = z
@@ -77,6 +112,7 @@ export const setUserCustomRolesSchema = z.object({
 export type CreateCustomRoleDto = z.infer<typeof createCustomRoleSchema>;
 export type UpdateRoleDto = z.infer<typeof updateRoleSchema>;
 export type UpdateRoleStatusDto = z.infer<typeof updateRoleStatusSchema>;
+export type BulkPresetStatusDto = z.infer<typeof bulkPresetStatusSchema>;
 export type UpdateRolePermissionsDto = z.infer<typeof updateRolePermissionsSchema>;
 export type CloneRoleDto = z.infer<typeof cloneRoleSchema>;
 export type SetRoleUsersDto = z.infer<typeof setRoleUsersSchema>;

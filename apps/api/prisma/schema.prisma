@@ -76,6 +76,7 @@ model Department {
   taskTemplates         TaskTemplate[]
   performanceGoals      PerformanceGoal[]       @relation("DepartmentPerformanceGoals")
   positions             Position[]
+  designations          Designation[]
   hiringRequisitions    HiringRequisition[]
   jobVacancies          JobVacancy[]
 
@@ -86,23 +87,31 @@ model Department {
 
 // ─── Designation: job level / grade ──────────────────────────────────────────
 model Designation {
-  id          String   @id @default(uuid())
-  name        String   @unique
-  code        String   @unique
-  level       Int      @default(1)
-  leaveQuota  Int      @default(18)
-  description String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String      @id @default(uuid())
+  name            String      @unique
+  code            String      @unique
+  level           Int         @default(1)
+  leaveQuota      Int         @default(18)
+  description     String?
+  category        String      @default("GENERAL")
+  track           String      @default("INDIVIDUAL_CONTRIBUTOR")
+  departmentId    String?
+  isPreset        Boolean     @default(false)
+  wfhEligible     Boolean     @default(true)
+  defaultRoleCode String?
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
 
-  users         User[]
-  leavePolicies LeavePolicy[]
-  salaryGrades  SalaryGrade[]
-  kpiTemplates       KpiRoleTemplate[]
-  competencyTargets  RoleCompetencyTarget[]
-  positions          Position[]
+  department        Department?            @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  users             User[]
+  leavePolicies     LeavePolicy[]
+  salaryGrades      SalaryGrade[]
+  kpiTemplates      KpiRoleTemplate[]
+  competencyTargets RoleCompetencyTarget[]
+  positions         Position[]
 
+  @@index([departmentId])
   @@map("designations")
 }
 
@@ -712,6 +721,10 @@ model ShiftConfig {
   timezone                 String   @default("UTC")
   shiftType                String   @default("FIXED") // FIXED | NIGHT | ROTATING | FLEXIBLE | SPLIT | ON_CALL | WEEKEND | HOLIDAY
   allowanceAmount          Decimal  @default(0) @db.Decimal(12, 2)
+  clockOutUndoMinutes      Int      @default(15)
+  allowMultipleSessions    Boolean  @default(false)
+  maxSessionGapMinutes     Int      @default(360)
+  maxOpenShiftHours        Int?
   isDefault                Boolean  @default(false)
   createdAt                DateTime @default(now())
   updatedAt                DateTime @updatedAt
@@ -722,30 +735,54 @@ model ShiftConfig {
 }
 
 model AttendanceRecord {
-  id                    String           @id @default(uuid())
-  userId                String
-  workDate              DateTime         @db.Date
-  clockInAt             DateTime?
-  clockOutAt            DateTime?
-  status                AttendanceStatus @default(PRESENT)
-  totalBreakMinutes     Int              @default(0)
-  totalWorkingMinutes   Int              @default(0)
-  overtimeMinutes       Int              @default(0)
-  lateMinutes           Int              @default(0)
-  earlyDepartureMinutes Int              @default(0)
-  overtimeStatus        OvertimeStatus   @default(NONE)
-  approvedOvertimeMinutes Int            @default(0)
-  notes                 String?
-  createdAt             DateTime         @default(now())
-  updatedAt             DateTime         @updatedAt
+  id                      String           @id @default(uuid())
+  userId                  String
+  workDate                DateTime         @db.Date
+  clockInAt               DateTime?
+  clockOutAt              DateTime?
+  status                  AttendanceStatus @default(PRESENT)
+  totalBreakMinutes       Int              @default(0)
+  totalWorkingMinutes     Int              @default(0)
+  overtimeMinutes         Int              @default(0)
+  lateMinutes             Int              @default(0)
+  earlyDepartureMinutes   Int              @default(0)
+  overtimeStatus          OvertimeStatus   @default(NONE)
+  approvedOvertimeMinutes Int              @default(0)
+  autoClosedReason        String?
+  pendingHrApproval       Boolean          @default(false)
+  lastUndoAt              DateTime?
+  notes                   String?
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
 
   user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions    AttendanceSession[]
   breaks      AttendanceBreak[]
   corrections AttendanceCorrection[]
 
   @@unique([userId, workDate])
   @@index([userId, workDate])
+  @@index([pendingHrApproval, workDate])
   @@map("attendance_records")
+}
+
+model AttendanceSession {
+  id               String    @id @default(uuid())
+  attendanceId     String
+  userId           String
+  clockInAt        DateTime
+  clockOutAt       DateTime?
+  durationMinutes  Int       @default(0)
+  autoClosedReason String?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  attendance AttendanceRecord @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+
+  @@index([attendanceId, clockInAt])
+  @@index([userId, clockOutAt])
+  @@map("attendance_sessions")
 }
 
 model AttendanceCorrection {
@@ -4694,19 +4731,24 @@ model BranchLocation {
 }
 
 model Role {
-  id          String               @id @default(uuid())
-  code        String               @unique
-  name        String
-  description String?
-  color       String?
-  isSystem    Boolean              @default(false)
-  level       Int                  @default(10)
-  isActive    Boolean              @default(true)
-  updatedById String?
-  permissions RolePermission[]
-  users       UserRoleAssignment[]
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  id           String               @id @default(uuid())
+  code         String               @unique
+  name         String
+  description  String?
+  color        String?
+  isSystem     Boolean              @default(false)
+  isCore       Boolean              @default(false)
+  isPreset     Boolean              @default(false)
+  isProtected  Boolean              @default(false)
+  category     String               @default("CUSTOM")
+  defaultRoute String?
+  level        Int                  @default(10)
+  isActive     Boolean              @default(true)
+  updatedById  String?
+  permissions  RolePermission[]
+  users        UserRoleAssignment[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
   @@map("roles")
 }

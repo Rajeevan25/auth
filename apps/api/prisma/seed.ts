@@ -36,6 +36,7 @@ import {
   PERMISSION_CATALOGUE,
   SYSTEM_ROLE_SEED,
 } from '../src/platform/access/permission-catalogue';
+import { DESIGNATION_PRESET_LIBRARY } from '../src/designations/designation-catalogue';
 
 const prisma = new PrismaClient();
 
@@ -136,13 +137,6 @@ const SEED_DEPARTMENTS: Array<{
   },
 ];
 
-const SEED_DESIGNATIONS = [
-  { name: 'Senior', code: 'SENIOR', level: 4, leaveQuota: 24, description: '5+ years experience' },
-  { name: 'Junior', code: 'JUNIOR', level: 2, leaveQuota: 18, description: '1-4 years experience' },
-  { name: 'Associate', code: 'ASSOCIATE', level: 1, leaveQuota: 15, description: '0-1 year (fresher)' },
-  { name: 'Trainee', code: 'TRAINEE', level: 0, leaveQuota: 6, description: 'Intern / probation' },
-];
-
 const SEED_USERS: Array<{
   employeeCode: string;
   email: string;
@@ -168,6 +162,7 @@ const SEED_USERS: Array<{
     name: 'Admin User',
     password: 'Password123',
     role: UserRole.ADMIN,
+    designationCode: 'DIRECTOR',
     departmentCode: 'ADMIN',
   },
   {
@@ -176,6 +171,7 @@ const SEED_USERS: Array<{
     name: 'HR Manager',
     password: 'Password123',
     role: UserRole.HR_MANAGER,
+    designationCode: 'HR_MANAGER',
     departmentCode: 'HR',
   },
   {
@@ -184,6 +180,7 @@ const SEED_USERS: Array<{
     name: 'HR Executive',
     password: 'Password123',
     role: UserRole.HR_EXECUTIVE,
+    designationCode: 'HR_EXECUTIVE',
     departmentCode: 'HR',
     managerEmail: 'hr.manager@hrm.dev',
   },
@@ -193,6 +190,7 @@ const SEED_USERS: Array<{
     name: 'Recruiter',
     password: 'Password123',
     role: UserRole.RECRUITER,
+    designationCode: 'RECRUITER',
     departmentCode: 'HR',
     managerEmail: 'hr.manager@hrm.dev',
   },
@@ -202,6 +200,7 @@ const SEED_USERS: Array<{
     name: 'Finance Manager',
     password: 'Password123',
     role: UserRole.FINANCE_MANAGER,
+    designationCode: 'FINANCE_MANAGER',
     departmentCode: 'FIN',
   },
   {
@@ -210,6 +209,7 @@ const SEED_USERS: Array<{
     name: 'Finance Executive',
     password: 'Password123',
     role: UserRole.FINANCE_EXECUTIVE,
+    designationCode: 'FINANCE_EXECUTIVE',
     departmentCode: 'FIN',
     managerEmail: 'finance.manager@hrm.dev',
   },
@@ -219,6 +219,7 @@ const SEED_USERS: Array<{
     name: 'Team Manager',
     password: 'Password123',
     role: UserRole.MANAGER,
+    designationCode: 'MANAGER',
     departmentCode: 'ENG',
   },
   {
@@ -227,6 +228,7 @@ const SEED_USERS: Array<{
     name: 'Team Lead',
     password: 'Password123',
     role: UserRole.TEAM_LEAD,
+    designationCode: 'TEAM_LEAD',
     departmentCode: 'ENG',
     managerEmail: 'manager@hrm.dev',
   },
@@ -318,21 +320,38 @@ async function main() {
     }
   }
 
-  console.log('[Seed] Seeding designations...');
+  console.log('[Seed] Seeding designations (idempotent)...');
   const designationByCode = new Map<string, string>();
-  for (const desig of SEED_DESIGNATIONS) {
-    const record = await prisma.designation.upsert({
-      where: { code: desig.code },
-      update: {
-        name: desig.name,
-        level: desig.level,
-        leaveQuota: desig.leaveQuota,
-        description: desig.description,
-        isActive: true,
-      },
-      create: desig,
-    });
-    designationByCode.set(desig.code, record.id);
+  for (const desig of DESIGNATION_PRESET_LIBRARY) {
+    const existing = await prisma.designation.findUnique({ where: { code: desig.code } });
+    if (!existing) {
+      const created = await prisma.designation.create({
+        data: {
+          code: desig.code,
+          name: desig.name,
+          level: desig.level,
+          leaveQuota: desig.leaveQuota,
+          description: desig.description,
+          category: desig.category,
+          track: desig.track,
+          isPreset: true,
+          wfhEligible: desig.wfhEligible,
+          defaultRoleCode: desig.defaultRoleCode ?? null,
+          isActive: desig.defaultActive,
+        },
+      });
+      designationByCode.set(desig.code, created.id);
+    } else {
+      // Strictly idempotent: preserve admin/HR edits to isActive, name, level, leaveQuota,
+      // wfhEligible, departmentId, and defaultRoleCode.
+      if (!existing.isPreset) {
+        await prisma.designation.update({
+          where: { id: existing.id },
+          data: { isPreset: true },
+        });
+      }
+      designationByCode.set(desig.code, existing.id);
+    }
   }
 
   console.log('[Seed] Seeding HRM users & profiles...\n');
@@ -345,12 +364,20 @@ async function main() {
       ? (designationByCode.get(seed.designationCode) ?? null)
       : null;
 
+    const existingUser = await prisma.user.findUnique({
+      where: { email: seed.email },
+      select: { id: true, designationId: true },
+    });
+
     const user = await prisma.user.upsert({
       where: { email: seed.email },
       update: {
         passwordHash,
         role: seed.role,
-        designationId,
+        // Only backfill designationId if the user currently has none
+        ...(existingUser && !existingUser.designationId && designationId
+          ? { designationId }
+          : {}),
         departmentId,
         failedAttempts: 0,
         lockedUntil: null,
@@ -1466,7 +1493,7 @@ async function main() {
       reporterId: teamLeadId,
       reviewerId: teamLeadId,
       priority: WorkPriority.HIGH,
-      status: TaskStatus.COMPLETED,
+      status: TaskStatus.APPROVED,
       startDate: new Date('2026-11-10T00:00:00.000Z'),
       dueDate: new Date('2026-11-25T00:00:00.000Z'),
       completedAt: new Date('2026-11-24T15:30:00.000Z'),
@@ -1532,7 +1559,7 @@ async function main() {
       reporterId: seniorId,
       reviewerId: associateId,
       priority: WorkPriority.MEDIUM,
-      status: TaskStatus.TO_DO,
+      status: TaskStatus.READY,
       startDate: new Date('2026-12-03T00:00:00.000Z'),
       dueDate: new Date('2026-12-10T00:00:00.000Z'),
       estimatedHours: 10,
@@ -1620,7 +1647,7 @@ async function main() {
       reporterId: teamLeadId,
       reviewerId: seniorId,
       priority: WorkPriority.HIGH,
-      status: TaskStatus.COMPLETED,
+      status: TaskStatus.APPROVED,
       dueDate: new Date('2026-12-01T00:00:00.000Z'),
       completedAt: new Date('2026-11-30T17:00:00.000Z'),
       estimatedHours: 8,
@@ -1698,7 +1725,7 @@ async function main() {
       reporterId: teamLeadId,
       reviewerId: hrManagerId,
       priority: WorkPriority.MEDIUM,
-      status: TaskStatus.TO_DO,
+      status: TaskStatus.READY,
       dueDate: new Date('2026-12-15T00:00:00.000Z'),
       estimatedHours: 8,
       isBillable: false,
@@ -1716,7 +1743,7 @@ async function main() {
       reporterId: adminId,
       reviewerId: adminId,
       priority: WorkPriority.MEDIUM,
-      status: TaskStatus.COMPLETED,
+      status: TaskStatus.APPROVED,
       completedAt: new Date('2026-10-10T11:00:00.000Z'),
       estimatedHours: 12,
       actualHours: 11,
@@ -1795,7 +1822,7 @@ async function main() {
         actorId: teamLeadId,
         action: 'STATUS_CHANGED',
         fromValueJson: { status: TaskStatus.IN_REVIEW },
-        toValueJson: { status: TaskStatus.COMPLETED },
+        toValueJson: { status: TaskStatus.APPROVED },
         comment: 'Approved lifecycle transition tests and audit logging.',
       },
     });
@@ -2597,7 +2624,14 @@ async function main() {
     },
   });
 
+  const existingPermKeys = new Set(
+    (await prisma.permission.findMany({ select: { key: true } })).map((p) => p.key),
+  );
+  const newlyAddedPermKeys = new Set<string>();
   for (const perm of PERMISSION_CATALOGUE) {
+    if (!existingPermKeys.has(perm.key)) {
+      newlyAddedPermKeys.add(perm.key);
+    }
     await prisma.permission.upsert({
       where: { key: perm.key },
       update: { module: perm.module, description: perm.description },
@@ -2609,24 +2643,66 @@ async function main() {
   const permByKey = new Map(allPerms.map((p) => [p.key, p.id]));
 
   for (const r of SYSTEM_ROLE_SEED) {
-    const role = await prisma.role.upsert({
-      where: { code: r.code },
-      update: { name: r.name, description: r.description, level: r.level, isSystem: true },
-      create: {
-        code: r.code,
-        name: r.name,
-        description: r.description,
-        level: r.level,
-        isSystem: true,
-      },
-    });
-    for (const pk of r.permissionKeys) {
-      const permissionId = permByKey.get(pk);
-      if (permissionId) {
-        await prisma.rolePermission.upsert({
-          where: { roleId_permissionId: { roleId: role.id, permissionId } },
-          update: { scope: r.defaultScope ?? 'ALL' },
-          create: { roleId: role.id, permissionId, scope: r.defaultScope ?? 'ALL' },
+    const existing = await prisma.role.findUnique({ where: { code: r.code } });
+    if (!existing) {
+      const created = await prisma.role.create({
+        data: {
+          code: r.code,
+          name: r.name,
+          description: r.description,
+          color: r.color,
+          level: r.level,
+          isSystem: true,
+          isCore: r.isCore,
+          isPreset: true,
+          isProtected: r.isProtected,
+          category: r.category,
+          defaultRoute: r.defaultRoute,
+          isActive: r.defaultActive,
+        },
+      });
+      const permRows = r.permissionKeys
+        .map((pk) => permByKey.get(pk))
+        .filter((permissionId): permissionId is string => Boolean(permissionId))
+        .map((permissionId) => ({
+          roleId: created.id,
+          permissionId,
+          scope: r.defaultScope ?? 'ALL',
+        }));
+      if (permRows.length > 0) {
+        await prisma.rolePermission.createMany({
+          data: permRows,
+          skipDuplicates: true,
+        });
+      }
+    } else {
+      // Strictly idempotent: preserve SUPER_ADMIN changes to isActive, name, description,
+      // level, isProtected, defaultRoute, and customized RolePermission rows.
+      await prisma.role.update({
+        where: { id: existing.id },
+        data: {
+          isSystem: true,
+          isCore: r.isCore,
+          isPreset: true,
+          ...(existing.color == null ? { color: r.color } : {}),
+          ...(existing.defaultRoute == null ? { defaultRoute: r.defaultRoute } : {}),
+          ...(existing.category === 'CUSTOM' ? { category: r.category } : {}),
+        },
+      });
+      // Grant newly introduced catalogue permissions once without overwriting past admin edits
+      const newPermRows = r.permissionKeys
+        .filter((pk) => newlyAddedPermKeys.has(pk))
+        .map((pk) => permByKey.get(pk))
+        .filter((permissionId): permissionId is string => Boolean(permissionId))
+        .map((permissionId) => ({
+          roleId: existing.id,
+          permissionId,
+          scope: r.defaultScope ?? 'ALL',
+        }));
+      if (newPermRows.length > 0) {
+        await prisma.rolePermission.createMany({
+          data: newPermRows,
+          skipDuplicates: true,
         });
       }
     }

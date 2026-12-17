@@ -21,18 +21,22 @@ const ADMIN_ROLES = new Set(['SUPER_ADMIN', 'ADMIN']);
 
 @Injectable()
 export class MaintenanceGuard implements CanActivate {
-  private cache: MaintenanceState | null = null;
+  private static sharedCache: MaintenanceState | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
 
+  static invalidateCache(): void {
+    MaintenanceGuard.sharedCache = null;
+  }
+
   invalidateCache(): void {
-    this.cache = null;
+    MaintenanceGuard.sharedCache = null;
   }
 
   private async getState(): Promise<MaintenanceState> {
     const now = Date.now();
-    if (this.cache && now - this.cache.loadedAt < CACHE_TTL_MS) {
-      return this.cache;
+    if (MaintenanceGuard.sharedCache && now - MaintenanceGuard.sharedCache.loadedAt < CACHE_TTL_MS) {
+      return MaintenanceGuard.sharedCache;
     }
 
     const setting = await this.prisma.systemSetting.findUnique({
@@ -40,7 +44,7 @@ export class MaintenanceGuard implements CanActivate {
     });
     const val = (setting?.value as Record<string, unknown> | null) ?? {};
 
-    this.cache = {
+    MaintenanceGuard.sharedCache = {
       loadedAt: now,
       enabled: Boolean(val.enabled),
       message:
@@ -52,7 +56,7 @@ export class MaintenanceGuard implements CanActivate {
           ? val.retryAfterSeconds
           : 300,
     };
-    return this.cache;
+    return MaintenanceGuard.sharedCache;
   }
 
   private isAdminRequest(req: FastifyRequest): boolean {

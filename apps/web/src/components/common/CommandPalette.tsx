@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, X, ArrowRight } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Search, X, ArrowRight, Flag, Megaphone, Plug, Gauge, Server, Rocket, LifeBuoy, User, Building2, Shield, Sliders, Key, Database, Terminal, Cpu, Lock, MailPlus } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { usePermissions } from '../../hooks/usePermissions';
+import { getUsers } from '../../lib/hrm-api';
 import { canSeeSidebarItem, SIDEBAR_SECTIONS } from '../layout/Sidebar';
 
 interface CommandItem {
@@ -22,23 +24,86 @@ export const CommandPalette: React.FC = () => {
   const { hasAnyPermission } = usePermissions();
 
   const userRole = user?.role ?? 'EMPLOYEE';
+  const canSearchPeople = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+
+  const trimmedQuery = query.trim();
+  const peopleQuery = useQuery({
+    queryKey: ['command-palette-people', trimmedQuery],
+    queryFn: () => getUsers({ search: trimmedQuery, limit: 6 }).then((r) => r.data.users ?? []),
+    enabled: open && canSearchPeople && trimmedQuery.length >= 2,
+    staleTime: 30_000,
+  });
 
   const items = useMemo<CommandItem[]>(() => {
     const canSee = (item: {
       roles?: string[];
+      excludeRoles?: string[];
       permission?: string;
       permissions?: string[];
       strictRoles?: boolean;
     }) => canSeeSidebarItem(item, userRole, hasAnyPermission);
 
     const flat: CommandItem[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (entry: CommandItem) => {
+      if (seen.has(entry.to)) return;
+      seen.add(entry.to);
+      flat.push(entry);
+    };
+
+    if (userRole === 'SUPER_ADMIN') {
+      const superAdminTabShortcuts: CommandItem[] = [
+        { label: 'Feature Flags', section: 'Super Admin › Platform Settings', to: '/super-admin/settings?tab=feature-flags', icon: Flag },
+        { label: 'Maintenance & Banners', section: 'Super Admin › Platform Settings', to: '/super-admin/settings?tab=maintenance', icon: Megaphone },
+        { label: 'Email, OAuth & Storage', section: 'Super Admin › Platform Settings', to: '/super-admin/settings?tab=providers', icon: Plug },
+        { label: 'Rate Limits', section: 'Super Admin › Platform Settings', to: '/super-admin/settings?tab=rate-limits', icon: Gauge },
+        { label: 'Server & DB Health', section: 'Super Admin › Infrastructure & Ops', to: '/super-admin/ops?tab=infrastructure', icon: Server },
+        { label: 'Deployment Info', section: 'Super Admin › Infrastructure & Ops', to: '/super-admin/ops?tab=deployment', icon: Rocket },
+        { label: 'Support Tickets', section: 'Super Admin › Infrastructure & Ops', to: '/super-admin/ops?tab=tickets', icon: LifeBuoy },
+        { label: 'App & Error Logs', section: 'Super Admin › Infrastructure & Ops', to: '/super-admin/ops?tab=logs', icon: Terminal },
+        { label: 'Background Jobs', section: 'Super Admin › Infrastructure & Ops', to: '/super-admin/ops?tab=jobs', icon: Cpu },
+        { label: 'System Audit Logs', section: 'Administration › Audit Logs', to: '/admin/audit?tab=system', icon: Shield },
+      ];
+      for (const item of superAdminTabShortcuts) {
+        pushUnique(item);
+      }
+    }
+
+    if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+      const adminTabShortcuts: CommandItem[] = [
+        { label: 'Company Profile', section: 'Administration › Company Setup', to: '/admin/org?tab=profile', icon: Building2 },
+        { label: 'Branches & Locations', section: 'Administration › Company Setup', to: '/admin/org?tab=branches', icon: Building2 },
+        { label: 'Organization Chart', section: 'Administration › Company Setup', to: '/admin/org?tab=chart', icon: Building2 },
+        { label: 'Invite Users', section: 'Administration › Access & Sessions', to: '/admin/access?tab=invites', icon: MailPlus },
+        { label: 'User Groups', section: 'Administration › Access & Sessions', to: '/admin/access?tab=groups', icon: User },
+        { label: 'Login Sessions', section: 'Administration › Access & Sessions', to: '/admin/access?tab=sessions', icon: Shield },
+        { label: 'Account Lockouts', section: 'Administration › Access & Sessions', to: '/admin/access?tab=lockouts', icon: Lock },
+        { label: 'Password, MFA & Sessions', section: 'Administration › Security Policies', to: '/admin/security?tab=policies', icon: Shield },
+        { label: 'IP Restrictions', section: 'Administration › Security Policies', to: '/admin/security?tab=ip-rules', icon: Shield },
+        { label: 'Security Events', section: 'Administration › Security Policies', to: '/admin/security?tab=events', icon: Shield },
+        { label: 'Working Days & Holidays', section: 'Administration › Company Config', to: '/admin/config?tab=working-days', icon: Sliders },
+        { label: 'Email & Notifications', section: 'Administration › Company Config', to: '/admin/config?tab=notifications', icon: Sliders },
+        { label: 'Numbering Sequences', section: 'Administration › Company Config', to: '/admin/config?tab=sequences', icon: Sliders },
+        { label: 'Custom Fields', section: 'Administration › Company Config', to: '/admin/config?tab=custom-fields', icon: Sliders },
+        { label: 'Approval Delegation', section: 'Administration › Workflows & Integrations', to: '/admin/workflows?tab=delegation', icon: Sliders },
+        { label: 'API Credentials', section: 'Administration › Workflows & Integrations', to: '/admin/workflows?tab=api-keys', icon: Key },
+        { label: 'Webhooks & Logs', section: 'Administration › Workflows & Integrations', to: '/admin/workflows?tab=webhooks', icon: Plug },
+        { label: 'Data Import & Export', section: 'Administration › Data Management', to: '/admin/data?tab=import-export', icon: Database },
+        { label: 'Retention & Backups', section: 'Administration › Data Management', to: '/admin/data?tab=retention', icon: Database },
+      ];
+      for (const item of adminTabShortcuts) {
+        pushUnique(item);
+      }
+    }
+
     for (const section of SIDEBAR_SECTIONS) {
+      if (section.excludeRoles && section.excludeRoles.includes(userRole)) continue;
       for (const item of section.items) {
         if (!canSee(item)) continue;
         if (item.children && item.children.length > 0) {
           for (const child of item.children) {
             if (canSee(child)) {
-              flat.push({
+              pushUnique({
                 label: child.label,
                 section: `${section.title} › ${item.label}`,
                 to: child.to,
@@ -47,7 +112,7 @@ export const CommandPalette: React.FC = () => {
             }
           }
         } else {
-          flat.push({
+          pushUnique({
             label: item.label,
             section: section.title,
             to: item.to,
@@ -60,17 +125,30 @@ export const CommandPalette: React.FC = () => {
   }, [userRole, hasAnyPermission]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 12);
-    return items
-      .filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) ||
-          item.section.toLowerCase().includes(q) ||
-          item.to.toLowerCase().includes(q),
-      )
-      .slice(0, 15);
-  }, [items, query]);
+    const q = trimmedQuery.toLowerCase();
+    const pageMatches = !q
+      ? items.slice(0, 12)
+      : items
+          .filter(
+            (item) =>
+              item.label.toLowerCase().includes(q) ||
+              item.section.toLowerCase().includes(q) ||
+              item.to.toLowerCase().includes(q),
+          )
+          .slice(0, 12);
+
+    const peopleMatches: CommandItem[] =
+      canSearchPeople && q.length >= 2
+        ? (peopleQuery.data ?? []).map((u) => ({
+            label: u.name,
+            section: `User · ${u.role}${u.department?.name ? ` · ${u.department.name}` : ''} (${u.email})`,
+            to: `/users/${u.id}`,
+            icon: User,
+          }))
+        : [];
+
+    return [...peopleMatches, ...pageMatches];
+  }, [items, trimmedQuery, canSearchPeople, peopleQuery.data]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -145,7 +223,11 @@ export const CommandPalette: React.FC = () => {
                   setSelectedIndex(0);
                 }}
                 onKeyDown={handleInputKeyDown}
-                placeholder="Jump to any page (e.g. Payroll, Leave, Payslips, Approvals)..."
+                placeholder={
+                  canSearchPeople
+                    ? 'Jump to any page or search users by name/email...'
+                    : 'Jump to any page (e.g. Payroll, Leave, Payslips, Approvals)...'
+                }
                 className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
               />
               <button

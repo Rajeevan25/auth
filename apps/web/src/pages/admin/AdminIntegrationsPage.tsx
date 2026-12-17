@@ -16,8 +16,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 type IntegrationsSection = 'api-keys' | 'webhooks';
 
-export const AdminIntegrationsPage: React.FC<{ section: IntegrationsSection }> = ({
+export const AdminIntegrationsPage: React.FC<{ section: IntegrationsSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
 
@@ -71,7 +72,7 @@ export const AdminIntegrationsPage: React.FC<{ section: IntegrationsSection }> =
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {section === 'api-keys' && (
           <>

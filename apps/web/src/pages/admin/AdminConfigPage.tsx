@@ -36,8 +36,9 @@ const WEEKDAYS = [
   { day: 7, label: 'Sun' },
 ];
 
-export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
+export const AdminConfigPage: React.FC<{ section: ConfigSection; embedded?: boolean }> = ({
   section,
+  embedded = false,
 }) => {
   const qc = useQueryClient();
   const [savedMsg, setSavedMsg] = useState('');
@@ -192,7 +193,7 @@ export const AdminConfigPage: React.FC<{ section: ConfigSection }> = ({
   });
 
   return (
-    <AdminConsoleLayout>
+    <AdminConsoleLayout embedded={embedded}>
       <div className="space-y-6">
         {savedMsg && (
           <div className="px-4 py-2 rounded-lg bg-emerald-500/10 text-emerald-600 text-xs font-semibold">

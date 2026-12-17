@@ -76,6 +76,8 @@ export class UsersService {
     userId?: string;
     departmentId?: string | null;
     designationId?: string | null;
+    effectiveDepartmentId?: string | null;
+    effectiveDesignationId?: string | null;
     managerId?: string | null;
   }) {
     if (params.departmentId) {
@@ -87,13 +89,29 @@ export class UsersService {
       if (!dept.isActive) throw new BadRequestError('Cannot assign an inactive department');
     }
 
-    if (params.designationId) {
+    const checkDesigId =
+      params.effectiveDesignationId !== undefined
+        ? params.effectiveDesignationId
+        : params.designationId;
+    const checkDeptId =
+      params.effectiveDepartmentId !== undefined
+        ? params.effectiveDepartmentId
+        : params.departmentId;
+
+    if (checkDesigId) {
       const desig = await this.prisma.designation.findUnique({
-        where: { id: params.designationId },
-        select: { id: true, isActive: true },
+        where: { id: checkDesigId },
+        select: { id: true, name: true, isActive: true, departmentId: true },
       });
       if (!desig) throw new NotFoundError('Designation not found');
-      if (!desig.isActive) throw new BadRequestError('Cannot assign an inactive designation');
+      if (params.designationId && !desig.isActive) {
+        throw new BadRequestError('Cannot assign an inactive designation');
+      }
+      if (desig.departmentId && desig.departmentId !== (checkDeptId ?? null)) {
+        throw new BadRequestError(
+          `Designation "${desig.name}" is linked to another department. Choose a company-wide designation or one matching the user's department.`,
+        );
+      }
     }
 
     if (params.managerId) {
@@ -136,6 +154,13 @@ export class UsersService {
       actor &&
       (actor.role === UserRole.MANAGER || actor.role === UserRole.TEAM_LEAD)
     ) {
+      if (typeof this.usersRepository.getReportingSubtreeIds === 'function') {
+        const subtreeIds = await this.usersRepository.getReportingSubtreeIds(actor.userId);
+        return this.usersRepository.findAll({
+          ...query,
+          userIds: subtreeIds.length > 0 ? subtreeIds : [actor.userId],
+        });
+      }
       return this.usersRepository.findAll({
         ...query,
         managerId: actor.userId,
@@ -214,7 +239,13 @@ export class UsersService {
       actor.userId !== id &&
       user.managerId !== actor.userId
     ) {
-      throw new ForbiddenError('Managers can only view their own profile or direct reports');
+      const subtreeIds =
+        typeof this.usersRepository.getReportingSubtreeIds === 'function'
+          ? await this.usersRepository.getReportingSubtreeIds(actor.userId)
+          : [];
+      if (!subtreeIds.includes(id)) {
+        throw new ForbiddenError('Managers can only view their own profile or reporting team');
+      }
     }
 
     return this.projectUserForActor(user, actor);
@@ -455,6 +486,10 @@ export class UsersService {
       userId: targetUserId,
       departmentId: dto.departmentId,
       designationId: dto.designationId,
+      effectiveDepartmentId:
+        dto.departmentId !== undefined ? dto.departmentId : target.departmentId,
+      effectiveDesignationId:
+        dto.designationId !== undefined ? dto.designationId : target.designationId,
       managerId: dto.managerId,
     });
 

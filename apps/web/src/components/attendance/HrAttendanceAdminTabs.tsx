@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Download, Plus, X } from 'lucide-react';
 import {
+  approveMissedClockOut,
   createHrShift,
   decideAttendanceCorrection,
   decideAttendanceOvertime,
   getHrAttendanceExceptions,
   getHrAttendanceReports,
   getHrShiftsAndUsers,
+  ShiftType,
   updateHrUserAttendanceConfig,
 } from '../../lib/attendance-api';
 import { useAuth } from '../../hooks/useAuth';
@@ -51,6 +53,15 @@ export const HrExceptionsTab: React.FC = () => {
     },
   });
 
+  const missedOutMutation = useMutation({
+    mutationFn: (id: string) => approveMissedClockOut(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['hr-attendance-exceptions'] });
+      queryClient.invalidateQueries({ queryKey: ['hr-attendance-daily'] });
+      queryClient.invalidateQueries({ queryKey: ['hr-attendance-overview'] });
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-8 text-center text-sm text-slate-500">
@@ -61,9 +72,61 @@ export const HrExceptionsTab: React.FC = () => {
 
   const corrections = data?.corrections ?? [];
   const overtimeRecords = data?.overtimeRecords ?? [];
+  const missedClockOutRecords = data?.missedClockOutRecords ?? [];
 
   return (
     <div className="space-y-6">
+      {/* Auto-Closed / Missed Clock-Out Approval Queue */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Auto-Closed / Missed Clock-Out Approval ({missedClockOutRecords.length})
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Excluded from payroll until approved or adjusted by HR.
+            </p>
+          </div>
+        </div>
+        <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          {missedClockOutRecords.length === 0 ? (
+            <p className="p-6 text-center text-sm text-slate-500">
+              No auto-closed shifts pending HR approval.
+            </p>
+          ) : (
+            missedClockOutRecords.map((rec) => (
+              <div
+                key={rec.id}
+                className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {rec.user.name}{' '}
+                    <span className="text-xs font-normal text-slate-500">
+                      ({rec.user.department?.name ?? 'Staff'}) · {rec.workDate.slice(0, 10)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    Clock In: <strong>{rec.clockInAt ? new Date(rec.clockInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</strong> ·
+                    Auto-Closed Out: <strong>{rec.clockOutAt ? new Date(rec.clockOutAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</strong> ·
+                    Worked: <strong>{formatMins(rec.totalWorkingMinutes)}</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={missedOutMutation.isPending}
+                  onClick={() => missedOutMutation.mutate(rec.id)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium shrink-0"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Approve for Payroll
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
       {/* Corrections Queue */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
@@ -222,6 +285,10 @@ export const HrShiftsSettingsTab: React.FC = () => {
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('18:00');
   const [graceMinutes, setGraceMinutes] = useState(15);
+  const [shiftType, setShiftType] = useState<ShiftType>('FIXED');
+  const [clockOutUndoMinutes, setClockOutUndoMinutes] = useState(15);
+  const [allowMultipleSessions, setAllowMultipleSessions] = useState(false);
+  const [maxSessionGapMinutes, setMaxSessionGapMinutes] = useState(360);
 
   const { data, isLoading } = useQuery({
     queryKey: ['hr-attendance-shifts'],
@@ -239,6 +306,10 @@ export const HrShiftsSettingsTab: React.FC = () => {
         overtimeThresholdMinutes: 480,
         trackLateArrival: true,
         trackOvertime: true,
+        shiftType,
+        clockOutUndoMinutes: Number(clockOutUndoMinutes),
+        allowMultipleSessions,
+        maxSessionGapMinutes: Number(maxSessionGapMinutes),
         isDefault: false,
       }),
     onSuccess: () => {
@@ -291,8 +362,11 @@ export const HrShiftsSettingsTab: React.FC = () => {
                   {s.name} {s.isDefault && <span className="text-xs text-indigo-600">(Default)</span>}
                 </p>
                 <p className="text-xs text-slate-500">
-                  {s.startTime} – {s.endTime} · Grace {s.graceMinutes}m · OT &gt;{' '}
-                  {formatMins(s.overtimeThresholdMinutes)}
+                  {s.startTime} – {s.endTime} · {s.shiftType ?? 'FIXED'} · Grace {s.graceMinutes}m ·
+                  Undo {s.clockOutUndoMinutes ?? 15}m ·{' '}
+                  {s.allowMultipleSessions
+                    ? `Multi-session (gap ≤ ${Math.round((s.maxSessionGapMinutes ?? 360) / 60)}h)`
+                    : 'Single session'}
                 </p>
               </div>
             </div>
@@ -330,6 +404,24 @@ export const HrShiftsSettingsTab: React.FC = () => {
               />
             </div>
             <div>
+              <label className="block text-xs text-slate-500 mb-1">Type</label>
+              <select
+                value={shiftType}
+                onChange={(e) => {
+                  const next = e.target.value as ShiftType;
+                  setShiftType(next);
+                  setAllowMultipleSessions(next === 'SPLIT' || next === 'FLEXIBLE');
+                }}
+                className="px-2.5 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+              >
+                <option value="FIXED">Day / Fixed</option>
+                <option value="NIGHT">Night</option>
+                <option value="SPLIT">Split</option>
+                <option value="FLEXIBLE">Flexible</option>
+                <option value="ROTATING">Rotating</option>
+              </select>
+            </div>
+            <div>
               <label className="block text-xs text-slate-500 mb-1">Grace (m)</label>
               <input
                 type="number"
@@ -338,6 +430,38 @@ export const HrShiftsSettingsTab: React.FC = () => {
                 className="w-20 px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
               />
             </div>
+            <div>
+              <label className="block text-xs text-slate-500 mb-1">Undo (m)</label>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={clockOutUndoMinutes}
+                onChange={(e) => setClockOutUndoMinutes(Number(e.target.value))}
+                className="w-20 px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+              />
+            </div>
+            {allowMultipleSessions && (
+              <div>
+                <label className="block text-xs text-slate-500 mb-1">Max Gap (m)</label>
+                <input
+                  type="number"
+                  min={30}
+                  max={720}
+                  value={maxSessionGapMinutes}
+                  onChange={(e) => setMaxSessionGapMinutes(Number(e.target.value))}
+                  className="w-24 px-3 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950"
+                />
+              </div>
+            )}
+            <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 pb-2">
+              <input
+                type="checkbox"
+                checked={allowMultipleSessions}
+                onChange={(e) => setAllowMultipleSessions(e.target.checked)}
+              />
+              Multi-session
+            </label>
             <button
               type="button"
               disabled={!name.trim() || createShiftMutation.isPending}

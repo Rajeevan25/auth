@@ -19,6 +19,8 @@ import { AuditService } from '../audit/audit.service';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { ActorContext, AdminConsoleService } from './admin-console.service';
 import {
+  BulkPresetStatusDto,
+  bulkPresetStatusSchema,
   CloneRoleDto,
   cloneRoleSchema,
   CreateCustomRoleDto,
@@ -294,6 +296,20 @@ export class AdminConsoleController {
     return { success: true, role };
   }
 
+  @Post('roles/presets/status')
+  @StrictRoles(UserRole.SUPER_ADMIN)
+  async bulkUpdatePresetStatus(
+    @Body(new ZodValidationPipe(bulkPresetStatusSchema))
+    body: BulkPresetStatusDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const result = await this.service.bulkUpdatePresetStatus(
+      body,
+      this.actor(req),
+    );
+    return { success: true, ...result };
+  }
+
   @Patch('roles/:id/status')
   @StrictRoles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   async updateRoleStatus(
@@ -306,7 +322,18 @@ export class AdminConsoleController {
       id,
       body.isActive,
       this.actor(req),
+      Boolean(body.force),
     );
+    return { success: true, role };
+  }
+
+  @Post('roles/:id/reset-preset')
+  @StrictRoles(UserRole.SUPER_ADMIN)
+  async resetPresetRole(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const role = await this.service.resetPresetRole(id, this.actor(req));
     return { success: true, role };
   }
 
