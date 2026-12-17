@@ -61,6 +61,12 @@ export const decideOvertimeSchema = z.object({
 });
 export type DecideOvertimeDto = z.infer<typeof decideOvertimeSchema>;
 
+export const approveMissedClockOutSchema = z.object({
+  clockOutAt: z.string().datetime().optional(),
+  comment: z.string().trim().max(500).optional(),
+});
+export type ApproveMissedClockOutDto = z.infer<typeof approveMissedClockOutSchema>;
+
 export const upsertShiftSchema = z.object({
   name: z.string().trim().min(2).max(100),
   startTime: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/),
@@ -70,6 +76,13 @@ export const upsertShiftSchema = z.object({
   overtimeThresholdMinutes: z.coerce.number().int().min(60).max(960).default(480),
   trackLateArrival: z.boolean().default(true),
   trackOvertime: z.boolean().default(true),
+  shiftType: z
+    .enum(['FIXED', 'NIGHT', 'ROTATING', 'FLEXIBLE', 'SPLIT', 'ON_CALL', 'WEEKEND', 'HOLIDAY'])
+    .default('FIXED'),
+  clockOutUndoMinutes: z.coerce.number().int().min(0).max(60).default(15),
+  allowMultipleSessions: z.boolean().optional(),
+  maxSessionGapMinutes: z.coerce.number().int().min(30).max(720).default(360),
+  maxOpenShiftHours: z.coerce.number().int().min(1).max(24).nullable().optional(),
   isDefault: z.boolean().default(false),
 });
 export type UpsertShiftDto = z.infer<typeof upsertShiftSchema>;

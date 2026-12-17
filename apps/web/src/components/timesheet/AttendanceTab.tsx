@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Timer,
   ShieldAlert,
+  RotateCcw,
+  Moon,
 } from 'lucide-react';
 import {
   BreakType,
@@ -50,6 +52,7 @@ const STATUS_BADGE: Record<string, string> = {
 export const AttendanceTab: React.FC = () => {
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState('');
+  const [showEarlyClockOutModal, setShowEarlyClockOutModal] = useState(false);
   const [showCorrectionForm, setShowCorrectionForm] = useState(false);
   const [corrDate, setCorrDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [corrClockIn, setCorrClockIn] = useState('09:00');
@@ -68,6 +71,13 @@ export const AttendanceTab: React.FC = () => {
     isClockedIn,
     isClockedOut,
     onBreak,
+    isOvernightActive,
+    pendingHrApproval,
+    canUndoClockOut,
+    undoRemainingMinutes,
+    canResumeSession,
+    resumeBlockedReason,
+    isEarlyClockOut,
     busy,
     breakType,
     setBreakType,
@@ -75,9 +85,13 @@ export const AttendanceTab: React.FC = () => {
     setActionError,
     clockInMutation,
     clockOutMutation,
+    undoClockOutMutation,
     startBreakMutation,
     endBreakMutation,
-  } = useAttendancePunch(() => setNotes(''));
+  } = useAttendancePunch(() => {
+    setNotes('');
+    setShowEarlyClockOutModal(false);
+  });
 
   const correctionsQuery = useQuery({
     queryKey: ['attendance-my-corrections'],
@@ -154,10 +168,21 @@ export const AttendanceTab: React.FC = () => {
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-                Today&apos;s Attendance
+                {isOvernightActive ? 'Active Overnight Shift' : "Today's Attendance"}
               </h2>
+              {isOvernightActive && (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full border bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800">
+                  <Moon className="w-3 h-3" />
+                  Shift Date: {today.workDate}
+                </span>
+              )}
+              {pendingHrApproval && (
+                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800">
+                  Pending HR Approval
+                </span>
+              )}
               {record && (
                 <span
                   className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${
@@ -243,7 +268,13 @@ export const AttendanceTab: React.FC = () => {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => clockOutMutation.mutate(notes)}
+                onClick={() => {
+                  if (isEarlyClockOut) {
+                    setShowEarlyClockOutModal(true);
+                  } else {
+                    clockOutMutation.mutate(notes);
+                  }
+                }}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
               >
                 <LogOut className="w-4 h-4" />
@@ -251,10 +282,38 @@ export const AttendanceTab: React.FC = () => {
               </button>
             )}
 
-            {isClockedOut && (
+            {isClockedOut && canUndoClockOut && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => undoClockOutMutation.mutate()}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-sm font-medium transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Undo Clock-Out ({undoRemainingMinutes}m left)
+              </button>
+            )}
+
+            {isClockedOut && canResumeSession && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => clockInMutation.mutate(notes)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-medium transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+                Resume Shift
+              </button>
+            )}
+
+            {isClockedOut && !canResumeSession && (
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="w-4 h-4" />
-                Completed for today
+                {pendingHrApproval
+                  ? 'Auto-closed (Pending HR Approval)'
+                  : resumeBlockedReason
+                    ? 'Shift ended (Gap limit reached)'
+                    : 'Completed for shift'}
               </span>
             )}
           </div>
@@ -314,7 +373,7 @@ export const AttendanceTab: React.FC = () => {
           </div>
         </div>
 
-        {!isClockedOut && (
+        {(!isClockedOut || canResumeSession) && (
           <div className="mt-4">
             <input
               type="text"
@@ -325,7 +384,89 @@ export const AttendanceTab: React.FC = () => {
             />
           </div>
         )}
+
+        {(record?.sessions?.length ?? 0) > 1 && (
+          <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
+              Shift Sessions ({record!.sessions!.length})
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {record!.sessions!.map((s, idx) => (
+                <span
+                  key={s.id}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                >
+                  <span className="font-semibold">#{idx + 1}:</span>
+                  <span>
+                    {formatTime(s.clockInAt)} – {s.clockOutAt ? formatTime(s.clockOutAt) : 'Active'}
+                  </span>
+                  {s.clockOutAt && (
+                    <span className="text-slate-500">({formatMinutes(s.durationMinutes)})</span>
+                  )}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
+
+      {/* Early Clock-Out Confirmation Modal */}
+      {showEarlyClockOutModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/50 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+                  Clocking out early?
+                </h3>
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+                  You&apos;ve only worked{' '}
+                  <strong>{formatMinutes(today.liveMetrics.workingMinutes)}</strong> so far. Did you
+                  mean to <strong>Start a Break</strong> instead, or end your shift?
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowEarlyClockOutModal(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              {!onBreak && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setShowEarlyClockOutModal(false);
+                    startBreakMutation.mutate();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium"
+                >
+                  <Coffee className="w-4 h-4" />
+                  Start Break Instead
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setShowEarlyClockOutModal(false);
+                  clockOutMutation.mutate(notes);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium"
+              >
+                <LogOut className="w-4 h-4" />
+                Yes, Clock Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Summary KPIs */}
       {summary && (

@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   Coffee,
+  RotateCcw,
   Timer,
   CheckCircle2,
   AlertTriangle,
@@ -31,6 +32,8 @@ export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [showEarlyClockOutConfirm, setShowEarlyClockOutConfirm] = useState(false);
+
   const {
     todayQuery,
     today,
@@ -43,6 +46,12 @@ export const DashboardPage: React.FC = () => {
     isClockedIn,
     isClockedOut,
     onBreak,
+    isOvernightActive,
+    pendingHrApproval,
+    canUndoClockOut,
+    undoRemainingMinutes,
+    canResumeSession,
+    isEarlyClockOut,
     busy,
     breakType,
     setBreakType,
@@ -50,9 +59,10 @@ export const DashboardPage: React.FC = () => {
     setActionError,
     clockInMutation,
     clockOutMutation,
+    undoClockOutMutation,
     startBreakMutation,
     endBreakMutation,
-  } = useAttendancePunch();
+  } = useAttendancePunch(() => setShowEarlyClockOutConfirm(false));
 
   const workspaceQuery = useQuery({
     queryKey: ['workspace-dashboard'],
@@ -194,11 +204,23 @@ export const DashboardPage: React.FC = () => {
                   </button>
                 )}
 
+                {isClockedIn && isOvernightActive && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/30 border border-indigo-200/30 text-indigo-100 text-xs font-semibold">
+                    <span>Night shift ({today?.workDate})</span>
+                  </span>
+                )}
+
                 {isClockedIn && (
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => clockOutMutation.mutate()}
+                    onClick={() => {
+                      if (isEarlyClockOut) {
+                        setShowEarlyClockOutConfirm(true);
+                      } else {
+                        clockOutMutation.mutate(undefined);
+                      }
+                    }}
                     className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-60 text-white text-xs font-bold shadow-sm transition-all focus-ring"
                   >
                     <LogOut className="w-4 h-4" />
@@ -206,16 +228,86 @@ export const DashboardPage: React.FC = () => {
                   </button>
                 )}
 
-                {isClockedOut && (
+                {isClockedOut && canUndoClockOut && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => undoClockOutMutation.mutate()}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 text-xs font-bold shadow-sm transition-all focus-ring"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Undo Clock-Out ({undoRemainingMinutes}m)</span>
+                  </button>
+                )}
+
+                {isClockedOut && canResumeSession && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => clockInMutation.mutate(undefined)}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 disabled:opacity-60 text-slate-950 text-xs font-bold shadow-sm transition-all focus-ring"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Resume Shift</span>
+                  </button>
+                )}
+
+                {isClockedOut && !canResumeSession && (
                   <span className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 text-white text-xs font-semibold">
                     <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                    <span>Completed for today</span>
+                    <span>{pendingHrApproval ? 'Pending HR Approval' : 'Completed for shift'}</span>
                   </span>
                 )}
               </div>
             )
           )}
         </div>
+
+        {showEarlyClockOutConfirm && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+              <span>
+                Clocking out early ({Math.floor((today?.liveMetrics.workingMinutes ?? 0) / 60)}h{' '}
+                {(today?.liveMetrics.workingMinutes ?? 0) % 60}m worked). Did you mean to start a
+                break instead?
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEarlyClockOutConfirm(false)}
+                className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              {!onBreak && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setShowEarlyClockOutConfirm(false);
+                    startBreakMutation.mutate();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold"
+                >
+                  Start Break
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setShowEarlyClockOutConfirm(false);
+                  clockOutMutation.mutate(undefined);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+              >
+                Yes, Clock Out
+              </button>
+            </div>
+          </div>
+        )}
 
         {actionError && (
           <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/40 px-4 py-3 text-sm text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3">

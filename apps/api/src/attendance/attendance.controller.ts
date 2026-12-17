@@ -51,6 +51,12 @@ export class AttendanceController {
     return { success: true, ...data };
   }
 
+  @Post('me/undo-clock-out')
+  async undoClockOut(@Req() req: AuthenticatedRequest) {
+    const data = await this.attendanceService.undoClockOut(req.user!.userId);
+    return { success: true, ...data };
+  }
+
   @Post('me/break/start')
   async startBreak(
     @Req() req: AuthenticatedRequest,

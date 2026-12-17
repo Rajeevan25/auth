@@ -252,6 +252,8 @@ export class PayrollIntegrationService {
         where: {
           userId: { in: userIds },
           workDate: { gte: startDate, lte: endDate },
+          // Exclude auto-closed missed clock-outs until HR approves them
+          pendingHrApproval: false,
         },
         select: {
           userId: true,
